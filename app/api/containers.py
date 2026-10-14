@@ -1,0 +1,366 @@
+import json
+import uuid
+from flask import Blueprint, request, jsonify
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, OperationalError, ResourceClosedError
+from sqlalchemy.orm import Session
+from app.database import get_db_session
+from app.models import Container, Item
+from app.schemas import ContainerCreate, ContainerUpdate, ContainerOut, ContainerTreeOut, ContainerDetailOut, ItemOut
+from app.services.event_service import emit_event
+from app.api.auth import authorize_space_access
+
+containers_bp = Blueprint("containers", __name__)
+
+
+def validate_container_hierarchy(
+    session: Session,
+    space_id: uuid.UUID,
+    container_id: uuid.UUID,
+    target_parent_id: uuid.UUID | None
+) -> None:
+    """
+    Validates that nesting container_id under target_parent_id does not create
+    a cycle, a self-parent reference, or a cross-space reference.
+    Traverses parent chain up to root with cycle and depth detection.
+    Raises ValueError with client-safe message if invalid.
+    """
+    if target_parent_id is None:
+        return
+
+    if target_parent_id == container_id:
+        raise ValueError("A container cannot be its own parent")
+
+    curr_id: uuid.UUID | None = target_parent_id
+    visited: set[uuid.UUID] = set()
+    depth = 0
+    max_depth = 100
+
+    while curr_id is not None:
+        if curr_id == container_id:
+            raise ValueError("Circular reference: Cannot place a container inside its own descendant")
+
+        if curr_id in visited:
+            raise ValueError("Circular reference detected in container hierarchy")
+
+        visited.add(curr_id)
+        depth += 1
+        if depth > max_depth:
+            raise ValueError("Container hierarchy depth exceeds maximum allowed limit (100)")
+
+        parent_row = session.execute(
+            select(Container.id, Container.parent_id, Container.space_id).where(
+                Container.id == curr_id
+            )
+        ).first()
+
+        if not parent_row:
+            raise ValueError("Target parent container not found in this space")
+
+        if parent_row.space_id != space_id:
+            raise ValueError("Target parent container not found in this space")
+
+        curr_id = parent_row.parent_id
+
+
+@containers_bp.route("/api/spaces/<uuid:space_id>/containers", methods=["GET"])
+def list_containers(space_id: uuid.UUID):
+    """
+    List all containers for the space.
+    Requires 'space:read' capability.
+    Supports query parameter ?tree=true for hierarchical nested structure.
+    """
+    session = get_db_session()
+    authorize_space_access(session, space_id, required_capability="space:read")
+
+    is_tree = request.args.get("tree", "").lower() in ("true", "1", "yes")
+
+    # Strict space_id isolation
+    stmt = select(Container).where(Container.space_id == space_id).order_by(Container.name)
+    containers = session.execute(stmt).scalars().all()
+
+    if not is_tree:
+        out_list = [ContainerOut.model_validate(c).model_dump(mode="json") for c in containers]
+        return jsonify(out_list), 200
+
+    # Build hierarchical tree structure
+    container_map: dict[uuid.UUID, ContainerTreeOut] = {}
+    for c in containers:
+        container_map[c.id] = ContainerTreeOut(
+            id=c.id,
+            space_id=c.space_id,
+            parent_id=c.parent_id,
+            name=c.name,
+            code=c.code,
+            container_type=c.container_type,
+            description=c.description,
+            created_at=c.created_at,
+            updated_at=c.updated_at,
+            children=[],
+        )
+
+    roots: list[ContainerTreeOut] = []
+    for c in containers:
+        node = container_map[c.id]
+        if c.parent_id and c.parent_id in container_map:
+            container_map[c.parent_id].children.append(node)
+        else:
+            roots.append(node)
+
+    return jsonify([root.model_dump(mode="json") for root in roots]), 200
+
+
+@containers_bp.route("/api/spaces/<uuid:space_id>/containers", methods=["POST"])
+def create_container(space_id: uuid.UUID):
+    """
+    Create a new container within a space and emit CONTAINER_CREATED event.
+    Requires 'space:write' capability.
+    """
+    session = get_db_session()
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid or missing JSON payload"}), 400
+
+    try:
+        payload = ContainerCreate.model_validate(data)
+    except ValidationError as e:
+        return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
+
+    # Strict space isolation: verify parent container exists within this space
+    if payload.parent_id is not None:
+        parent = session.execute(
+            select(Container).where(
+                Container.id == payload.parent_id,
+                Container.space_id == space_id
+            )
+        ).scalar_one_or_none()
+        if not parent:
+            return jsonify({"error": "Parent container not found in this space"}), 400
+
+    # Fast-check for duplicate code within the space
+    if payload.code is not None:
+        existing = session.execute(
+            select(Container).where(
+                Container.space_id == space_id,
+                Container.code == payload.code
+            )
+        ).scalar_one_or_none()
+        if existing:
+            return jsonify({"error": f"Container code '{payload.code}' already exists in this space"}), 409
+
+    container = Container(
+        id=uuid.uuid4(),
+        space_id=space_id,
+        parent_id=payload.parent_id,
+        name=payload.name,
+        code=payload.code,
+        container_type=payload.container_type,
+        description=payload.description,
+    )
+
+    try:
+        session.add(container)
+        session.flush()
+
+        # Emit CONTAINER_CREATED with verified actor_id
+        emit_event(
+            session=session,
+            space_id=space_id,
+            actor_id=user.id,
+            event_type="CONTAINER_CREATED",
+            payload={
+                "container_id": str(container.id),
+                "name": container.name,
+                "code": container.code,
+                "container_type": container.container_type,
+                "parent_id": str(container.parent_id) if container.parent_id else None,
+                "description": container.description,
+            }
+        )
+        out_data = ContainerOut.model_validate(container).model_dump(mode="json")
+        session.commit()
+        return jsonify(out_data), 201
+    except (IntegrityError, OperationalError, ResourceClosedError) as exc:
+        session.rollback()
+        err_msg = str(getattr(exc, "orig", exc))
+        if "uq_space_container_code" in err_msg or "code" in err_msg.lower() or "unique" in err_msg.lower() or "closed" in err_msg.lower() or "locked" in err_msg.lower():
+            return jsonify({"error": f"Container code '{payload.code}' already exists in this space"}), 409
+        return jsonify({"error": "Database integrity error", "details": err_msg}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@containers_bp.route("/api/spaces/<uuid:space_id>/containers/<uuid:container_id>", methods=["GET"])
+def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
+    """
+    Fetch single container details along with its child containers and stored items.
+    Requires 'space:read' capability.
+    """
+    session = get_db_session()
+    authorize_space_access(session, space_id, required_capability="space:read")
+
+    # Strict space_id isolation
+    container = session.execute(
+        select(Container).where(
+            Container.id == container_id,
+            Container.space_id == space_id
+        )
+    ).scalar_one_or_none()
+    if not container:
+        return jsonify({"error": "Container not found in this space"}), 404
+
+    # Fetch direct child containers
+    children = session.execute(
+        select(Container).where(
+            Container.parent_id == container_id,
+            Container.space_id == space_id
+        ).order_by(Container.name)
+    ).scalars().all()
+
+    # Fetch items stored in this container
+    items = session.execute(
+        select(Item).where(
+            Item.container_id == container_id,
+            Item.space_id == space_id
+        ).order_by(Item.name)
+    ).scalars().all()
+
+    detail = ContainerDetailOut(
+        id=container.id,
+        space_id=container.space_id,
+        parent_id=container.parent_id,
+        name=container.name,
+        code=container.code,
+        container_type=container.container_type,
+        description=container.description,
+        created_at=container.created_at,
+        updated_at=container.updated_at,
+        children=[ContainerOut.model_validate(c) for c in children],
+        items=[ItemOut.model_validate(i) for i in items],
+    )
+    return jsonify(detail.model_dump(mode="json")), 200
+
+
+@containers_bp.route("/api/spaces/<uuid:space_id>/containers/<uuid:container_id>", methods=["PATCH"])
+def update_container(space_id: uuid.UUID, container_id: uuid.UUID):
+    """
+    Update container details or move it (parent_id).
+    Emits CONTAINER_MOVED when parent_id changes, otherwise CONTAINER_UPDATED.
+    Requires 'space:write' capability.
+    """
+    session = get_db_session()
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+
+    # Strict space_id isolation
+    container = session.execute(
+        select(Container).where(
+            Container.id == container_id,
+            Container.space_id == space_id
+        )
+    ).scalar_one_or_none()
+    if not container:
+        return jsonify({"error": "Container not found in this space"}), 404
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid or missing JSON payload"}), 400
+
+    try:
+        patch_data = ContainerUpdate.model_validate(data)
+    except ValidationError as e:
+        return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
+
+    updates = patch_data.model_dump(exclude_unset=True)
+    if not updates:
+        return jsonify(ContainerOut.model_validate(container).model_dump(mode="json")), 200
+
+    is_moved = False
+    old_parent_id = container.parent_id
+
+    # Validate moving / parent update
+    if "parent_id" in updates:
+        new_parent_id = updates["parent_id"]
+        if new_parent_id != old_parent_id:
+            try:
+                validate_container_hierarchy(session, space_id, container.id, new_parent_id)
+            except ValueError as e:
+                return jsonify({"error": str(e)}), 400
+
+            container.parent_id = new_parent_id
+            is_moved = True
+
+    # Validate unique code if modified
+    if "code" in updates and updates["code"] is not None:
+        new_code = updates["code"]
+        existing = session.execute(
+            select(Container).where(
+                Container.space_id == space_id,
+                Container.code == new_code,
+                Container.id != container.id
+            )
+        ).scalar_one_or_none()
+        if existing:
+            return jsonify({"error": f"Container code '{new_code}' already exists in this space"}), 409
+        container.code = new_code
+    elif "code" in updates and updates["code"] is None:
+        container.code = None
+
+    # Update other mutable fields
+    if "name" in updates:
+        container.name = updates["name"]
+    if "container_type" in updates:
+        container.container_type = updates["container_type"]
+    if "description" in updates:
+        container.description = updates["description"]
+
+    # Emit event with verified actor_id
+    serialized_updates = {
+        k: str(v) if isinstance(v, uuid.UUID) else v
+        for k, v in updates.items()
+    }
+
+    try:
+        session.flush()
+
+        if is_moved:
+            emit_event(
+                session=session,
+                space_id=space_id,
+                actor_id=user.id,
+                event_type="CONTAINER_MOVED",
+                payload={
+                    "container_id": str(container.id),
+                    "old_parent_id": str(old_parent_id) if old_parent_id else None,
+                    "new_parent_id": str(container.parent_id) if container.parent_id else None,
+                    "updates": serialized_updates,
+                }
+            )
+        else:
+            emit_event(
+                session=session,
+                space_id=space_id,
+                actor_id=user.id,
+                event_type="CONTAINER_UPDATED",
+                payload={
+                    "container_id": str(container.id),
+                    "updates": serialized_updates,
+                }
+            )
+
+        out_data = ContainerOut.model_validate(container).model_dump(mode="json")
+        session.commit()
+        return jsonify(out_data), 200
+    except IntegrityError as exc:
+        session.rollback()
+        err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)
+        if "uq_space_container_code" in err_msg or "code" in err_msg.lower() or "unique" in err_msg.lower():
+            return jsonify({"error": f"Container code '{updates.get('code')}' already exists in this space"}), 409
+        return jsonify({"error": "Database integrity error", "details": err_msg}), 400
+    except Exception:
+        session.rollback()
+        raise
+

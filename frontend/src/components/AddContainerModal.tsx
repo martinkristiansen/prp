@@ -1,0 +1,169 @@
+import React, { useState } from 'react';
+import { X, Plus, Box } from 'lucide-react';
+import { ContainerType, CreateContainerPayload } from '../types/domain';
+
+interface AddContainerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (payload: CreateContainerPayload) => Promise<void>;
+  parentId?: string | null;
+  parentName?: string | null;
+}
+
+const CONTAINER_TYPES: { value: ContainerType; label: string }[] = [
+  { value: 'LOCATION', label: 'Location (Room, Building, Area)' },
+  { value: 'FURNITURE', label: 'Furniture (Desk, Shelf, Closet)' },
+  { value: 'CONTAINER', label: 'Container (Box, Bin, Crate)' },
+  { value: 'BAG', label: 'Bag (Backpack, Toolbox, Pouch)' },
+];
+
+export const AddContainerModal: React.FC<AddContainerModalProps> = ({
+  isOpen,
+  onClose,
+  onSubmit,
+  parentId = null,
+  parentName = null,
+}) => {
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [containerType, setContainerType] = useState<ContainerType>('CONTAINER');
+  const [description, setDescription] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError('Container name is required.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+
+    try {
+      await onSubmit({
+        name: name.trim(),
+        code: code.trim() || null,
+        container_type: containerType,
+        description: description.trim() || null,
+        parent_id: parentId,
+      });
+      setName('');
+      setCode('');
+      setDescription('');
+      onClose();
+    } catch (err: any) {
+      setError(err.message || 'Failed to create container');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <Box className="w-5 h-5 text-blue-600" />
+            <h3 className="font-semibold text-slate-800">
+              {parentName ? `Add Sub-container to "${parentName}"` : 'New Container'}
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {error && (
+            <div className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
+              Container Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Living Room Shelf A"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
+              Container Type *
+            </label>
+            <select
+              value={containerType}
+              onChange={(e) => setContainerType(e.target.value as ContainerType)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white transition-all"
+            >
+              {CONTAINER_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
+              Code / QR Tag (Optional)
+            </label>
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="e.g. QR-BOX-0042"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition-all"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
+              Description (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Notes, location hints..."
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all resize-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 font-medium rounded-lg hover:bg-slate-100 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-xs transition-colors disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" />
+              {isSubmitting ? 'Creating...' : 'Create Container'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

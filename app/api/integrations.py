@@ -1,0 +1,96 @@
+import os
+import uuid
+from flask import Blueprint, request, jsonify
+from sqlalchemy import select
+from app.database import get_db_session
+from app.models import Container
+from app.api.auth import authorize_space_access
+from app.services.ha_importer import (
+    import_from_homeassistant,
+    HomeAssistantImportError,
+    HomeAssistantValidationError,
+    redact_token,
+)
+
+integrations_bp = Blueprint("integrations", __name__)
+
+
+@integrations_bp.route("/api/spaces/<uuid:space_id>/integrations/homeassistant/import", methods=["POST"])
+@integrations_bp.route("/api/spaces/<uuid:space_id>/integrations/homeassistant/preview", methods=["POST"])
+def import_homeassistant(space_id: uuid.UUID):
+    """
+    Triggers the Home Assistant bootstrap/import process for a specific space.
+    Imports HA Areas as Location Containers and HA Devices as Items.
+    Supports preview/dry-run mode via 'preview' or 'dry_run' parameters.
+    Requires 'space:import' capability (OWNER role).
+    """
+    session = get_db_session()
+
+    # Enforce space existence, membership, and 'space:import' capability
+    user, _ = authorize_space_access(session, space_id, required_capability="space:import")
+
+    data = request.get_json(silent=True) or {}
+
+    ha_url = data.get("ha_url") or os.getenv("HA_URL") or os.getenv("HOMEASSISTANT_URL")
+    ha_token = data.get("ha_token") or os.getenv("HA_TOKEN") or os.getenv("HOMEASSISTANT_TOKEN")
+
+    if not ha_url or not ha_token:
+        return jsonify({
+            "error": "Missing Home Assistant configuration. Provide 'ha_url' and 'ha_token' in the request payload or set HA_URL and HA_TOKEN environment variables."
+        }), 400
+
+    # Determine if preview/dry-run mode is requested
+    is_preview_route = request.path.endswith("/preview")
+    dry_run = bool(
+        is_preview_route or
+        data.get("dry_run") or
+        data.get("preview") or
+        request.args.get("dry_run") == "true" or
+        request.args.get("preview") == "true"
+    )
+
+    parent_container_id = None
+    if "parent_container_id" in data and data["parent_container_id"]:
+        try:
+            parent_container_id = uuid.UUID(str(data["parent_container_id"]))
+        except (ValueError, TypeError):
+            return jsonify({"error": "Invalid parent_container_id UUID format"}), 400
+
+        # Verify parent container belongs to this space
+        parent = session.execute(
+            select(Container.id).where(
+                Container.id == parent_container_id,
+                Container.space_id == space_id
+            )
+        ).scalar_one_or_none()
+        if not parent:
+            return jsonify({"error": "parent_container_id not found in this space"}), 400
+
+    try:
+        summary = import_from_homeassistant(
+            session=session,
+            space_id=space_id,
+            actor_id=user.id,
+            ha_url=ha_url,
+            ha_token=ha_token,
+            parent_container_id=parent_container_id,
+            dry_run=dry_run,
+        )
+        if dry_run:
+            session.rollback()
+        else:
+            session.commit()
+        return jsonify(summary), 200
+
+    except HomeAssistantValidationError as err:
+        session.rollback()
+        safe_msg = redact_token(str(err), ha_token)
+        return jsonify({"error": safe_msg}), 400
+    except HomeAssistantImportError as err:
+        session.rollback()
+        safe_msg = redact_token(str(err), ha_token)
+        return jsonify({"error": safe_msg}), 502
+    except Exception as err:
+        session.rollback()
+        safe_msg = redact_token(str(err), ha_token)
+        return jsonify({"error": f"Import failed: {safe_msg}"}), 500
