@@ -46,7 +46,7 @@ interface ContainerDetailProps {
   container: ContainerDetailType | null;
   isLoading: boolean;
   onSelectSubContainer: (id: string) => void;
-  onRefresh: (preserveContainerId?: string) => void;
+  onRefresh: (preserveContainerId?: string) => void | Promise<void>;
   spaceId: string;
   highlightItemId?: string | null;
   allContainers?: Container[];
@@ -125,6 +125,16 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [itemSearch, setItemSearch] = useState('');
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
+  // Reset open modals if active container or space changes
+  useEffect(() => {
+    setIsAddContainerOpen(false);
+    setIsEditContainerOpen(false);
+    setIsMoveContainerOpen(false);
+    setIsAddItemOpen(false);
+    setEditingItem(null);
+    setMovingItem(null);
+  }, [container?.id, spaceId]);
+
   // Auto-scroll to highlighted item when selected via global search
   useEffect(() => {
     if (highlightItemId && itemRefs.current[highlightItemId]) {
@@ -135,7 +145,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     }
   }, [highlightItemId, container]);
 
-  if (isLoading) {
+  if (isLoading && !container) {
     return (
       <div className="p-8 space-y-6 animate-pulse" role="status" aria-label="Loading container details">
         <div className="h-10 bg-slate-200 rounded-lg w-1/3" />
@@ -161,6 +171,10 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
 
   const badge = getContainerTypeBadge(container.container_type);
   const parentBreadcrumb = buildContainerBreadcrumb(container.parent_id, allContainers);
+  const fullContainerPath =
+    allContainers.length > 0
+      ? buildContainerBreadcrumb(container.id, allContainers)
+      : container.name;
 
   const filteredItems = (container.items || []).filter((item) => {
     if (!itemSearch) return true;
@@ -528,6 +542,9 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         onClose={() => setIsAddItemOpen(false)}
         onSubmit={handleCreateItem}
         containerName={container.name}
+        containerPath={fullContainerPath}
+        containerCode={container.code}
+        containerId={container.id}
       />
 
       <EditItemModal
