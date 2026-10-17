@@ -16,14 +16,21 @@ import {
   ContainerDetail as ContainerDetailType,
   ItemSearchResult,
   CreateContainerPayload,
+  DragPayload,
 } from './types/domain';
-import { fetchContainerTree, fetchContainerDetail, createContainer } from './api/containers';
+import {
+  fetchContainerTree,
+  fetchContainerDetail,
+  createContainer,
+  updateContainer,
+  moveItem,
+} from './api/containers';
 import { ContainerTree } from './components/ContainerTree';
 import { ContainerDetail } from './components/ContainerDetail';
 import { AddContainerModal } from './components/AddContainerModal';
 import { HAImportModal } from './components/HAImportModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
-import { flattenContainerTree } from './utils/hierarchy';
+import { flattenContainerTree, canDropOnContainer } from './utils/hierarchy';
 
 // Default development Space UUID
 const DEFAULT_SPACE_ID = '11111111-1111-1111-1111-111111111111';
@@ -48,6 +55,7 @@ export const App: React.FC = () => {
   const [isHAImportOpen, setIsHAImportOpen] = useState(false);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
 
   // Auto-dismiss toast after 4s
   useEffect(() => {
@@ -56,6 +64,19 @@ export const App: React.FC = () => {
       return () => clearTimeout(timer);
     }
   }, [toast]);
+
+  // Window dragend listener ensures activeDrag resets if dropped outside or cancelled
+  useEffect(() => {
+    const handleWindowDragEnd = () => {
+      setActiveDrag(null);
+    };
+    window.addEventListener('dragend', handleWindowDragEnd);
+    window.addEventListener('drop', handleWindowDragEnd);
+    return () => {
+      window.removeEventListener('dragend', handleWindowDragEnd);
+      window.removeEventListener('drop', handleWindowDragEnd);
+    };
+  }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
@@ -157,6 +178,42 @@ export const App: React.FC = () => {
 
   // Flat list of all containers in the space (for parent and destination dropdowns)
   const allContainers = useMemo(() => flattenContainerTree(tree), [tree]);
+
+  const handleDropMove = useCallback(
+    async (payload: DragPayload, targetContainerId: string | null) => {
+      const validation = canDropOnContainer(payload, targetContainerId, allContainers);
+      if (!validation.valid) {
+        if (!validation.isNoOp && validation.reason) {
+          showToast(validation.reason, 'error');
+        }
+        setActiveDrag(null);
+        return;
+      }
+
+      try {
+        if (payload.type === 'container') {
+          await updateContainer(spaceId, payload.id, { parent_id: targetContainerId });
+          const targetName = targetContainerId
+            ? allContainers.find((c) => c.id === targetContainerId)?.name || 'target container'
+            : 'Top-level Root';
+          showToast(`Moved "${payload.name}" to ${targetName}.`, 'success');
+          await handleRefresh();
+        } else if (payload.type === 'item') {
+          if (!targetContainerId) return;
+          await moveItem(spaceId, payload.id, targetContainerId);
+          const targetName =
+            allContainers.find((c) => c.id === targetContainerId)?.name || 'target container';
+          showToast(`Moved "${payload.name}" to "${targetName}".`, 'success');
+          await handleRefresh();
+        }
+      } catch (err: any) {
+        showToast(err.message || 'Failed to move item or container', 'error');
+      } finally {
+        setActiveDrag(null);
+      }
+    },
+    [allContainers, handleRefresh, showToast, spaceId]
+  );
 
   // Filter tree nodes if search query is entered
   const filterNodes = (nodes: ContainerTreeNode[], query: string): ContainerTreeNode[] => {
@@ -316,6 +373,11 @@ export const App: React.FC = () => {
               selectedContainerId={selectedContainerId}
               onSelectContainer={handleSelectContainer}
               isLoading={isTreeLoading}
+              activeDrag={activeDrag}
+              allContainers={allContainers}
+              onDragStartEntity={(payload) => setActiveDrag(payload)}
+              onDragEndEntity={() => setActiveDrag(null)}
+              onDropMove={handleDropMove}
             />
           </div>
         </aside>
@@ -331,6 +393,10 @@ export const App: React.FC = () => {
             highlightItemId={highlightItemId}
             allContainers={allContainers}
             onShowToast={showToast}
+            activeDrag={activeDrag}
+            onDragStartEntity={(payload) => setActiveDrag(payload)}
+            onDragEndEntity={() => setActiveDrag(null)}
+            onDropMove={handleDropMove}
           />
         </main>
       </div>

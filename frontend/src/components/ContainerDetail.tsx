@@ -16,6 +16,7 @@ import {
   Edit3,
   FolderInput,
   ArrowRightLeft,
+  GripVertical,
 } from 'lucide-react';
 import {
   ContainerDetail as ContainerDetailType,
@@ -26,6 +27,7 @@ import {
   UpdateContainerPayload,
   CreateItemPayload,
   UpdateItemPayload,
+  DragPayload,
 } from '../types/domain';
 import { AddContainerModal } from './AddContainerModal';
 import { AddItemModal } from './AddItemModal';
@@ -40,7 +42,7 @@ import {
   updateItem,
   moveItem,
 } from '../api/containers';
-import { buildContainerBreadcrumb } from '../utils/hierarchy';
+import { buildContainerBreadcrumb, DND_MIME_TYPE, canDropOnContainer } from '../utils/hierarchy';
 
 interface ContainerDetailProps {
   container: ContainerDetailType | null;
@@ -51,6 +53,10 @@ interface ContainerDetailProps {
   highlightItemId?: string | null;
   allContainers?: Container[];
   onShowToast?: (message: string, type?: 'success' | 'error') => void;
+  activeDrag?: DragPayload | null;
+  onDragStartEntity?: (payload: DragPayload) => void;
+  onDragEndEntity?: () => void;
+  onDropMove?: (payload: DragPayload, targetContainerId: string | null) => void;
 }
 
 function getContainerTypeBadge(type: ContainerType) {
@@ -106,6 +112,161 @@ function getStatusBadge(status: string) {
   }
 }
 
+interface SubContainerCardProps {
+  child: Container;
+  currentContainerId: string;
+  onSelectSubContainer: (id: string) => void;
+  activeDrag?: DragPayload | null;
+  allContainers: Container[];
+  onDragStartEntity?: (payload: DragPayload) => void;
+  onDragEndEntity?: () => void;
+  onDropMove?: (payload: DragPayload, targetContainerId: string | null) => void;
+}
+
+const SubContainerCard: React.FC<SubContainerCardProps> = ({
+  child,
+  currentContainerId,
+  onSelectSubContainer,
+  activeDrag,
+  allContainers,
+  onDragStartEntity,
+  onDragEndEntity,
+  onDropMove,
+}) => {
+  const [isDragOver, setIsDragOver] = useState(false);
+  const childBadge = getContainerTypeBadge(child.container_type);
+  const isSelfBeingDragged = activeDrag?.type === 'container' && activeDrag.id === child.id;
+  const dropValidation =
+    isDragOver && activeDrag ? canDropOnContainer(activeDrag, child.id, allContainers) : null;
+
+  const handleDragStart = (e: React.DragEvent) => {
+    e.stopPropagation();
+    const payload: DragPayload = {
+      type: 'container',
+      id: child.id,
+      name: child.name,
+      sourceParentId: currentContainerId,
+    };
+    e.dataTransfer.setData(DND_MIME_TYPE, JSON.stringify(payload));
+    e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+    e.dataTransfer.effectAllowed = 'move';
+    onDragStartEntity?.(payload);
+  };
+
+  const handleDragEnd = () => {
+    setIsDragOver(false);
+    onDragEndEntity?.();
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!activeDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+  };
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!activeDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDragOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+
+    let payload = activeDrag;
+    if (!payload) {
+      try {
+        const raw = e.dataTransfer.getData(DND_MIME_TYPE) || e.dataTransfer.getData('text/plain');
+        if (raw) payload = JSON.parse(raw);
+      } catch {
+        // ignore
+      }
+    }
+    if (payload) {
+      onDropMove?.(payload, child.id);
+    }
+  };
+
+  return (
+    <div
+      draggable={!isSelfBeingDragged}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onDragOver={handleDragOver}
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      onClick={() => onSelectSubContainer(child.id)}
+      data-testid={`subcontainer-card-${child.id}`}
+      className={`bg-white p-4 rounded-xl border transition-all cursor-pointer group flex items-center justify-between ${
+        isSelfBeingDragged
+          ? 'opacity-40'
+          : isDragOver && dropValidation?.valid
+          ? 'border-blue-500 bg-blue-50/80 ring-2 ring-blue-400 shadow-sm scale-[1.01]'
+          : isDragOver && !dropValidation?.valid && !dropValidation?.isNoOp
+          ? 'border-rose-400 bg-rose-50 ring-2 ring-rose-300'
+          : 'border-slate-200 hover:border-blue-400 hover:shadow-xs'
+      }`}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelectSubContainer(child.id);
+        }
+      }}
+      aria-label={`Open sub-container ${child.name}`}
+    >
+      <div className="flex items-center gap-2.5 overflow-hidden">
+        {/* Grip Drag Handle */}
+        <span
+          className="cursor-grab active:cursor-grabbing text-slate-300 group-hover:text-slate-500 p-0.5 -ml-1 transition-colors"
+          title="Drag to move sub-container"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <GripVertical className="w-4 h-4" />
+        </span>
+
+        <div className="p-2 rounded-lg bg-slate-50 border border-slate-100 group-hover:bg-blue-50 transition-colors">
+          {childBadge.icon}
+        </div>
+        <div className="overflow-hidden">
+          <p className="text-sm font-medium text-slate-800 truncate group-hover:text-blue-600 transition-colors">
+            {child.name}
+          </p>
+          <p className="text-xs text-slate-400 font-mono">
+            {child.code || child.container_type}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        {isDragOver && dropValidation?.valid && (
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shadow-xs">
+            Drop here
+          </span>
+        )}
+        {isDragOver && !dropValidation?.valid && !dropValidation?.isNoOp && (
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-xs">
+            Invalid
+          </span>
+        )}
+        <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-blue-500 group-hover:translate-x-0.5 transition-all" />
+      </div>
+    </div>
+  );
+};
+
 export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   container,
   isLoading,
@@ -115,6 +276,10 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   highlightItemId,
   allContainers = [],
   onShowToast,
+  activeDrag,
+  onDragStartEntity,
+  onDragEndEntity,
+  onDropMove,
 }) => {
   const [isAddContainerOpen, setIsAddContainerOpen] = useState(false);
   const [isEditContainerOpen, setIsEditContainerOpen] = useState(false);
@@ -123,6 +288,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [itemSearch, setItemSearch] = useState('');
+  const [isHeaderDragOver, setIsHeaderDragOver] = useState(false);
+  const [isParentPillDragOver, setIsParentPillDragOver] = useState(false);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Reset open modals if active container or space changes
@@ -133,6 +300,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     setIsAddItemOpen(false);
     setEditingItem(null);
     setMovingItem(null);
+    setIsHeaderDragOver(false);
+    setIsParentPillDragOver(false);
   }, [container?.id, spaceId]);
 
   // Auto-scroll to highlighted item when selected via global search
@@ -228,10 +397,49 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     onRefresh(container.id);
   };
 
+  const headerDropValidation =
+    isHeaderDragOver && activeDrag ? canDropOnContainer(activeDrag, container.id, allContainers) : null;
+  const parentPillDropValidation =
+    isParentPillDragOver && activeDrag && container.parent_id
+      ? canDropOnContainer(activeDrag, container.parent_id, allContainers)
+      : null;
+
   return (
     <div className="h-full flex flex-col overflow-y-auto p-6 space-y-6">
       {/* Container Header Banner */}
-      <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-xs">
+      <div
+        data-testid="container-header-banner"
+        onDragOver={(e) => {
+          if (!activeDrag || activeDrag.id === container.id) return;
+          e.preventDefault();
+          const v = canDropOnContainer(activeDrag, container.id, allContainers);
+          e.dataTransfer.dropEffect = v.valid ? 'move' : 'none';
+        }}
+        onDragEnter={(e) => {
+          if (!activeDrag || activeDrag.id === container.id) return;
+          e.preventDefault();
+          setIsHeaderDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+          setIsHeaderDragOver(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsHeaderDragOver(false);
+          if (activeDrag && activeDrag.id !== container.id) {
+            onDropMove?.(activeDrag, container.id);
+          }
+        }}
+        className={`bg-white rounded-xl p-6 border transition-all ${
+          isHeaderDragOver && headerDropValidation?.valid
+            ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-400 shadow-sm'
+            : isHeaderDragOver && !headerDropValidation?.valid && !headerDropValidation?.isNoOp
+            ? 'border-rose-400 bg-rose-50 ring-2 ring-rose-300'
+            : 'border-slate-200 shadow-xs'
+        }`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="space-y-1.5">
             {/* Type badge, Code, and Parent path */}
@@ -251,15 +459,57 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
               )}
 
               {container.parent_id && (
-                <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
+                <span
+                  data-testid="parent-breadcrumb-pill"
+                  onDragOver={(e) => {
+                    if (!activeDrag) return;
+                    e.preventDefault();
+                    const v = canDropOnContainer(activeDrag, container.parent_id, allContainers);
+                    e.dataTransfer.dropEffect = v.valid ? 'move' : 'none';
+                  }}
+                  onDragEnter={(e) => {
+                    if (!activeDrag) return;
+                    e.preventDefault();
+                    setIsParentPillDragOver(true);
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                    setIsParentPillDragOver(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsParentPillDragOver(false);
+                    if (activeDrag && container.parent_id) {
+                      onDropMove?.(activeDrag, container.parent_id);
+                    }
+                  }}
+                  className={`text-xs px-2 py-0.5 rounded-md border font-medium flex items-center gap-1 transition-all ${
+                    isParentPillDragOver && parentPillDropValidation?.valid
+                      ? 'border-blue-500 bg-blue-100 text-blue-900 ring-2 ring-blue-400'
+                      : 'text-slate-500 border-slate-200/80 bg-slate-50'
+                  }`}
+                >
                   in <span className="text-slate-700 font-semibold">{parentBreadcrumb}</span>
+                  {isParentPillDragOver && parentPillDropValidation?.valid && (
+                    <span className="text-[10px] bg-blue-600 text-white font-bold px-1 rounded ml-1">
+                      Drop to move to parent
+                    </span>
+                  )}
                 </span>
               )}
             </div>
 
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-              {container.name}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+                {container.name}
+              </h1>
+              {isHeaderDragOver && headerDropValidation?.valid && (
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-600 text-white shadow-xs">
+                  Drop to move inside {container.name}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Container Actions */}
@@ -330,40 +580,19 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {container.children.map((child) => {
-              const childBadge = getContainerTypeBadge(child.container_type);
-              return (
-                <div
-                  key={child.id}
-                  onClick={() => onSelectSubContainer(child.id)}
-                  className="bg-white p-4 rounded-xl border border-slate-200 hover:border-blue-400 hover:shadow-xs transition-all cursor-pointer group flex items-center justify-between"
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelectSubContainer(child.id);
-                    }
-                  }}
-                  aria-label={`Open sub-container ${child.name}`}
-                >
-                  <div className="flex items-center gap-3 overflow-hidden">
-                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-100 group-hover:bg-blue-50 transition-colors">
-                      {childBadge.icon}
-                    </div>
-                    <div className="overflow-hidden">
-                      <p className="text-sm font-medium text-slate-800 truncate group-hover:text-blue-600 transition-colors">
-                        {child.name}
-                      </p>
-                      <p className="text-xs text-slate-400 font-mono">
-                        {child.code || child.container_type}
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-blue-500 group-hover:translate-x-0.5 transition-all shrink-0" />
-                </div>
-              );
-            })}
+            {container.children.map((child) => (
+              <SubContainerCard
+                key={child.id}
+                child={child}
+                currentContainerId={container.id}
+                onSelectSubContainer={onSelectSubContainer}
+                activeDrag={activeDrag}
+                allContainers={allContainers}
+                onDragStartEntity={onDragStartEntity}
+                onDragEndEntity={onDragEndEntity}
+                onDropMove={onDropMove}
+              />
+            ))}
           </div>
         </div>
       )}
@@ -413,61 +642,97 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
             <div className="divide-y divide-slate-100">
               {filteredItems.map((item) => {
                 const isHighlighted = item.id === highlightItemId;
+                const isItemBeingDragged = activeDrag?.type === 'item' && activeDrag.id === item.id;
+
+                const handleItemDragStart = (e: React.DragEvent) => {
+                  e.stopPropagation();
+                  const payload: DragPayload = {
+                    type: 'item',
+                    id: item.id,
+                    name: item.name,
+                    sourceParentId: container.id,
+                  };
+                  e.dataTransfer.setData(DND_MIME_TYPE, JSON.stringify(payload));
+                  e.dataTransfer.setData('text/plain', JSON.stringify(payload));
+                  e.dataTransfer.effectAllowed = 'move';
+                  onDragStartEntity?.(payload);
+                };
+
+                const handleItemDragEnd = () => {
+                  onDragEndEntity?.();
+                };
+
                 return (
                   <div
                     key={item.id}
                     ref={(el) => (itemRefs.current[item.id] = el)}
+                    draggable={true}
+                    onDragStart={handleItemDragStart}
+                    onDragEnd={handleItemDragEnd}
+                    data-testid={`item-row-${item.id}`}
                     className={`p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      isHighlighted
+                      isItemBeingDragged
+                        ? 'opacity-40'
+                        : isHighlighted
                         ? 'bg-blue-50/90 ring-2 ring-blue-500 rounded-xl shadow-xs'
                         : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-sm text-slate-800">
-                          {item.name}
-                        </span>
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getStatusBadge(
-                            item.status
-                          )}`}
-                        >
-                          {item.status}
-                        </span>
-                        {isHighlighted && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-600 text-white animate-pulse">
-                            Selected Result
+                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                      {/* Grip Drag Handle */}
+                      <span
+                        className="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 p-0.5 transition-colors shrink-0"
+                        title="Drag to move item into another container"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-sm text-slate-800">
+                            {item.name}
                           </span>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getStatusBadge(
+                              item.status
+                            )}`}
+                          >
+                            {item.status}
+                          </span>
+                          {isHighlighted && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-600 text-white animate-pulse">
+                              Selected Result
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Tags */}
+                        {item.tags && item.tags.length > 0 && (
+                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                            {item.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600"
+                              >
+                                <Tag className="w-2.5 h-2.5 opacity-60" />
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Metadata Key-Values */}
+                        {item.item_metadata && Object.keys(item.item_metadata).length > 0 && (
+                          <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 font-mono pt-0.5">
+                            <Info className="w-3 h-3 text-slate-400 shrink-0" />
+                            {Object.entries(item.item_metadata).map(([k, v]) => (
+                              <span key={k} className="bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200/60">
+                                {k}: <span className="text-slate-700 font-semibold">{String(v)}</span>
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
-
-                      {/* Tags */}
-                      {item.tags && item.tags.length > 0 && (
-                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                          {item.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600"
-                            >
-                              <Tag className="w-2.5 h-2.5 opacity-60" />
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Metadata Key-Values */}
-                      {item.item_metadata && Object.keys(item.item_metadata).length > 0 && (
-                        <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 font-mono pt-0.5">
-                          <Info className="w-3 h-3 text-slate-400 shrink-0" />
-                          {Object.entries(item.item_metadata).map(([k, v]) => (
-                            <span key={k} className="bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200/60">
-                              {k}: <span className="text-slate-700 font-semibold">{String(v)}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
                     </div>
 
                     {/* Quantity & Item Action Buttons */}

@@ -74,3 +74,14 @@ export interface UpdateItemPayload {
   item_metadata?: Record<string, any>;
   container_id?: string;
 }
+
+export type DragEntityType = 'container' | 'item';
+
+export interface DragPayload {
+  type: DragEntityType;
+  id: string;
+  name: string;
+  /** For containers: current parent_id (or null). For items: current container_id. */
+  sourceParentId: string | null;
+}
+
