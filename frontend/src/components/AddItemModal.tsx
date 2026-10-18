@@ -219,17 +219,17 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-item-modal-title"
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Package className="w-5 h-5 text-indigo-600 shrink-0" />
-            <h3 id="add-item-modal-title" className="font-semibold text-slate-800 truncate">
+            <Package className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <h3 id="add-item-modal-title" className="font-semibold text-slate-800 dark:text-slate-100 truncate">
               Add Item to &quot;{containerName}&quot;
             </h3>
           </div>
@@ -238,7 +238,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="Close modal"
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 transition-colors shrink-0"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -246,14 +246,14 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
 
         {/* Selected Storage Location Banner */}
         <div
-          className="px-5 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 text-xs shrink-0"
+          className="px-5 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 text-xs shrink-0"
           data-testid="selected-location-banner"
         >
-          <div className="flex items-center gap-1.5 text-slate-600 min-w-0">
-            <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span className="text-slate-500 font-medium shrink-0">Location:</span>
+          <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 min-w-0">
+            <MapPin className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Location:</span>
             <span
-              className="font-semibold text-slate-800 truncate"
+              className="font-semibold text-slate-800 dark:text-slate-100 truncate"
               title={displayPath}
               data-testid="selected-location-path"
             >
@@ -261,8 +261,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </span>
           </div>
           {containerCode && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 shrink-0">
-              <QrCode className="w-3 h-3 text-slate-500" />
+            <span className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
+              <QrCode className="w-3 h-3 text-slate-500 dark:text-slate-400" />
               {containerCode}
             </span>
           )}
@@ -280,17 +280,17 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               role="status"
               aria-live="polite"
               data-testid="quick-capture-confirmation"
-              className="p-3 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg flex items-center justify-between gap-2"
+              className="p-3 text-xs bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/70 rounded-lg flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span className="truncate">
                   Added <strong className="font-semibold">&quot;{lastAddedItemName}&quot;</strong> to{' '}
                   <span className="font-medium">{containerName}</span>
                 </span>
               </div>
               <span
-                className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold text-[11px] shrink-0"
+                className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 font-semibold text-[11px] shrink-0"
                 data-testid="session-added-count"
               >
                 {sessionAddedCount} saved
@@ -303,7 +303,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             <div
               role="alert"
               data-testid="add-item-error"
-              className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg"
+              className="p-3 text-xs bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg"
             >
               {error}
             </div>
@@ -314,11 +314,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             <div className="flex items-center justify-between mb-1">
               <label
                 htmlFor="quick-capture-item-name"
-                className="block text-xs font-semibold text-slate-600 uppercase tracking-wider"
+                className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
               >
                 Item Name *
               </label>
-              <span className="text-[11px] text-slate-400">Required</span>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">Required</span>
             </div>
             <input
               id="quick-capture-item-name"
@@ -333,12 +333,12 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 if (error) setError(null);
               }}
               placeholder="e.g. Wireless Mouse"
-              className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
             />
           </div>
 
           {/* Defaults Summary & Progressive Disclosure Toggle for Advanced Properties */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 overflow-hidden">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 overflow-hidden">
             <div className="flex items-center justify-between px-3.5 py-2.5 gap-2">
               <button
                 type="button"
@@ -346,12 +346,12 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 aria-expanded={showAdvanced}
                 aria-controls="quick-capture-advanced-panel"
                 data-testid="toggle-advanced-properties"
-                className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-indigo-600 transition-colors"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
               >
                 {showAdvanced ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500" />
+                  <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500" />
+                  <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                 )}
                 <span>Advanced properties</span>
               </button>
@@ -360,8 +360,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 <span
                   className={`text-[11px] font-medium px-2 py-0.5 rounded-full border truncate ${
                     hasCustomAdvancedValues
-                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                      : 'bg-white text-slate-600 border-slate-200'
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                   data-testid="defaults-summary-badge"
                 >
@@ -378,7 +378,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     onClick={resetAdvancedFields}
                     title="Reset advanced properties to defaults"
                     data-testid="reset-advanced-btn"
-                    className="text-[11px] text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-200/60 transition-colors shrink-0"
+                    className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-200/60 dark:hover:bg-slate-700 transition-colors shrink-0"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>Reset</span>
@@ -391,13 +391,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               <div
                 id="quick-capture-advanced-panel"
                 data-testid="advanced-properties-panel"
-                className="p-3.5 pt-3 border-t border-slate-200 bg-white space-y-3.5"
+                className="p-3.5 pt-3 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-3.5"
               >
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="quick-capture-quantity"
-                      className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
                     >
                       Quantity *
                     </label>
@@ -409,13 +409,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                       required
                       value={quantityInput}
                       onChange={(e) => setQuantityInput(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="quick-capture-unit"
-                      className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
                     >
                       Unit
                     </label>
@@ -425,7 +425,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                       value={unit}
                       onChange={(e) => setUnit(e.target.value)}
                       placeholder="pcs, kg, m..."
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                     />
                   </div>
                 </div>
@@ -433,7 +433,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 <div>
                   <label
                     htmlFor="quick-capture-status"
-                    className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                    className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
                   >
                     Status
                   </label>
@@ -441,7 +441,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     id="quick-capture-status"
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white transition-all"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all"
                   >
                     <option value="AVAILABLE">AVAILABLE (In Stock)</option>
                     <option value="IN_USE">IN_USE (Currently deployed)</option>
@@ -453,7 +453,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 <div>
                   <label
                     htmlFor="quick-capture-tags"
-                    className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                    className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
                   >
                     Tags (Comma separated)
                   </label>
@@ -463,14 +463,14 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     value={tagsInput}
                     onChange={(e) => setTagsInput(e.target.value)}
                     placeholder="electronics, peripheral, wireless"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="quick-capture-metadata"
-                    className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                    className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
                   >
                     Custom Metadata (Optional JSON)
                   </label>
@@ -480,17 +480,17 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     value={metadataJson}
                     onChange={(e) => setMetadataJson(e.target.value)}
                     placeholder='{"model": "M510", "serial": "SN-8273"}'
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono text-xs transition-all resize-none"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono text-xs transition-all resize-none"
                   />
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none pt-1">
+                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-1">
                   <input
                     type="checkbox"
                     checked={keepAdvanced}
                     onChange={(e) => setKeepAdvanced(e.target.checked)}
                     data-testid="keep-advanced-checkbox"
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
                   />
                   <span>Keep advanced properties when using &quot;Save &amp; Add Another&quot;</span>
                 </label>
@@ -499,13 +499,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
           </div>
 
           {/* Modal Action Footer */}
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-100">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
               data-testid="cancel-add-item-btn"
-              className="px-3.5 py-2 text-xs sm:text-sm text-slate-600 hover:text-slate-800 font-medium rounded-lg hover:bg-slate-100 transition-colors"
+              className="px-3.5 py-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               {sessionAddedCount > 0 ? 'Done' : 'Cancel'}
             </button>
@@ -517,7 +517,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 disabled={isSubmitting}
                 data-testid="save-and-add-another-btn"
                 title="Save item and stay in this form to register the next item (Ctrl+Enter)"
-                className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold rounded-lg transition-colors disabled:opacity-60"
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-semibold rounded-lg transition-colors disabled:opacity-60"
               >
                 <CornerDownLeft className="w-3.5 h-3.5" />
                 <span>{isSubmitting ? 'Saving...' : 'Save & Add Another'}</span>

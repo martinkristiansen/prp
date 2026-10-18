@@ -1,9 +1,14 @@
+@config "../tailwind.config.cjs";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 html, body, #root {
   height: 100%;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 /* Custom scrollbars for trees and panels */
@@ -23,4 +28,12 @@ html, body, #root {
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
 }
