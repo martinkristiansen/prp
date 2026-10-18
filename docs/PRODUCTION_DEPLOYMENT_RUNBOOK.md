@@ -27,7 +27,7 @@ This runbook walks through preparing and operating **Personal Resource Planner (
 
 2. **Push `main` and Tags from Your Local Machine:**
    ```powershell
-   git remote add origin git@github.com:<YOUR_GITHUB_USERNAME>/personal-resource-planner.git
+   git remote add origin git@github.com:martinkristiansen/prp.git
    git push -u origin main --tags
    ```
 
@@ -96,7 +96,7 @@ Log in to your Authentik Admin UI (`https://auth.yourdomain.tld/if/admin/`):
 
 4. **Clone the Repository & Configure `.env`:**
    ```bash
-   git clone git@github.com:<YOUR_GITHUB_USERNAME>/personal-resource-planner.git /opt/prp
+   git clone git@github.com:martinkristiansen/prp.git /opt/prp
    cd /opt/prp
    cp .env.production.example .env
    chmod 600 .env
