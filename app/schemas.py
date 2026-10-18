@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, AliasChoices, field_validator
 
 from app.models import VALID_ITEM_STATUSES
+
+
+def ensure_utc_datetime(v: datetime) -> datetime:
+    """Attach UTC timezone to naive datetimes loaded from database (which stores UTC)."""
+    if isinstance(v, datetime) and v.tzinfo is None:
+        return v.replace(tzinfo=timezone.utc)
+    return v
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +189,11 @@ class ContainerOut(ContainerBase):
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
 
 class ContainerTreeOut(ContainerOut):
     children: list[ContainerTreeOut] = Field(default_factory=list, description="Nested child containers")
@@ -315,6 +327,11 @@ class ItemOut(ItemBase):
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
 
 class ItemSearchOut(ItemOut):
     path: str = Field(..., description="Breadcrumb path of containers, e.g. Garasje > Hylle A > Plastkasse #4")
@@ -334,6 +351,11 @@ class EventOut(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    @field_validator("timestamp", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
 
 
 class PaginatedEventsOut(BaseModel):

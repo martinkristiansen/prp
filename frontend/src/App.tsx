@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Boxes,
   Plus,
@@ -10,10 +10,14 @@ import {
   CheckCircle2,
   Home,
   X,
+  Moon,
+  Sun,
+  Activity,
 } from 'lucide-react';
 import {
   ContainerTree as ContainerTreeNode,
   ContainerDetail as ContainerDetailType,
+  Item,
   ItemSearchResult,
   CreateContainerPayload,
   DragPayload,
@@ -27,6 +31,7 @@ import {
 } from './api/containers';
 import { ContainerTree } from './components/ContainerTree';
 import { ContainerDetail } from './components/ContainerDetail';
+import { ActivityFeed } from './components/ActivityFeed';
 import { AddContainerModal } from './components/AddContainerModal';
 import { HAImportModal } from './components/HAImportModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
@@ -43,9 +48,22 @@ export const App: React.FC = () => {
     }
     return DEFAULT_SPACE_ID;
   });
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('prp-theme');
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    }
+    return false;
+  });
   const [tree, setTree] = useState<ContainerTreeNode[]>([]);
   const [selectedContainerId, setSelectedContainerId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<ContainerDetailType | null>(null);
+  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [isActivityOpen, setIsActivityOpen] = useState<boolean>(true);
+  const [activityRefreshCounter, setActivityRefreshCounter] = useState<number>(0);
+  const hasAutoSelectedRef = useRef<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isTreeLoading, setIsTreeLoading] = useState(false);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
@@ -56,6 +74,17 @@ export const App: React.FC = () => {
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
+
+  // Sync dark mode class on root html element and persist preference
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDarkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    localStorage.setItem('prp-theme', isDarkMode ? 'dark' : 'light');
+  }, [isDarkMode]);
 
   // Auto-dismiss toast after 4s
   useEffect(() => {
@@ -96,6 +125,7 @@ export const App: React.FC = () => {
 
   const handleSelectSearchResult = (item: ItemSearchResult) => {
     setSelectedContainerId(item.container_id);
+    setSelectedItem(item);
     setHighlightItemId(item.id);
     setTimeout(() => {
       setHighlightItemId((curr) => (curr === item.id ? null : curr));
@@ -111,8 +141,9 @@ export const App: React.FC = () => {
         const data = await fetchContainerTree(currentSpaceId);
         setTree(data);
 
-        // Auto-select first container if none is selected
-        if (data.length > 0 && !selectedContainerId) {
+        // Auto-select first container on initial load only
+        if (data.length > 0 && !selectedContainerId && !hasAutoSelectedRef.current) {
+          hasAutoSelectedRef.current = true;
           setSelectedContainerId(data[0].id);
         }
       } catch (err: any) {
@@ -130,6 +161,10 @@ export const App: React.FC = () => {
     try {
       const detail = await fetchContainerDetail(currentSpaceId, containerId);
       setSelectedDetail(detail);
+      setSelectedItem((prev) => {
+        if (!prev) return null;
+        return detail.items?.find((i) => i.id === prev.id) || null;
+      });
     } catch (err: any) {
       console.error(err);
       setSelectedDetail(null);
@@ -140,6 +175,7 @@ export const App: React.FC = () => {
 
   // Initial load
   useEffect(() => {
+    hasAutoSelectedRef.current = false;
     loadTree(spaceId);
   }, [spaceId, loadTree]);
 
@@ -149,11 +185,20 @@ export const App: React.FC = () => {
       loadDetail(spaceId, selectedContainerId);
     } else {
       setSelectedDetail(null);
+      setSelectedItem(null);
     }
   }, [selectedContainerId, spaceId, loadDetail]);
 
   const handleSelectContainer = (container: ContainerTreeNode) => {
+    if (container.id !== selectedContainerId) {
+      setSelectedItem(null);
+    }
     setSelectedContainerId(container.id);
+  };
+
+  const handleSelectRoot = () => {
+    setSelectedItem(null);
+    setSelectedContainerId(null);
   };
 
   // Consistent state refresh without full reload
@@ -164,6 +209,7 @@ export const App: React.FC = () => {
       if (targetId) {
         await loadDetail(spaceId, targetId);
       }
+      setActivityRefreshCounter((c) => c + 1);
     },
     [loadTree, loadDetail, spaceId, selectedContainerId]
   );
@@ -174,6 +220,7 @@ export const App: React.FC = () => {
     await loadTree(spaceId);
     setSelectedContainerId(newContainer.id);
     await loadDetail(spaceId, newContainer.id);
+    setActivityRefreshCounter((c) => c + 1);
   };
 
   // Flat list of all containers in the space (for parent and destination dropdowns)
@@ -242,18 +289,18 @@ export const App: React.FC = () => {
   const filteredTree = filterNodes(tree, searchQuery);
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100 font-sans">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-150">
       {/* Top Application Header */}
-      <header className="h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between shrink-0 shadow-xs z-10">
+      <header className="h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 flex items-center justify-between shrink-0 shadow-xs z-10 transition-colors">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs">
             <Boxes className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-sm font-bold text-slate-900 leading-tight">
+            <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight">
               Personal Resource Planner
             </h1>
-            <p className="text-[11px] text-slate-500 font-medium">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
               Physical Asset & Container Tracking
             </p>
           </div>
@@ -264,33 +311,33 @@ export const App: React.FC = () => {
           {/* Quick Search Button (Ctrl+K) */}
           <button
             onClick={() => setIsGlobalSearchOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 text-xs transition-all shadow-2xs group"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-xs transition-all shadow-2xs group"
             title="Global search across all items (Ctrl+K)"
           >
-            <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600" />
+            <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300" />
             <span className="hidden sm:inline">Search items...</span>
-            <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200">
+            <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
               Ctrl K
             </kbd>
           </button>
 
           {/* Space Info */}
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg text-slate-700">
-            <Database className="w-3.5 h-3.5 text-blue-600" />
+          <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300">
+            <Database className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             <span className="font-medium">Space:</span>
             <input
               type="text"
               value={spaceId}
               onChange={(e) => setSpaceId(e.target.value)}
-              className="font-mono text-[11px] bg-transparent focus:outline-none w-32 truncate text-slate-600"
+              className="font-mono text-[11px] bg-transparent focus:outline-none w-32 truncate text-slate-600 dark:text-slate-300"
               title={spaceId}
             />
           </div>
 
           {/* User Status */}
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 font-medium">
+          <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 rounded-lg text-emerald-800 dark:text-emerald-300 font-medium">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>dev@prp.local</span>
           </div>
 
@@ -298,17 +345,50 @@ export const App: React.FC = () => {
           <button
             onClick={() => setIsHAImportOpen(true)}
             title="Import Areas & Devices from Home Assistant"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 font-medium transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 font-medium transition-colors"
           >
-            <Home className="w-3.5 h-3.5 text-sky-600" />
+            <Home className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
             <span>Import HA</span>
+          </button>
+
+          {/* Activity Feed Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setIsActivityOpen((prev) => !prev)}
+            data-testid="activity-feed-toggle"
+            aria-label={isActivityOpen ? 'Hide activity feed' : 'Show activity feed'}
+            title={isActivityOpen ? 'Hide activity feed' : 'Show activity feed'}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-medium transition-colors ${
+              isActivityOpen
+                ? 'border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Activity</span>
+          </button>
+
+          {/* Dark Mode Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setIsDarkMode((prev) => !prev)}
+            data-testid="theme-toggle"
+            aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            {isDarkMode ? (
+              <Sun className="w-3.5 h-3.5 text-amber-400" />
+            ) : (
+              <Moon className="w-3.5 h-3.5" />
+            )}
           </button>
 
           {/* Refresh Button */}
           <button
             onClick={() => handleRefresh()}
             title="Refresh tree and details"
-            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isTreeLoading ? 'animate-spin' : ''}`} />
           </button>
@@ -319,33 +399,33 @@ export const App: React.FC = () => {
       {error && (
         <div
           role="alert"
-          className="bg-rose-50 border-b border-rose-200 px-6 py-2.5 text-xs text-rose-700 flex items-center justify-between"
+          className="bg-rose-50 dark:bg-rose-950/70 border-b border-rose-200 dark:border-rose-800 px-6 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
             <span>{error}</span>
           </div>
           <button
             onClick={() => setError(null)}
-            className="text-rose-500 hover:text-rose-700 p-0.5 rounded"
+            className="text-rose-500 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-200 p-0.5 rounded"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Main Two-Column Layout */}
+      {/* Main Multi-Column Layout */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Sidebar: Container Tree */}
-        <aside className="w-80 sm:w-96 bg-white border-r border-slate-200 flex flex-col shrink-0">
-          <div className="p-3.5 border-b border-slate-100 space-y-2.5">
+        <aside className="w-72 sm:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors">
+          <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                 Container Tree
               </span>
               <button
                 onClick={() => setIsAddRootOpen(true)}
-                className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Root
@@ -354,14 +434,14 @@ export const App: React.FC = () => {
 
             {/* Quick search input */}
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 dark:text-slate-500" />
               <input
                 type="text"
                 placeholder="Filter containers..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 aria-label="Filter containers in tree"
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
               />
             </div>
           </div>
@@ -372,6 +452,7 @@ export const App: React.FC = () => {
               tree={filteredTree}
               selectedContainerId={selectedContainerId}
               onSelectContainer={handleSelectContainer}
+              onSelectRoot={handleSelectRoot}
               isLoading={isTreeLoading}
               activeDrag={activeDrag}
               allContainers={allContainers}
@@ -382,15 +463,20 @@ export const App: React.FC = () => {
           </div>
         </aside>
 
-        {/* Right Main Panel: Container Details & Items */}
-        <main className="flex-1 bg-slate-50/70 overflow-hidden">
+        {/* Center Main Panel: Container Details & Items */}
+        <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
           <ContainerDetail
             container={selectedDetail}
             isLoading={isDetailLoading}
-            onSelectSubContainer={(id) => setSelectedContainerId(id)}
+            onSelectSubContainer={(id) => {
+              setSelectedItem(null);
+              setSelectedContainerId(id);
+            }}
             onRefresh={handleRefresh}
             spaceId={spaceId}
             highlightItemId={highlightItemId}
+            selectedItemId={selectedItem?.id || null}
+            onSelectItem={(item) => setSelectedItem(item)}
             allContainers={allContainers}
             onShowToast={showToast}
             activeDrag={activeDrag}
@@ -399,6 +485,22 @@ export const App: React.FC = () => {
             onDropMove={handleDropMove}
           />
         </main>
+
+        {/* Right Sidebar: Hierarchical Activity Feed */}
+        {isActivityOpen && (
+          <ActivityFeed
+            spaceId={spaceId}
+            selectedContainer={selectedDetail}
+            selectedItem={selectedItem}
+            onClearSelectedItem={() => setSelectedItem(null)}
+            onSelectContainerById={(id) => {
+              setSelectedItem(null);
+              setSelectedContainerId(id);
+            }}
+            allContainers={allContainers}
+            refreshTrigger={activityRefreshCounter}
+          />
+        )}
       </div>
 
       {/* Floating Success/Error Notification Toast */}
