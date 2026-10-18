@@ -367,6 +367,7 @@ def run_e2e_journey():
         page.locator("button:has-text('Add First Item'), main button:has-text('Add Item')").first.click()
         page.wait_for_selector("text=Add Item to \"Box\"")
         page.fill("input[placeholder*='Wireless Mouse']", "Multimeter")
+        page.locator("[data-testid='toggle-advanced-properties']").click()
         page.fill("input[type='number']", "1")
         page.fill("input[placeholder*='pcs, kg']", "pcs")
         page.select_option("form select", value="AVAILABLE")

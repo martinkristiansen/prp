@@ -77,13 +77,13 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="move-item-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-4"
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <ArrowRightLeft className="w-5 h-5 text-indigo-600" />
-            <h3 id="move-item-title" className="font-semibold text-slate-800">
+            <ArrowRightLeft className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <h3 id="move-item-title" className="font-semibold text-slate-800 dark:text-slate-100">
               Move Item
             </h3>
           </div>
@@ -91,7 +91,7 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 transition-colors"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -101,28 +101,28 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
           {error && (
             <div
               role="alert"
-              className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2"
+              className="p-3 text-xs bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-2"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>{error}</span>
             </div>
           )}
 
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-2">
+          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
             <div className="flex items-center gap-2">
-              <Package className="w-4 h-4 text-slate-500 shrink-0" />
-              <span className="font-semibold text-slate-800 text-sm">{item.name}</span>
+              <Package className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              <span className="font-semibold text-slate-800 dark:text-slate-100 text-sm">{item.name}</span>
             </div>
-            <div className="text-slate-500">
+            <div className="text-slate-500 dark:text-slate-400">
               Current Location:{' '}
-              <span className="font-medium text-slate-700">{currentBreadcrumb || currentContainerName}</span>
+              <span className="font-medium text-slate-700 dark:text-slate-200">{currentBreadcrumb || currentContainerName}</span>
             </div>
           </div>
 
           <div>
             <label
               htmlFor="move-item-target"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Destination Container *
             </label>
@@ -131,7 +131,7 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
               required
               value={targetContainerId}
               onChange={(e) => setTargetContainerId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white transition-all font-sans"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all font-sans"
             >
               <option value="" disabled>
                 -- Select destination container --
@@ -145,7 +145,7 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
                     key={c.id}
                     value={c.id}
                     disabled={isCurrent}
-                    className={isCurrent ? 'text-slate-400 bg-slate-50' : 'text-slate-800'}
+                    className={isCurrent ? 'text-slate-400 dark:text-slate-600 bg-slate-50 dark:bg-slate-900' : 'text-slate-800 dark:text-slate-100'}
                   >
                     {path} {isCurrent ? ' (Current container)' : ''}
                   </option>
@@ -154,12 +154,12 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 font-medium rounded-lg hover:bg-slate-100 transition-colors"
+              className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Cancel
             </button>

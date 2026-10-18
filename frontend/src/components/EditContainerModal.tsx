@@ -104,14 +104,14 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-container-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-4"
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Edit3 className="w-5 h-5 text-blue-600" />
-            <h3 id="edit-container-title" className="font-semibold text-slate-800">
+            <Edit3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <h3 id="edit-container-title" className="font-semibold text-slate-800 dark:text-slate-100">
               Edit Container
             </h3>
           </div>
@@ -119,7 +119,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 transition-colors"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -130,9 +130,9 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
           {error && (
             <div
               role="alert"
-              className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2"
+              className="p-3 text-xs bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-2"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>{error}</span>
             </div>
           )}
@@ -140,7 +140,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
           <div>
             <label
               htmlFor="edit-container-name"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Container Name *
             </label>
@@ -151,14 +151,14 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Living Room Shelf A"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
             />
           </div>
 
           <div>
             <label
               htmlFor="edit-container-type"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Container Type *
             </label>
@@ -166,7 +166,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               id="edit-container-type"
               value={containerType}
               onChange={(e) => setContainerType(e.target.value as ContainerType)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white transition-all"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all"
             >
               {CONTAINER_TYPES.map((t) => (
                 <option key={t.value} value={t.value}>
@@ -179,7 +179,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
           <div>
             <label
               htmlFor="edit-container-parent"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Parent Container / Hierarchy Location
             </label>
@@ -187,7 +187,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               id="edit-container-parent"
               value={parentId}
               onChange={(e) => setParentId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white transition-all font-sans"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all font-sans"
             >
               <option value="">(None - Top-level Root Container)</option>
               {allContainers.map((c) => {
@@ -201,14 +201,14 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
                     key={c.id}
                     value={c.id}
                     disabled={disabled}
-                    className={disabled ? 'text-slate-400 bg-slate-50' : 'text-slate-800'}
+                    className={disabled ? 'text-slate-400 dark:text-slate-600 bg-slate-50 dark:bg-slate-900' : 'text-slate-800 dark:text-slate-100'}
                   >
                     {path} {isSelf ? ' (Current container)' : isDescendant ? ' (Descendant - invalid target)' : ''}
                   </option>
                 );
               })}
             </select>
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
               Move this container to a new parent or to the top-level. Circular moves are strictly disabled.
             </p>
           </div>
@@ -216,7 +216,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
           <div>
             <label
               htmlFor="edit-container-code"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Code / QR Tag (Optional)
             </label>
@@ -226,14 +226,14 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="e.g. QR-BOX-0042"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition-all"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono transition-all"
             />
           </div>
 
           <div>
             <label
               htmlFor="edit-container-desc"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Description (Optional)
             </label>
@@ -243,17 +243,17 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Notes, location hints..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all resize-none"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all resize-none"
             />
           </div>
 
           {/* Modal Actions */}
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 font-medium rounded-lg hover:bg-slate-100 transition-colors"
+              className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Cancel
             </button>

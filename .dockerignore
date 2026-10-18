@@ -1,8 +1,10 @@
 .git
 .gitignore
+.github
 .env
 .env.*
 !.env.example
+!.env.production.example
 .venv
 __pycache__
 *.pyc
@@ -10,6 +12,9 @@ __pycache__
 *.sqlite
 *.sqlite3
 *.bak
+*.sql
+*.sql.gz
+backups
 .pytest_cache
 node_modules
 frontend/node_modules

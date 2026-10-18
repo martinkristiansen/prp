@@ -104,13 +104,13 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-item-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-4"
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Edit3 className="w-5 h-5 text-indigo-600" />
-            <h3 id="edit-item-title" className="font-semibold text-slate-800">
+            <Edit3 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <h3 id="edit-item-title" className="font-semibold text-slate-800 dark:text-slate-100">
               Edit Item Properties
             </h3>
           </div>
@@ -118,7 +118,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 transition-colors"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -128,9 +128,9 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           {error && (
             <div
               role="alert"
-              className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2"
+              className="p-3 text-xs bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-2"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
               <span>{error}</span>
             </div>
           )}
@@ -138,7 +138,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           <div>
             <label
               htmlFor="edit-item-name"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Item Name *
             </label>
@@ -149,7 +149,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Fluke Multimeter"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
             />
           </div>
 
@@ -157,7 +157,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             <div>
               <label
                 htmlFor="edit-item-quantity"
-                className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
               >
                 Quantity *
               </label>
@@ -169,13 +169,13 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
                 required
                 value={quantity}
                 onChange={(e) => setQuantity(parseFloat(e.target.value) || 0)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
               />
             </div>
             <div>
               <label
                 htmlFor="edit-item-unit"
-                className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+                className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
               >
                 Unit
               </label>
@@ -185,7 +185,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
                 placeholder="pcs, kg, m..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
               />
             </div>
           </div>
@@ -193,7 +193,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           <div>
             <label
               htmlFor="edit-item-status"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Status
             </label>
@@ -201,7 +201,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               id="edit-item-status"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white transition-all"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all"
             >
               <option value="AVAILABLE">AVAILABLE (In Stock)</option>
               <option value="IN_USE">IN_USE (Currently deployed)</option>
@@ -213,7 +213,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           <div>
             <label
               htmlFor="edit-item-tags"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Tags (Comma separated)
             </label>
@@ -223,14 +223,14 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="electronics, measurement, handheld"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
             />
           </div>
 
           <div>
             <label
               htmlFor="edit-item-metadata"
-              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
               Custom Metadata (Optional JSON)
             </label>
@@ -240,16 +240,16 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               value={metadataJson}
               onChange={(e) => setMetadataJson(e.target.value)}
               placeholder='{"model": "115", "serial": "SN-9821"}'
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono text-xs transition-all resize-none"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono text-xs transition-all resize-none"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 font-medium rounded-lg hover:bg-slate-100 transition-colors"
+              className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               Cancel
             </button>

@@ -1,8 +1,8 @@
 # Environments & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+!.env.production.example
 
 # Python
 __pycache__/
@@ -66,6 +66,8 @@ lerna-debug.log*
 *.bak
 *.dump
 *.sql
+*.sql.gz
+backups/
 
 # Logs
 *.log

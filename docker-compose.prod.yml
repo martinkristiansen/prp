@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: prp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-prp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-prp_db}
+    expose:
+      - "5432"
+    volumes:
+      - prp_postgres_data:/var/lib/postgresql/data
+    networks:
+      - prp_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prp} -d ${POSTGRES_DB:-prp_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  prp-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: prp-app:production
+    container_name: prp-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      FLASK_DEBUG: "False"
+      PORT: "8000"
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-4}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-2}
+      PRP_AUTH_MODE: proxy
+      PRP_PROXY_SECRET: ${PRP_PROXY_SECRET:?PRP_PROXY_SECRET must be set in .env}
+      PRP_ALLOWED_ORIGINS: ${PRP_ALLOWED_ORIGINS:?PRP_ALLOWED_ORIGINS must be set in .env}
+      INITIAL_ADMIN_SUBJECT: ${INITIAL_ADMIN_SUBJECT:?INITIAL_ADMIN_SUBJECT must be set in .env}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@prp.local}
+      INITIAL_SPACE_NAME: ${INITIAL_SPACE_NAME:-Primary Workshop}
+      DEFAULT_SPACE_ID: ${DEFAULT_SPACE_ID:-11111111-1111-1111-1111-111111111111}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-prp}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-prp_db}
+      PRP_ALLOW_SQLITE_FALLBACK: "0"
+      PRP_ALLOW_LEGACY_EMAIL_AUTH: "0"
+      PRP_ALLOW_REMOTE_DEV: "0"
+      PRP_ALLOW_PRIVATE_HA: ${PRP_ALLOW_PRIVATE_HA:-1}
+      PRP_HA_TRUSTED_ENDPOINTS: ${PRP_HA_TRUSTED_ENDPOINTS:-}
+    ports:
+      - "${APP_BIND_IP:-0.0.0.0}:${APP_BIND_PORT:-8000}:8000"
+    networks:
+      - prp_internal
+      - prp_egress
+
+  prp-backup:
+    image: postgres:16-alpine
+    container_name: prp-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-prp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-prp_db}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup_db.sh:/usr/local/bin/backup_db.sh:ro
+    entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /usr/local/bin/backup_db.sh > /tmp/backup_db.sh && chmod +x /tmp/backup_db.sh && exec /tmp/backup_db.sh"]
+    networks:
+      - prp_internal
+
+networks:
+  prp_internal:
+    internal: true
+  prp_egress:
+    driver: bridge
+
+volumes:
+  prp_postgres_data:

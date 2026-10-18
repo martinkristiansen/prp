@@ -74,3 +74,34 @@ export interface UpdateItemPayload {
   item_metadata?: Record<string, any>;
   container_id?: string;
 }
+
+export type DragEntityType = 'container' | 'item';
+
+export interface DragPayload {
+  type: DragEntityType;
+  id: string;
+  name: string;
+  /** For containers: current parent_id (or null). For items: current container_id. */
+  sourceParentId: string | null;
+}
+
+export interface ActivityEvent {
+  id: string;
+  space_id: string;
+  actor_id: string;
+  event_type: string;
+  timestamp: string;
+  payload: Record<string, any>;
+}
+
+export interface PaginatedEvents {
+  events: ActivityEvent[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  has_next: boolean;
+  has_prev: boolean;
+}
+
+
