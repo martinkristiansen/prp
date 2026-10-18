@@ -1,4 +1,4 @@
-import { Container, ContainerTree } from '../types/domain';
+import { Container, ContainerTree, DragPayload } from '../types/domain';
 
 /**
  * Recursively flattens a ContainerTree hierarchy into an array of Container objects.
@@ -91,3 +91,59 @@ export function getAncestorIds(
 
   return ancestors;
 }
+
+export const DND_MIME_TYPE = 'application/x-prp-dnd';
+
+export interface DropValidationResult {
+  valid: boolean;
+  isNoOp?: boolean;
+  reason?: string;
+}
+
+/**
+ * Validates whether the dragged item or container can be dropped onto targetContainerId
+ * (where targetContainerId === null represents the Top-Level Root).
+ */
+export function canDropOnContainer(
+  drag: DragPayload | null,
+  targetContainerId: string | null,
+  allContainers: (Container | ContainerTree)[]
+): DropValidationResult {
+  if (!drag) return { valid: false };
+
+  if (drag.type === 'item') {
+    if (targetContainerId === null) {
+      return { valid: false, reason: 'Items must be stored inside a container.' };
+    }
+    if (drag.sourceParentId === targetContainerId) {
+      return { valid: false, isNoOp: true, reason: 'Item is already in this container.' };
+    }
+    return { valid: true };
+  }
+
+  // drag.type === 'container'
+  if (targetContainerId === drag.id) {
+    return { valid: false, isNoOp: true, reason: 'Cannot move a container into itself.' };
+  }
+  if (drag.sourceParentId === targetContainerId) {
+    return {
+      valid: false,
+      isNoOp: true,
+      reason:
+        targetContainerId === null
+          ? 'Container is already at the root level.'
+          : 'Container is already inside this parent.',
+    };
+  }
+  if (targetContainerId !== null) {
+    const descendants = getDescendantIds(drag.id, allContainers);
+    if (descendants.has(targetContainerId)) {
+      return {
+        valid: false,
+        reason: 'Circular reference: Cannot move a container inside its own descendant.',
+      };
+    }
+  }
+  return { valid: true };
+}
+

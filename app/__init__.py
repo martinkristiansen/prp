@@ -1,6 +1,6 @@
 import os
 import sys
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory, abort
 from flask_cors import CORS
 from app.database import close_db_session
 from app.api.auth import auth_bp
@@ -153,6 +153,28 @@ def create_app(test_config: dict | None = None) -> Flask:
             "version": __version__,
             "service": "personal-resource-planner"
         }), 200
+
+    # Serve compiled React SPA static bundle in production container if frontend/dist exists
+    frontend_dist_dir = os.path.abspath(
+        os.getenv(
+            "PRP_FRONTEND_DIST",
+            os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist"),
+        )
+    )
+    if os.path.isdir(frontend_dist_dir) and os.path.isfile(os.path.join(frontend_dist_dir, "index.html")):
+        @app.route("/", defaults={"path": ""}, methods=["GET"])
+        @app.route("/<path:path>", methods=["GET"])
+        def serve_spa(path: str):
+            if path.startswith("api/") or path == "api":
+                abort(404)
+            candidate = os.path.normpath(os.path.join(frontend_dist_dir, path))
+            if (
+                path
+                and candidate.startswith(frontend_dist_dir)
+                and os.path.isfile(candidate)
+            ):
+                return send_from_directory(frontend_dist_dir, path)
+            return send_from_directory(frontend_dist_dir, "index.html")
 
     # Teardown database session at the end of each request
     app.teardown_appcontext(close_db_session)

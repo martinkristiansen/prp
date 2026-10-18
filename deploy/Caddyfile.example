@@ -1,0 +1,41 @@
+# ==============================================================================
+# Caddyfile Configuration for Personal Resource Planner (PRP) + Authentik
+# ==============================================================================
+# Place this block in `/etc/caddy/Caddyfile` inside your Proxmox Caddy container.
+# Replace:
+#   - `prp.yourdomain.tld` with your actual domain/subdomain
+#   - `<AUTHENTIK_LXC_IP>` with the IP address of your Authentik container
+#   - `<PRP_LXC_IP>` with the IP address of your PRP container
+#   - `<YOUR_PRP_PROXY_SECRET>` with the exact `PRP_PROXY_SECRET` from `/opt/prp/.env`
+# ==============================================================================
+
+prp.yourdomain.tld {
+    # 1. Always proxy Authentik outpost endpoints directly to Authentik without auth interception
+    reverse_proxy /outpost.goauthentik.io/* http://<AUTHENTIK_LXC_IP>:9000
+
+    # 2. Authenticate all application & API requests via Authentik Embedded Outpost
+    route {
+        forward_auth http://<AUTHENTIK_LXC_IP>:9000 {
+            uri /outpost.goauthentik.io/auth/caddy
+
+            # Copy verified Authentik headers and map them to PRP's expected headers.
+            # (PRP also natively accepts X-Authentik-Uid and X-Authentik-Username as fallbacks.)
+            copy_headers {
+                X-Authentik-Uid>Remote-Subject
+                X-Authentik-Username>Remote-User
+                X-Authentik-Email>Remote-Email
+                X-Authentik-Uid
+                X-Authentik-Username
+                X-Authentik-Email
+            }
+
+            trusted_proxies private_ranges
+        }
+
+        # 3. Forward authenticated requests to the PRP Docker Compose stack
+        reverse_proxy http://<PRP_LXC_IP>:8000 {
+            # Inject the shared proxy secret (overwrites any client-sent header to prevent spoofing)
+            header_up X-PRP-Proxy-Secret "<YOUR_PRP_PROXY_SECRET>"
+        }
+    }
+}

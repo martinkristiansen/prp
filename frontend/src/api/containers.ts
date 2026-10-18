@@ -8,6 +8,7 @@ import {
   CreateItemPayload,
   UpdateItemPayload,
   ItemSearchResult,
+  PaginatedEvents,
 } from '../types/domain';
 
 /**
@@ -261,3 +262,43 @@ export async function searchItems(
 
   return response.json();
 }
+
+/**
+ * Fetch paginated activity events for a space, optionally scoped to a container subtree or item.
+ * GET /api/spaces/:spaceId/events
+ */
+export async function fetchEvents(
+  spaceId: string,
+  params: {
+    page?: number;
+    pageSize?: number;
+    containerId?: string | null;
+    itemId?: string | null;
+    eventType?: string;
+    enrich?: boolean;
+  } = {}
+): Promise<PaginatedEvents> {
+  const query = new URLSearchParams();
+  if (params.page) query.set('page', String(params.page));
+  if (params.pageSize) query.set('page_size', String(params.pageSize));
+  if (params.containerId) query.set('container_id', params.containerId);
+  if (params.itemId) query.set('item_id', params.itemId);
+  if (params.eventType) query.set('event_type', params.eventType);
+  if (params.enrich !== false) query.set('enrich', 'true');
+
+  const qs = query.toString();
+  const url = `/api/spaces/${spaceId}/events${qs ? `?${qs}` : ''}`;
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    const errorMsg = await parseErrorMessage(response, 'Failed to fetch activity feed');
+    throw new Error(errorMsg);
+  }
+
+  return response.json();
+}
+

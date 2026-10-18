@@ -109,20 +109,22 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
         abort(make_response(jsonify({"error": "Unauthorized: No development user found for space"}), 401))
 
     # Proxy Mode (Production-ready reverse proxy authentication)
+    import hmac
+
     proxy_secret = os.getenv("PRP_PROXY_SECRET")
     incoming_secret = request.headers.get("X-PRP-Proxy-Secret")
 
-    if not proxy_secret or not incoming_secret or incoming_secret != proxy_secret:
+    if not proxy_secret or not incoming_secret or not hmac.compare_digest(incoming_secret, proxy_secret):
         abort(make_response(jsonify({"error": "Unauthorized: Invalid or missing proxy verification secret"}), 401))
 
-    remote_subject = request.headers.get("Remote-Subject")
-    remote_user = request.headers.get("Remote-User")
+    remote_subject = request.headers.get("Remote-Subject") or request.headers.get("X-Authentik-Uid")
+    remote_user = request.headers.get("Remote-User") or request.headers.get("X-Authentik-Username")
 
     # If neither Remote-Subject nor Remote-User is provided, fail closed
     if not remote_subject and not remote_user:
         abort(make_response(jsonify({
             "error": "Unauthorized: Missing identity claim from proxy (Missing provider subject identifier). "
-                     "Stable identity mapping requires Remote-Subject or Remote-User."
+                     "Stable identity mapping requires Remote-Subject, X-Authentik-Uid, or Remote-User."
         }), 401))
 
     user = None
