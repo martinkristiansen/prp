@@ -2,9 +2,9 @@
 
 **Produkt:** Personal Resource Planner (PRP)  
 **Dokumenttype:** Produktretning / designprinsipper  
-**Status:** Foreslått produktretning — grunnlag for neste Discovery Epic  
-**Dato:** 2026-10-17  
-**Referanse:** `v0.1.0-rc.1` — «Find My Stuff» MVP; videre utvikling skjer etter denne baseline
+**Status:** Aktiv produktretning — oppdatert etter Sprint 1 (Berikelse & Livssyklus) og Sprint 2 (Oppgave-, KCS- & Kjedesystem)  
+**Dato:** 2026-11-13  
+**Referanse:** `v0.1.0-rc.1` («Find My Stuff» MVP) + Sprint 1 (`PRP-CAP-002`, `014`, `018`, `023A`, `024A`) + Sprint 2 (`PRP-CAP-025`–`029`)
 
 ## 1. Produktvisjon
 
@@ -60,6 +60,15 @@ PRP skal på sikt kunne bruke informasjon fra eksisterende tjenester og arbeidsf
 
 **Anti-mønster:** Å bygge et generisk pluginrammeverk før vi har validert registreringsreisen eller tilgang til de konkrete datakildene.
 
+### 2.5 Konsistent UX-kontrakt på tvers av moduler (`UX-1`–`UX-4`)
+
+Alle moduler i PRP (Lager/Containere, Oppgaver/KCS, og fremtidig innkjøp/restock) skal dele det samme interaksjonsmønsteret slik at brukeren aldri må gjette hvordan ting opprettes eller redigeres:
+
+- **`UX-1` (Progressiv registrering — `P1`):** Alle opprettelsesflyter skal støtte 1-felts Hurtigregistrering (`Enter`) **og** ha en umiddelbart tilgjengelig knapp/utvidelse for flere detaljer (*«+ Detaljer»* / *«Advanced properties»*) i samme arbeidsflyt.
+- **`UX-2` (Dobbelttilgang til redigering):** Alle rader og kort (`Container`, `Item`, `TaskInstance`, `TaskDefinition`) skal åpne sitt redigeringsvindu både ved **dobbeltklikk** (`onDoubleClick`) og via en eksplisitt **`Edit` / `Rediger`-knapp** (som stopper klikk-forplantning), med en diskret hjelpetekst i visningen.
+- **`UX-3` (Modal- og tastaturlikhet):** Alle modaler skal lukkes med `Escape`, auto-fokusere hovedfeltet ved åpning og beskytte mot dobbeltinnsending.
+- **`UX-4` (Enkeltklikk vs. dobbeltklikk):** Enkeltklikk velger eller filtrerer kontekst; dobbeltklikk åpner egenskapsvinduet.
+
 ## 3. Prioritering: nyttig datadekning fremfor maks metadata per objekt
 
 Det er en **produkt-hypotese**, ikke en etablert sannhet, at en enklere ressursoversikt med bredere dekning ofte er mer nyttig enn svært detaljert informasjon om få gjenstander. Vi må måle gjenfinnbarhet, datakvalitet og faktisk vedlikehold, ikke bare antall opprettede rader.
@@ -85,7 +94,8 @@ Brukerreise: «Jeg står i boden, har valgt en hylle eller eske og vil registrer
 - **Organiserer hjemmet:** Rom → hylle → eske → gjenstand; gjenfinner senere riktig objekt.
 - **Handler:** Planlagt → plukket → kjøpt → levert → antatt/registrert plassering, med tydelige hendelsesgrenser.
 - **Mottar varer:** Ordre og kvitteringer gir mulige nye ressurser; samme varelinje importeres ikke to ganger.
-- **Forbruker eller avhender:** Registreringen blir korrigert når beholdningen endres.
+- **Forbruker eller avhender:** Registreringen blir korrigert når beholdningen endres (inkl. automatisk trekk av forbruksmateriell når vedlikeholds- eller husarbeidsoppgaver fullføres).
+- **Utfører vedlikehold og husarbeid (KCS):** Oppretter en oppgave med kun tittel (`DRAFT`), utfører kjedede steg (f.eks. klesvask → oppheng → bretting), dokumenterer fallgruver og faktisk tid underveis ved fullføring (`VERIFIED`), og tjener rettferdige poeng i en uforanderlig logg.
 - **Beriker:** Et grovt størrelsesanslag kan senere suppleres med målt bredde/høyde/dybde og kilde.
 
 Dette er scenarioer og hypoteser, ikke leveranseforpliktelser.
@@ -107,7 +117,11 @@ Unngå å behandle vilkårlige mål, som «5 sekunder per objekt», som dokument
 
 ## 7. Prosjektforankring
 
-I den vedlagte `v0.1.0-rc.1` finnes allerede Space-isolerte ressurser, et containerhierarki, Item-CRUD, søk og audit-hendelser. Den eksisterende Home Assistant-importen er et avgrenset spesialtilfelle, **ikke** et generelt integrasjonsrammeverk. Nye registreringsfunksjoner skal gjenbruke den etablerte autorisasjonen, API-ene og eventreglene. Se [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md) og [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md).
+I `v0.1.0-rc.1`-grunnmuren finnes Space-isolerte ressurser, et containerhierarki, Item-CRUD, søk og append-only audit-hendelser. Videre er følgende levert og verifisert i kodebasen (`147` beståtte backend-tester):
+- **Quick Capture & Sprint 1:** Hurtigregistrering i valgt container (`PRP-CAP-001`, `AddItemModal.tsx`, `tests/test_quick_capture.py`), progressiv berikelse (`PRP-CAP-002`), full livssyklus i bruk (`PRP-CAP-014`), batch-innliming (`PRP-CAP-018`), automatiske kategori-ikoner (`PRP-CAP-023A`) og klikkbare KCS-/dokumentasjonslenker (`PRP-CAP-024A`).
+- **Sprint 2 — Oppgave-, Kunnskaps- (KCS), Kjede- og Belønningssystem (`PRP-CAP-025`–`PRP-CAP-029`):** Hurtigregistrering av oppgaver (`DRAFT`), innebygd KCS-forbedring ved fullføring (`TaskCompletionModal.tsx`), `FIXED`/`FLOATING`/`TRIGGER`-gjentakelse, DAG-validerte oppgavekjeder (`TaskBoardView.tsx`), rettferdig fordeling med uforanderlig `RewardLedger`, samt direkte ressurskobling som automatisk trekker brukt forbruksmateriell fra `Item.quantity`.
+
+Den eksisterende Home Assistant-importen er fortsatt et avgrenset spesialtilfelle, **ikke** et generelt integrasjonsrammeverk. Nye funksjoner skal gjenbruke den etablerte `space_id`-isolasjonen, autorisasjonen, API-ene og eventreglene. Se [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md) og [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md).
 
 ---
 

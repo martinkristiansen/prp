@@ -69,7 +69,21 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_
 # Configure app database module to use test engine
 import app.database
 from app import create_app
-from app.models import Base, Space, Role, User, Container, Item, Event
+from app.models import (
+    Base,
+    Space,
+    Role,
+    User,
+    Container,
+    Item,
+    Event,
+    TaskDefinition,
+    TaskResourceRequirement,
+    RecurrenceRule,
+    TaskFollowUpRule,
+    TaskInstance,
+    RewardLedger,
+)
 
 app.database.engine = test_engine
 app.database.SessionLocal = TestingSessionLocal

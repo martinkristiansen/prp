@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   X,
   Plus,
@@ -11,29 +11,77 @@ import {
   RotateCcw,
   CornerDownLeft,
   Check,
+  ListPlus,
 } from 'lucide-react';
 import { CreateItemPayload } from '../types/domain';
+import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
+import { StructuredMetadataEditor } from './StructuredMetadataEditor';
 
 interface AddItemModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateItemPayload) => Promise<void>;
+  onSubmitBatch?: (items: CreateItemPayload[]) => Promise<void>;
   containerName: string;
   containerPath?: string;
   containerCode?: string | null;
   containerId?: string;
 }
 
+/**
+ * Parses a single batch line into name + optional leading quantity (e.g., "4x Sikringer 16A" -> quantity 4, name "Sikringer 16A").
+ */
+export function parseBatchItemLine(
+  line: string,
+  defaultQuantity: number,
+  defaultUnit: string,
+  defaultStatus: string,
+  defaultTags: string[],
+  defaultMetadata: Record<string, any>
+): CreateItemPayload | null {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+
+  // Match optional leading quantity prefix like "4x Sikringer" or "2.5 x Kabel"
+  const match = /^(\d+(?:\.\d+)?)\s*[xX*]\s+(.+)$/.exec(trimmed);
+  if (match) {
+    const qty = Number(match[1]);
+    const itemName = match[2].trim();
+    if (itemName && Number.isFinite(qty) && qty >= 0) {
+      return {
+        name: itemName,
+        quantity: qty,
+        unit: defaultUnit,
+        status: defaultStatus,
+        tags: defaultTags,
+        item_metadata: defaultMetadata,
+      };
+    }
+  }
+
+  return {
+    name: trimmed,
+    quantity: defaultQuantity,
+    unit: defaultUnit,
+    status: defaultStatus,
+    tags: defaultTags,
+    item_metadata: defaultMetadata,
+  };
+}
+
 export const AddItemModal: React.FC<AddItemModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  onSubmitBatch,
   containerName,
   containerPath,
   containerCode,
   containerId,
 }) => {
+  const [captureMode, setCaptureMode] = useState<'single' | 'batch'>('single');
   const [name, setName] = useState('');
+  const [batchText, setBatchText] = useState('');
   const [quantityInput, setQuantityInput] = useState<string>('1');
   const [unit, setUnit] = useState('pcs');
   const [status, setStatus] = useState('AVAILABLE');
@@ -47,6 +95,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [lastAddedItemName, setLastAddedItemName] = useState<string | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const batchTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const submittingRef = useRef(false);
 
   const resetAdvancedFields = useCallback(() => {
@@ -58,7 +107,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   }, []);
 
   const resetModalState = useCallback(() => {
+    setCaptureMode('single');
     setName('');
+    setBatchText('');
     resetAdvancedFields();
     setShowAdvanced(false);
     setKeepAdvanced(true);
@@ -72,7 +123,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       const frame = requestAnimationFrame(() => {
-        nameInputRef.current?.focus();
+        if (captureMode === 'batch') {
+          batchTextareaRef.current?.focus();
+        } else {
+          nameInputRef.current?.focus();
+        }
       });
       return () => cancelAnimationFrame(frame);
     } else {
@@ -92,12 +147,37 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  const parsedTags = useMemo(
+    () =>
+      tagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    [tagsInput]
+  );
 
-  const parsedTags = tagsInput
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean);
+  const parsedBatchLines = useMemo(() => {
+    if (!batchText.trim()) return [];
+    const defaultQty = quantityInput.trim() === '' ? 1 : Number(quantityInput) || 1;
+    const defaultUnit = unit.trim() || 'pcs';
+    let meta: Record<string, any> = {};
+    if (metadataJson.trim()) {
+      try {
+        const p = JSON.parse(metadataJson.trim());
+        if (p && typeof p === 'object' && !Array.isArray(p)) meta = p;
+      } catch {
+        // handled on submit
+      }
+    }
+    return batchText
+      .split(/\r?\n/)
+      .map((line) =>
+        parseBatchItemLine(line, defaultQty, defaultUnit, status, parsedTags, meta)
+      )
+      .filter((x): x is CreateItemPayload => x !== null);
+  }, [batchText, quantityInput, unit, status, parsedTags, metadataJson]);
+
+  if (!isOpen) return null;
 
   const hasCustomAdvancedValues =
     quantityInput.trim() !== '1' ||
@@ -106,20 +186,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     parsedTags.length > 0 ||
     metadataJson.trim() !== '';
 
+  const activeStatuses = ITEM_STATUS_OPTIONS.filter((s) => s.group === 'active');
+  const inactiveStatuses = ITEM_STATUS_OPTIONS.filter((s) => s.group === 'inactive');
+
   const submitItem = async (addAnother: boolean) => {
     if (submittingRef.current) {
-      return;
-    }
-
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError('Item name is required.');
-      nameInputRef.current?.focus();
-      return;
-    }
-    if (trimmedName.length > 150) {
-      setError('Item name cannot exceed 150 characters.');
-      nameInputRef.current?.focus();
       return;
     }
 
@@ -157,6 +228,58 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         setShowAdvanced(true);
         return;
       }
+    }
+
+    if (captureMode === 'batch') {
+      if (parsedBatchLines.length === 0) {
+        setError('Enter at least one item line to batch add.');
+        batchTextareaRef.current?.focus();
+        return;
+      }
+      if (parsedBatchLines.length > 100) {
+        setError('Batch capture supports up to 100 items at once.');
+        return;
+      }
+      const tooLong = parsedBatchLines.find((item) => item.name.length > 150);
+      if (tooLong) {
+        setError(`Item name "${tooLong.name.slice(0, 30)}..." exceeds 150 characters.`);
+        return;
+      }
+
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      setError(null);
+
+      try {
+        if (onSubmitBatch) {
+          await onSubmitBatch(parsedBatchLines);
+        } else {
+          for (const itemPayload of parsedBatchLines) {
+            await onSubmit(itemPayload);
+          }
+        }
+        resetModalState();
+        onClose();
+      } catch (err: any) {
+        setError(err.message || 'Failed to batch add items');
+      } finally {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Single Item Mode
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError('Item name is required.');
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (trimmedName.length > 150) {
+      setError('Item name cannot exceed 150 characters.');
+      nameInputRef.current?.focus();
+      return;
     }
 
     submittingRef.current = true;
@@ -211,7 +334,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         (e.shiftKey && (e.target as HTMLElement).tagName !== 'TEXTAREA'))
     ) {
       e.preventDefault();
-      void submitItem(true);
+      void submitItem(captureMode === 'single');
     }
   };
 
@@ -233,15 +356,53 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               Add Item to &quot;{containerName}&quot;
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            aria-label="Close modal"
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Single vs Batch Paste Mode Switcher (PRP-CAP-018) */}
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setCaptureMode('single');
+                  setError(null);
+                }}
+                data-testid="capture-mode-single"
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  captureMode === 'single'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                Single
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCaptureMode('batch');
+                  setError(null);
+                }}
+                data-testid="capture-mode-batch"
+                className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1 transition-colors ${
+                  captureMode === 'batch'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <ListPlus className="w-3.5 h-3.5" />
+                Batch Paste
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              aria-label="Close modal"
+              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Selected Storage Location Banner */}
@@ -309,33 +470,68 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </div>
           )}
 
-          {/* Primary Capture Field: Item Name */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label
-                htmlFor="quick-capture-item-name"
-                className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
-              >
-                Item Name *
-              </label>
-              <span className="text-[11px] text-slate-400 dark:text-slate-500">Required</span>
+          {captureMode === 'single' ? (
+            /* Primary Capture Field: Single Item Name */
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="quick-capture-item-name"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
+                >
+                  Item Name *
+                </label>
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">Required</span>
+              </div>
+              <input
+                id="quick-capture-item-name"
+                ref={nameInputRef}
+                type="text"
+                required
+                autoFocus
+                readOnly={isSubmitting}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="e.g. Wireless Mouse"
+                className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+              />
             </div>
-            <input
-              id="quick-capture-item-name"
-              ref={nameInputRef}
-              type="text"
-              required
-              autoFocus
-              readOnly={isSubmitting}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="e.g. Wireless Mouse"
-              className="w-full px-3 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-            />
-          </div>
+          ) : (
+            /* Batch Paste Multi-line Input (PRP-CAP-018) */
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="batch-capture-textarea"
+                  className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider"
+                >
+                  Batch Items (One per line) *
+                </label>
+                <span
+                  data-testid="batch-parsed-count"
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                >
+                  {parsedBatchLines.length} item{parsedBatchLines.length === 1 ? '' : 's'} ready
+                </span>
+              </div>
+              <textarea
+                id="batch-capture-textarea"
+                ref={batchTextareaRef}
+                rows={5}
+                value={batchText}
+                onChange={(e) => {
+                  setBatchText(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder={'Hodelykt\n4x Sikringer 16A\nSkjøteledning 10m\nKabelstrips'}
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all resize-y"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Tip: Prefix a line with <code className="font-mono text-indigo-600 dark:text-indigo-400">4x </code> to set custom quantity for that line. Shared tags/status below apply to all lines.
+              </p>
+            </div>
+          )}
 
           {/* Defaults Summary & Progressive Disclosure Toggle for Advanced Properties */}
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 overflow-hidden">
@@ -353,7 +549,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 ) : (
                   <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                 )}
-                <span>Advanced properties</span>
+                <span>Advanced properties &amp; Enrichment</span>
               </button>
 
               <div className="flex items-center gap-2 min-w-0">
@@ -369,7 +565,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   {parsedTags.length > 0
                     ? ` • ${parsedTags.length} tag${parsedTags.length === 1 ? '' : 's'}`
                     : ''}
-                  {metadataJson.trim() ? ' • JSON' : ''}
+                  {metadataJson.trim() ? ' • Enriched' : ''}
                 </span>
 
                 {hasCustomAdvancedValues && (
@@ -435,7 +631,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     htmlFor="quick-capture-status"
                     className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
                   >
-                    Status
+                    Lifecycle Status
                   </label>
                   <select
                     id="quick-capture-status"
@@ -443,10 +639,20 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     onChange={(e) => setStatus(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all"
                   >
-                    <option value="AVAILABLE">AVAILABLE (In Stock)</option>
-                    <option value="IN_USE">IN_USE (Currently deployed)</option>
-                    <option value="RESERVED">RESERVED</option>
-                    <option value="MAINTENANCE">MAINTENANCE (Repair/Check)</option>
+                    <optgroup label="Active / In Stock">
+                      {activeStatuses.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Depleted / Historical">
+                      {inactiveStatuses.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
 
@@ -467,33 +673,25 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="quick-capture-metadata"
-                    className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
-                  >
-                    Custom Metadata (Optional JSON)
-                  </label>
-                  <textarea
-                    id="quick-capture-metadata"
-                    rows={2}
-                    value={metadataJson}
-                    onChange={(e) => setMetadataJson(e.target.value)}
-                    placeholder='{"model": "M510", "serial": "SN-8273"}'
-                    className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono text-xs transition-all resize-none"
-                  />
-                </div>
+                {/* Structured Metadata Editor + Raw JSON Switcher (PRP-CAP-002 + FR-01 + FR-04A + FR-05A) */}
+                <StructuredMetadataEditor
+                  metadataJson={metadataJson}
+                  onChangeMetadataJson={setMetadataJson}
+                  idPrefix="quick-capture"
+                />
 
-                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-1">
-                  <input
-                    type="checkbox"
-                    checked={keepAdvanced}
-                    onChange={(e) => setKeepAdvanced(e.target.checked)}
-                    data-testid="keep-advanced-checkbox"
-                    className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span>Keep advanced properties when using &quot;Save &amp; Add Another&quot;</span>
-                </label>
+                {captureMode === 'single' && (
+                  <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-1">
+                    <input
+                      type="checkbox"
+                      checked={keepAdvanced}
+                      onChange={(e) => setKeepAdvanced(e.target.checked)}
+                      data-testid="keep-advanced-checkbox"
+                      className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Keep advanced properties when using &quot;Save &amp; Add Another&quot;</span>
+                  </label>
+                )}
               </div>
             )}
           </div>
@@ -511,23 +709,25 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </button>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void submitItem(true)}
-                disabled={isSubmitting}
-                data-testid="save-and-add-another-btn"
-                title="Save item and stay in this form to register the next item (Ctrl+Enter)"
-                className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-semibold rounded-lg transition-colors disabled:opacity-60"
-              >
-                <CornerDownLeft className="w-3.5 h-3.5" />
-                <span>{isSubmitting ? 'Saving...' : 'Save & Add Another'}</span>
-              </button>
+              {captureMode === 'single' && (
+                <button
+                  type="button"
+                  onClick={() => void submitItem(true)}
+                  disabled={isSubmitting}
+                  data-testid="save-and-add-another-btn"
+                  title="Save item and stay in this form to register the next item (Ctrl+Enter)"
+                  className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-semibold rounded-lg transition-colors disabled:opacity-60"
+                >
+                  <CornerDownLeft className="w-3.5 h-3.5" />
+                  <span>{isSubmitting ? 'Saving...' : 'Save & Add Another'}</span>
+                </button>
+              )}
 
               <button
                 type="submit"
                 disabled={isSubmitting}
                 data-testid="save-and-close-btn"
-                title="Save item and close dialog (Enter)"
+                title="Save and close dialog"
                 className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs sm:text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-xs transition-colors disabled:opacity-60"
               >
                 {sessionAddedCount > 0 ? (
@@ -535,7 +735,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 ) : (
                   <Plus className="w-4 h-4" />
                 )}
-                <span>{isSubmitting ? 'Saving...' : 'Save & Close'}</span>
+                <span>
+                  {isSubmitting
+                    ? 'Saving...'
+                    : captureMode === 'batch'
+                    ? `Add ${parsedBatchLines.length} Item${parsedBatchLines.length === 1 ? '' : 's'}`
+                    : 'Save & Close'}
+                </span>
               </button>
             </div>
           </div>
@@ -544,4 +750,3 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     </div>
   );
 };
-

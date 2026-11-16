@@ -16,6 +16,7 @@ if __name__ == "__main__":
     if is_production and debug:
         raise RuntimeError("FATAL SECURITY REFUSAL: FLASK_DEBUG is strictly forbidden in production.")
     if not is_production:
+        os.environ.setdefault("PRP_AUTH_MODE", "development")
         from app.database import bootstrap_database, get_engine
         bootstrap_database(get_engine(), is_production=False)
     host = "127.0.0.1" if is_production else os.getenv("HOST", "0.0.0.0")

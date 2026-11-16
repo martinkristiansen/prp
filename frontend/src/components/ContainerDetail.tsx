@@ -17,6 +17,9 @@ import {
   FolderInput,
   ArrowRightLeft,
   GripVertical,
+  ExternalLink,
+  Minus,
+  ArchiveRestore,
 } from 'lucide-react';
 import {
   ContainerDetail as ContainerDetailType,
@@ -38,11 +41,18 @@ import { MoveItemModal } from './MoveItemModal';
 import {
   createContainer,
   createItem,
+  createItemsBatch,
   updateContainer,
   updateItem,
   moveItem,
 } from '../api/containers';
 import { buildContainerBreadcrumb, DND_MIME_TYPE, canDropOnContainer } from '../utils/hierarchy';
+import {
+  resolveItemIcon,
+  extractSafeDocumentationUrl,
+  getStatusBadgeStyle,
+  isInactiveItemStatus,
+} from '../utils/itemIcons';
 
 interface ContainerDetailProps {
   container: ContainerDetailType | null;
@@ -99,19 +109,7 @@ function getContainerTypeBadge(type: ContainerType) {
 }
 
 function getStatusBadge(status: string) {
-  const upper = (status || '').toUpperCase();
-  switch (upper) {
-    case 'AVAILABLE':
-      return 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70';
-    case 'IN_USE':
-      return 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/70';
-    case 'RESERVED':
-      return 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70';
-    case 'MAINTENANCE':
-      return 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70';
-    default:
-      return 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-  }
+  return getStatusBadgeStyle(status);
 }
 
 interface SubContainerCardProps {
@@ -292,6 +290,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [itemSearch, setItemSearch] = useState('');
+  const [showInactiveItems, setShowInactiveItems] = useState(false);
+  const [updatingQuantityId, setUpdatingQuantityId] = useState<string | null>(null);
   const [isHeaderDragOver, setIsHeaderDragOver] = useState(false);
   const [isParentPillDragOver, setIsParentPillDragOver] = useState(false);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -349,7 +349,16 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
       ? buildContainerBreadcrumb(container.id, allContainers)
       : container.name;
 
-  const filteredItems = (container.items || []).filter((item) => {
+  const allStoredItems = container.items || [];
+  const inactiveItemsCount = allStoredItems.filter((item) =>
+    isInactiveItemStatus(item.status)
+  ).length;
+
+  const filteredItems = allStoredItems.filter((item) => {
+    const isHighlighted = item.id === highlightItemId;
+    if (!showInactiveItems && !itemSearch && !isHighlighted && isInactiveItemStatus(item.status)) {
+      return false;
+    }
     if (!itemSearch) return true;
     const q = itemSearch.toLowerCase();
     return (
@@ -386,6 +395,32 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     onRefresh(container.id);
   };
 
+  const handleCreateItemsBatch = async (items: CreateItemPayload[]) => {
+    const res = await createItemsBatch(spaceId, container.id, items, false);
+    onShowToast?.(`Added ${res.count} items to "${container.name}".`, 'success');
+    onRefresh(container.id);
+  };
+
+  const handleQuickQuantityStep = async (item: Item, delta: number) => {
+    const currentQty =
+      typeof item.quantity === 'number'
+        ? item.quantity
+        : parseFloat(item.quantity as string) || 0;
+    const nextQty = Math.max(0, Math.round((currentQty + delta) * 100) / 100);
+    if (nextQty === currentQty) return;
+
+    setUpdatingQuantityId(item.id);
+    try {
+      await updateItem(spaceId, item.id, { quantity: nextQty });
+      onShowToast?.(`Updated "${item.name}" quantity to ${nextQty} ${item.unit}.`, 'success');
+      await onRefresh(container.id);
+    } catch (err: any) {
+      onShowToast?.(err.message || 'Failed to update quantity', 'error');
+    } finally {
+      setUpdatingQuantityId(null);
+    }
+  };
+
   const handleUpdateItem = async (payload: UpdateItemPayload) => {
     if (!editingItem) return;
     await updateItem(spaceId, editingItem.id, payload);
@@ -413,6 +448,12 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
       {/* Container Header Banner */}
       <div
         data-testid="container-header-banner"
+        onDoubleClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.closest('button, a, input, select, textarea')) return;
+          setIsEditContainerOpen(true);
+        }}
+        title="Double-click header to edit container"
         onDragOver={(e) => {
           if (!activeDrag || activeDrag.id === container.id) return;
           e.preventDefault();
@@ -616,16 +657,36 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
             </span>
           </div>
 
-          {/* Search items filter */}
+          {/* Search & Inactive Lifecycle Filter */}
           {container.items && container.items.length > 0 && (
-            <input
-              type="text"
-              placeholder="Filter items by name, status, tag..."
-              value={itemSearch}
-              onChange={(e) => setItemSearch(e.target.value)}
-              aria-label="Filter items"
-              className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 w-full sm:w-64"
-            />
+            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+              {inactiveItemsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowInactiveItems((prev) => !prev)}
+                  data-testid="toggle-inactive-items-btn"
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors ${
+                    showInactiveItems
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <ArchiveRestore className="w-3.5 h-3.5" />
+                  <span>
+                    {showInactiveItems ? 'Hide' : 'Show'} Consumed/Archived ({inactiveItemsCount})
+                  </span>
+                </button>
+              )}
+
+              <input
+                type="text"
+                placeholder="Filter items by name, status, tag..."
+                value={itemSearch}
+                onChange={(e) => setItemSearch(e.target.value)}
+                aria-label="Filter items"
+                className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 w-full sm:w-64"
+              />
+            </div>
           )}
         </div>
 
@@ -653,6 +714,10 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                 const isHighlighted = item.id === highlightItemId;
                 const isSelected = item.id === selectedItemId;
                 const isItemBeingDragged = activeDrag?.type === 'item' && activeDrag.id === item.id;
+                const resolvedIcon = resolveItemIcon(item);
+                const ItemCategoryIcon = resolvedIcon.icon;
+                const docLink = extractSafeDocumentationUrl(item.item_metadata);
+                const isQtyUpdating = updatingQuantityId === item.id;
 
                 const handleItemDragStart = (e: React.DragEvent) => {
                   e.stopPropagation();
@@ -703,6 +768,15 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                         <GripVertical className="w-4 h-4" />
                       </span>
 
+                      {/* Category / Tag Resolved Icon Badge (FR-04 Phase A) */}
+                      <div
+                        data-testid={`item-icon-${item.id}`}
+                        title={resolvedIcon.label}
+                        className={`p-2 rounded-lg border shrink-0 ${resolvedIcon.bgClass}`}
+                      >
+                        <ItemCategoryIcon className={`w-4 h-4 ${resolvedIcon.colorClass}`} />
+                      </div>
+
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-sm text-slate-800 dark:text-slate-100">
@@ -715,6 +789,21 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                           >
                             {item.status}
                           </span>
+                          {docLink && (
+                            <a
+                              href={docLink.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              data-testid={`item-doc-link-${item.id}`}
+                              title={`Open ${docLink.label}: ${docLink.url}`}
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                            >
+                              <span>{docLink.label}</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
                           {isSelected && (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                               Selected
@@ -756,15 +845,52 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                       </div>
                     </div>
 
-                    {/* Quantity & Item Action Buttons */}
+                    {/* Quantity Stepper & Item Action Buttons (PRP-CAP-014) */}
                     <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                      <div className="text-right sm:mr-2">
-                        <span className="text-base font-bold text-slate-900 dark:text-slate-100">
-                          {item.quantity}
-                        </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 ml-1 font-medium">
-                          {item.unit}
-                        </span>
+                      <div className="flex items-center gap-1.5 sm:mr-2">
+                        <button
+                          type="button"
+                          disabled={isQtyUpdating}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleQuickQuantityStep(item, -1);
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          data-testid={`qty-decrement-${item.id}`}
+                          title="Decrease quantity by 1"
+                          aria-label={`Decrease ${item.name} quantity`}
+                          className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+
+                        <div className="text-right min-w-[3.2rem] px-1">
+                          <span
+                            data-testid={`item-qty-value-${item.id}`}
+                            className="text-base font-bold text-slate-900 dark:text-slate-100"
+                          >
+                            {item.quantity}
+                          </span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 ml-1 font-medium">
+                            {item.unit}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isQtyUpdating}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleQuickQuantityStep(item, 1);
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          data-testid={`qty-increment-${item.id}`}
+                          title="Increase quantity by 1"
+                          aria-label={`Increase ${item.name} quantity`}
+                          className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
                       </div>
 
                       {/* Item Actions: Edit & Move */}
@@ -835,6 +961,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         isOpen={isAddItemOpen}
         onClose={() => setIsAddItemOpen(false)}
         onSubmit={handleCreateItem}
+        onSubmitBatch={handleCreateItemsBatch}
         containerName={container.name}
         containerPath={fullContainerPath}
         containerCode={container.code}

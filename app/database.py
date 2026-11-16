@@ -471,6 +471,19 @@ def bootstrap_database(
                 )
                 session.add_all([item1, item2, item3])
 
+            from app.models import TaskDefinition
+            existing_tasks = session.execute(
+                select(TaskDefinition.id).where(TaskDefinition.space_id == space.id)
+            ).scalars().first()
+            if not existing_tasks:
+                from app.services.task_seed_service import seed_household_tasks
+                seed_household_tasks(
+                    session=session,
+                    space_id=space.id,
+                    actor_id=None,
+                    spawn_initial_instances=True,
+                )
+
         session.commit()
 
 

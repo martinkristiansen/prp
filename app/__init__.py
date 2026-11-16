@@ -8,6 +8,7 @@ from app.api.containers import containers_bp
 from app.api.items import items_bp
 from app.api.integrations import integrations_bp
 from app.api.events import events_bp
+from app.api.tasks import tasks_bp
 
 __version__ = "0.1.0"
 
@@ -144,6 +145,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(items_bp)
     app.register_blueprint(integrations_bp)
     app.register_blueprint(events_bp)
+    app.register_blueprint(tasks_bp)
 
     # Healthcheck endpoint
     @app.route("/health", methods=["GET"])
