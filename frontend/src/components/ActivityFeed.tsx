@@ -15,6 +15,12 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  ListChecks,
+  CheckCircle2,
+  Award,
+  GitBranch,
+  SkipForward,
+  UserCheck,
 } from 'lucide-react';
 import { ActivityEvent, Container, Item } from '../types/domain';
 import { fetchEvents } from '../api/containers';
@@ -115,6 +121,77 @@ function getEventVisuals(eventType: string) {
         badgeBg:
           'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
         label: 'Space Access',
+      };
+    case 'TASK_DEFINITION_CREATED':
+      return {
+        icon: <ListChecks className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+        badgeBg:
+          'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/70',
+        label: 'Task Template Created',
+      };
+    case 'TASK_DEFINITION_UPDATED':
+      return {
+        icon: <Edit3 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />,
+        badgeBg:
+          'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/70',
+        label: 'Task Template Updated',
+      };
+    case 'TASK_FOLLOWUP_RULE_CREATED':
+      return {
+        icon: <GitBranch className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />,
+        badgeBg:
+          'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70',
+        label: 'Follow-up Chain Linked',
+      };
+    case 'TASK_INSTANCE_CREATED':
+    case 'TASK_INSTANCE_PROMOTED':
+      return {
+        icon: <ListChecks className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+        badgeBg:
+          'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/70',
+        label: 'Task Ready',
+      };
+    case 'TASK_INSTANCE_CLAIMED':
+      return {
+        icon: <UserCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+        badgeBg:
+          'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800/70',
+        label: 'Task Claimed',
+      };
+    case 'TASK_INSTANCE_COMPLETED':
+      return {
+        icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
+        badgeBg:
+          'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+        label: 'Task Completed',
+      };
+    case 'TASK_INSTANCE_SNOOZED':
+      return {
+        icon: <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
+        badgeBg:
+          'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+        label: 'Task Snoozed',
+      };
+    case 'TASK_INSTANCE_SKIPPED':
+      return {
+        icon: <SkipForward className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />,
+        badgeBg:
+          'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+        label: 'Task Skipped',
+      };
+    case 'REWARD_REDEEMED':
+      return {
+        icon: <Award className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />,
+        badgeBg:
+          'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800/70',
+        label: 'Reward Redeemed',
+      };
+    case 'TASK_CATALOG_SEEDED':
+      return {
+        icon: <ListChecks className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />,
+        badgeBg:
+          'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70',
+        label: 'Task Catalog Seeded',
       };
     default:
       return {
@@ -319,6 +396,139 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             Moved item <span className="font-semibold text-slate-900 dark:text-white">{itemName}</span>{' '}
             from <span className="font-medium">{fromName}</span> to{' '}
             <span className="font-medium text-blue-600 dark:text-blue-400">{toName}</span>
+          </p>
+        );
+      }
+      case 'TASK_DEFINITION_CREATED': {
+        const title = p.title || `Task (${String(p.task_def_id || '').slice(0, 8)})`;
+        const cName = p.container_id ? resolveContainerName(p.container_id, p.container_name) : null;
+        return (
+          <div className="space-y-0.5">
+            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              Created task template{' '}
+              <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+              {p.category && (
+                <span className="text-slate-500 dark:text-slate-400"> ({p.category})</span>
+              )}
+            </p>
+            {(p.asset_name || cName) && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Linked to {p.asset_name || cName}
+              </p>
+            )}
+          </div>
+        );
+      }
+      case 'TASK_DEFINITION_UPDATED': {
+        const title = p.title || `Task (${String(p.task_def_id || '').slice(0, 8)})`;
+        const updatedFields: string[] = Array.isArray(p.updated_fields) ? p.updated_fields : [];
+        return (
+          <div className="space-y-1">
+            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              Updated task <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+            </p>
+            {updatedFields.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {updatedFields.map((field) => (
+                  <span
+                    key={field}
+                    className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700"
+                  >
+                    {field}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      }
+      case 'TASK_FOLLOWUP_RULE_CREATED': {
+        const src = p.source_title || `Task (${String(p.source_task_def_id || '').slice(0, 8)})`;
+        const tgt = p.target_title || `Task (${String(p.target_task_def_id || '').slice(0, 8)})`;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Chained <span className="font-semibold text-slate-900 dark:text-white">{src}</span> &rarr;{' '}
+            <span className="font-semibold text-indigo-700 dark:text-indigo-300">{tgt}</span>
+            {typeof p.delay_minutes === 'number' && p.delay_minutes > 0 && ` (+${p.delay_minutes}m)`}
+          </p>
+        );
+      }
+      case 'TASK_INSTANCE_CREATED':
+      case 'TASK_INSTANCE_PROMOTED': {
+        const title = p.title || `Task (${String(p.task_def_id || '').slice(0, 8)})`;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Task ready: <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+            {p.asset_name && (
+              <span className="text-slate-500 dark:text-slate-400"> ({p.asset_name})</span>
+            )}
+          </p>
+        );
+      }
+      case 'TASK_INSTANCE_CLAIMED': {
+        const title = p.title || `Task (${String(p.instance_id || '').slice(0, 8)})`;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Claimed task <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+          </p>
+        );
+      }
+      case 'TASK_INSTANCE_COMPLETED': {
+        const title = p.title || `Task (${String(p.instance_id || '').slice(0, 8)})`;
+        const pts = p.points_earned ?? 0;
+        return (
+          <div className="space-y-1">
+            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              Completed <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span className="font-semibold px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                +{pts} p{p.bonus_applied ? ' (+20% bonus)' : ''}
+              </span>
+              {p.actual_minutes != null && (
+                <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {p.actual_minutes}m
+                </span>
+              )}
+              {p.asset_name && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {p.asset_name}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      }
+      case 'TASK_INSTANCE_SNOOZED': {
+        const title = p.title || `Task (${String(p.instance_id || '').slice(0, 8)})`;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Snoozed <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+          </p>
+        );
+      }
+      case 'TASK_INSTANCE_SKIPPED': {
+        const title = p.title || `Task (${String(p.instance_id || '').slice(0, 8)})`;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Skipped <span className="font-semibold text-slate-900 dark:text-white">{title}</span>
+            {p.reason && <span className="text-slate-500 dark:text-slate-400"> — {p.reason}</span>}
+          </p>
+        );
+      }
+      case 'REWARD_REDEEMED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Redeemed <span className="font-semibold text-purple-700 dark:text-purple-300">-{p.points_redeemed ?? 0} p</span>
+            {p.reason && <> for <span className="font-medium text-slate-900 dark:text-white">{p.reason}</span></>}
+          </p>
+        );
+      }
+      case 'TASK_CATALOG_SEEDED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Seeded <span className="font-semibold text-slate-900 dark:text-white">{p.created_definitions ?? 0}</span> task templates
+            {p.created_initial_instances ? ` (${p.created_initial_instances} active)` : ''}
           </p>
         );
       }

@@ -6,64 +6,23 @@ import {
   CreateContainerPayload,
   UpdateContainerPayload,
   CreateItemPayload,
+  BatchCreateItemsResponse,
   UpdateItemPayload,
   ItemSearchResult,
   PaginatedEvents,
 } from '../types/domain';
-
-/**
- * Common request headers for browser API calls.
- * Note: Identity headers (such as Remote-User) are strictly managed by the
- * authenticating reverse proxy / server and must never be injected by the client.
- */
-function getHeaders(): HeadersInit {
-  return {
-    'Content-Type': 'application/json',
-    'X-Requested-With': 'XMLHttpRequest',
-  };
-}
-
-/**
- * Extracts a human-readable error message from an API response.
- */
-async function parseErrorMessage(response: Response, defaultMessage: string): Promise<string> {
-  try {
-    const data = await response.json();
-    if (data && typeof data === 'object') {
-      if (typeof data.error === 'string') return data.error;
-      if (Array.isArray(data.details)) {
-        return data.details.map((d: any) => d.msg || JSON.stringify(d)).join(', ');
-      }
-      if (typeof data.message === 'string') return data.message;
-    }
-  } catch {
-    // If not JSON, try text
-    try {
-      const text = await response.text();
-      if (text) return text;
-    } catch {
-      // Fallback
-    }
-  }
-  return `${defaultMessage} (${response.status})`;
-}
+import { requestJson } from './http';
 
 /**
  * Fetch all containers for a given space as a flat array.
  * GET /api/spaces/:spaceId/containers
  */
 export async function fetchContainers(spaceId: string): Promise<Container[]> {
-  const response = await fetch(`/api/spaces/${spaceId}/containers`, {
-    method: 'GET',
-    headers: getHeaders(),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to fetch containers');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<Container[]>(
+    `/api/spaces/${spaceId}/containers`,
+    { method: 'GET' },
+    'Failed to fetch containers'
+  );
 }
 
 /**
@@ -71,17 +30,11 @@ export async function fetchContainers(spaceId: string): Promise<Container[]> {
  * GET /api/spaces/:spaceId/containers?tree=true
  */
 export async function fetchContainerTree(spaceId: string): Promise<ContainerTree[]> {
-  const response = await fetch(`/api/spaces/${spaceId}/containers?tree=true`, {
-    method: 'GET',
-    headers: getHeaders(),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to fetch container tree');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<ContainerTree[]>(
+    `/api/spaces/${spaceId}/containers?tree=true`,
+    { method: 'GET' },
+    'Failed to fetch container tree'
+  );
 }
 
 /**
@@ -92,17 +45,11 @@ export async function fetchContainerDetail(
   spaceId: string,
   containerId: string
 ): Promise<ContainerDetail> {
-  const response = await fetch(`/api/spaces/${spaceId}/containers/${containerId}`, {
-    method: 'GET',
-    headers: getHeaders(),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to fetch container details');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<ContainerDetail>(
+    `/api/spaces/${spaceId}/containers/${containerId}`,
+    { method: 'GET' },
+    'Failed to fetch container details'
+  );
 }
 
 /**
@@ -113,18 +60,14 @@ export async function createContainer(
   spaceId: string,
   payload: CreateContainerPayload
 ): Promise<Container> {
-  const response = await fetch(`/api/spaces/${spaceId}/containers`, {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to create container');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<Container>(
+    `/api/spaces/${spaceId}/containers`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to create container'
+  );
 }
 
 /**
@@ -136,18 +79,14 @@ export async function updateContainer(
   containerId: string,
   payload: UpdateContainerPayload
 ): Promise<Container> {
-  const response = await fetch(`/api/spaces/${spaceId}/containers/${containerId}`, {
-    method: 'PATCH',
-    headers: getHeaders(),
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to update container');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<Container>(
+    `/api/spaces/${spaceId}/containers/${containerId}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    'Failed to update container'
+  );
 }
 
 /**
@@ -159,18 +98,34 @@ export async function createItem(
   containerId: string,
   payload: CreateItemPayload
 ): Promise<Item> {
-  const response = await fetch(`/api/spaces/${spaceId}/containers/${containerId}/items`, {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify(payload),
-  });
+  return requestJson<Item>(
+    `/api/spaces/${spaceId}/containers/${containerId}/items`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    'Failed to create item'
+  );
+}
 
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to create item');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+/**
+ * Atomically add multiple items into a specific container (PRP-CAP-018).
+ * POST /api/spaces/:spaceId/containers/:containerId/items/batch
+ */
+export async function createItemsBatch(
+  spaceId: string,
+  containerId: string,
+  items: CreateItemPayload[],
+  dryRun: boolean = false
+): Promise<BatchCreateItemsResponse> {
+  return requestJson<BatchCreateItemsResponse>(
+    `/api/spaces/${spaceId}/containers/${containerId}/items/batch`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ items, dry_run: dryRun }),
+    },
+    'Failed to batch-create items'
+  );
 }
 
 /**
@@ -182,18 +137,14 @@ export async function updateItem(
   itemId: string,
   payload: UpdateItemPayload
 ): Promise<Item> {
-  const response = await fetch(`/api/spaces/${spaceId}/items/${itemId}`, {
-    method: 'PATCH',
-    headers: getHeaders(),
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to update item');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<Item>(
+    `/api/spaces/${spaceId}/items/${itemId}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    'Failed to update item'
+  );
 }
 
 /**
@@ -218,23 +169,19 @@ export async function importHomeAssistant(
   haToken?: string,
   dryRun: boolean = false
 ): Promise<any> {
-  const response = await fetch(`/api/spaces/${spaceId}/integrations/homeassistant/import`, {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify({
-      ha_url: haUrl || undefined,
-      ha_token: haToken || undefined,
-      dry_run: dryRun,
-      preview: dryRun,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Home Assistant import failed');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<any>(
+    `/api/spaces/${spaceId}/integrations/homeassistant/import`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ha_url: haUrl || undefined,
+        ha_token: haToken || undefined,
+        dry_run: dryRun,
+        preview: dryRun,
+      }),
+    },
+    'Home Assistant import failed'
+  );
 }
 
 /**
@@ -250,17 +197,11 @@ export async function searchItems(
   if (params.tag) query.set('tag', params.tag);
   if (params.status) query.set('status', params.status);
 
-  const response = await fetch(`/api/spaces/${spaceId}/items/search?${query.toString()}`, {
-    method: 'GET',
-    headers: getHeaders(),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Search failed');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<ItemSearchResult[]>(
+    `/api/spaces/${spaceId}/items/search?${query.toString()}`,
+    { method: 'GET' },
+    'Search failed'
+  );
 }
 
 /**
@@ -287,18 +228,9 @@ export async function fetchEvents(
   if (params.enrich !== false) query.set('enrich', 'true');
 
   const qs = query.toString();
-  const url = `/api/spaces/${spaceId}/events${qs ? `?${qs}` : ''}`;
-
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: getHeaders(),
-  });
-
-  if (!response.ok) {
-    const errorMsg = await parseErrorMessage(response, 'Failed to fetch activity feed');
-    throw new Error(errorMsg);
-  }
-
-  return response.json();
+  return requestJson<PaginatedEvents>(
+    `/api/spaces/${spaceId}/events${qs ? `?${qs}` : ''}`,
+    { method: 'GET' },
+    'Failed to fetch activity feed'
+  );
 }
-

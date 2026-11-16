@@ -4,9 +4,10 @@ from decimal import Decimal
 from flask import Blueprint, request, jsonify
 from pydantic import ValidationError
 from sqlalchemy import select, or_, func, cast, Text
+from sqlalchemy.exc import IntegrityError
 from app.database import get_db_session
 from app.models import Container, Item
-from app.schemas import ItemCreate, ItemUpdate, ItemOut, ItemSearchOut
+from app.schemas import ItemCreate, BatchItemCreate, ItemUpdate, ItemOut, ItemSearchOut
 from app.services.event_service import emit_event
 from app.api.auth import authorize_space_access
 
@@ -99,8 +100,6 @@ def search_items(space_id: uuid.UUID):
     return jsonify(results), 200
 
 
-from sqlalchemy.exc import IntegrityError
-
 @items_bp.route("/api/spaces/<uuid:space_id>/containers/<uuid:container_id>/items", methods=["POST"])
 def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
     """
@@ -168,6 +167,117 @@ def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
         out_data = ItemOut.model_validate(item).model_dump(mode="json")
         session.commit()
         return jsonify(out_data), 201
+    except IntegrityError as exc:
+        session.rollback()
+        err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)
+        return jsonify({"error": "Database integrity violation", "details": err_msg}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@items_bp.route("/api/spaces/<uuid:space_id>/containers/<uuid:container_id>/items/batch", methods=["POST"])
+def create_items_batch(space_id: uuid.UUID, container_id: uuid.UUID):
+    """
+    Atomically create multiple items in a selected container within the space
+    and emit one ITEM_CREATED event per created item (PRP-CAP-018).
+    Supports optional dry_run=true preview mode.
+    Requires 'space:write' capability.
+    """
+    session = get_db_session()
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+
+    # Strict space isolation: ensure container belongs to this space
+    container = session.execute(
+        select(Container).where(
+            Container.id == container_id,
+            Container.space_id == space_id
+        )
+    ).scalar_one_or_none()
+    if not container:
+        return jsonify({"error": "Container not found in this space"}), 404
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid or missing JSON payload"}), 400
+
+    try:
+        batch_payload = BatchItemCreate.model_validate(data)
+    except ValidationError as e:
+        return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
+
+    # Invariant 4: Reject mismatched container_id if specified in any item payload
+    for idx, item_payload in enumerate(batch_payload.items):
+        if item_payload.container_id is not None and item_payload.container_id != container_id:
+            return jsonify({
+                "error": f"Mismatched container_id in item at index {idx} and route parameter"
+            }), 400
+
+    if batch_payload.dry_run:
+        preview_items = [
+            {
+                "name": p.name,
+                "quantity": str(p.quantity),
+                "unit": p.unit,
+                "status": p.status,
+                "tags": p.tags,
+                "item_metadata": p.item_metadata,
+                "container_id": str(container_id),
+                "space_id": str(space_id),
+            }
+            for p in batch_payload.items
+        ]
+        return jsonify({
+            "dry_run": True,
+            "count": len(preview_items),
+            "items": preview_items,
+        }), 200
+
+    created_items: list[Item] = []
+    try:
+        for item_payload in batch_payload.items:
+            item = Item(
+                id=uuid.uuid4(),
+                space_id=space_id,
+                container_id=container_id,
+                name=item_payload.name,
+                quantity=float(item_payload.quantity),
+                unit=item_payload.unit,
+                status=item_payload.status,
+                tags=item_payload.tags,
+                item_metadata=item_payload.item_metadata,
+            )
+            session.add(item)
+            created_items.append(item)
+
+        session.flush()
+
+        for item in created_items:
+            emit_event(
+                session=session,
+                space_id=space_id,
+                actor_id=user.id,
+                event_type="ITEM_CREATED",
+                payload={
+                    "item_id": str(item.id),
+                    "container_id": str(item.container_id),
+                    "name": item.name,
+                    "quantity": str(item.quantity),
+                    "unit": item.unit,
+                    "status": item.status,
+                    "tags": item.tags,
+                    "item_metadata": item.item_metadata,
+                    "batch": True,
+                }
+            )
+
+        out_list = [ItemOut.model_validate(i).model_dump(mode="json") for i in created_items]
+        session.commit()
+        return jsonify({
+            "dry_run": False,
+            "count": len(out_list),
+            "items": out_list,
+        }), 201
     except IntegrityError as exc:
         session.rollback()
         err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)

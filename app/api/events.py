@@ -54,9 +54,10 @@ def _event_matches_container_subtree(
         if val and str(val) in subtree_container_ids:
             return True
 
-    item_val = payload.get("item_id")
-    if item_val and str(item_val) in subtree_item_ids:
-        return True
+    for item_key in ("item_id", "asset_id"):
+        item_val = payload.get(item_key)
+        if item_val and str(item_val) in subtree_item_ids:
+            return True
 
     return False
 
@@ -185,7 +186,11 @@ def list_events(space_id: uuid.UUID):
             filtered_events = [
                 e
                 for e in all_matching_events
-                if isinstance(e.payload, dict) and str(e.payload.get("item_id", "")) == target_item_id
+                if isinstance(e.payload, dict)
+                and (
+                    str(e.payload.get("item_id", "")) == target_item_id
+                    or str(e.payload.get("asset_id", "")) == target_item_id
+                )
             ]
         else:
             filtered_events = [
@@ -224,6 +229,12 @@ def list_events(space_id: uuid.UUID):
                 item_info = items_by_id[str(iid)]
                 safe_payload.setdefault("name", item_info["name"])
                 safe_payload.setdefault("container_id", item_info["container_id"])
+            aid = safe_payload.get("asset_id")
+            if aid and str(aid) in items_by_id:
+                asset_info = items_by_id[str(aid)]
+                safe_payload.setdefault("asset_name", asset_info["name"])
+                if not safe_payload.get("container_id") and asset_info["container_id"]:
+                    safe_payload["container_id"] = asset_info["container_id"]
             cid = safe_payload.get("container_id")
             if cid and str(cid) in containers_by_id:
                 safe_payload.setdefault("container_name", containers_by_id[str(cid)])

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Edit3, AlertCircle } from 'lucide-react';
 import { Item, UpdateItemPayload } from '../types/domain';
+import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
+import { StructuredMetadataEditor } from './StructuredMetadataEditor';
 
 interface EditItemModalProps {
   isOpen: boolean;
@@ -27,7 +29,11 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
   useEffect(() => {
     if (item) {
       setName(item.name || '');
-      setQuantity(typeof item.quantity === 'number' ? item.quantity : parseFloat(item.quantity as string) || 1);
+      setQuantity(
+        typeof item.quantity === 'number'
+          ? item.quantity
+          : parseFloat(item.quantity as string) || 0
+      );
       setUnit(item.unit || 'pcs');
       setStatus(item.status || 'AVAILABLE');
       setTagsInput(Array.isArray(item.tags) ? item.tags.join(', ') : '');
@@ -52,6 +58,9 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
 
   if (!isOpen || !item) return null;
 
+  const activeStatuses = ITEM_STATUS_OPTIONS.filter((s) => s.group === 'active');
+  const inactiveStatuses = ITEM_STATUS_OPTIONS.filter((s) => s.group === 'inactive');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -67,7 +76,12 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
     let parsedMetadata: Record<string, any> = {};
     if (metadataJson.trim()) {
       try {
-        parsedMetadata = JSON.parse(metadataJson.trim());
+        const parsed = JSON.parse(metadataJson.trim());
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          setError('Custom metadata must be valid JSON format (e.g. {"brand": "DeWalt"}).');
+          return;
+        }
+        parsedMetadata = parsed;
       } catch {
         setError('Custom metadata must be valid JSON format (e.g. {"brand": "DeWalt"}).');
         return;
@@ -104,10 +118,10 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-item-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2">
             <Edit3 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
             <h3 id="edit-item-title" className="font-semibold text-slate-800 dark:text-slate-100">
@@ -124,7 +138,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           {error && (
             <div
               role="alert"
@@ -195,7 +209,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               htmlFor="edit-item-status"
               className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
             >
-              Status
+              Lifecycle Status
             </label>
             <select
               id="edit-item-status"
@@ -203,10 +217,20 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               onChange={(e) => setStatus(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all"
             >
-              <option value="AVAILABLE">AVAILABLE (In Stock)</option>
-              <option value="IN_USE">IN_USE (Currently deployed)</option>
-              <option value="RESERVED">RESERVED</option>
-              <option value="MAINTENANCE">MAINTENANCE (Repair/Check)</option>
+              <optgroup label="Active / In Stock">
+                {activeStatuses.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Depleted / Historical">
+                {inactiveStatuses.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
 
@@ -227,22 +251,12 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="edit-item-metadata"
-              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
-            >
-              Custom Metadata (Optional JSON)
-            </label>
-            <textarea
-              id="edit-item-metadata"
-              rows={3}
-              value={metadataJson}
-              onChange={(e) => setMetadataJson(e.target.value)}
-              placeholder='{"model": "115", "serial": "SN-9821"}'
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono text-xs transition-all resize-none"
-            />
-          </div>
+          {/* Structured Metadata Editor + Raw JSON Switcher */}
+          <StructuredMetadataEditor
+            metadataJson={metadataJson}
+            onChangeMetadataJson={setMetadataJson}
+            idPrefix="edit-item"
+          />
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button

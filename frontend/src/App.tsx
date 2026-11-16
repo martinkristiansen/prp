@@ -13,6 +13,7 @@ import {
   Moon,
   Sun,
   Activity,
+  ListChecks,
 } from 'lucide-react';
 import {
   ContainerTree as ContainerTreeNode,
@@ -35,6 +36,7 @@ import { ActivityFeed } from './components/ActivityFeed';
 import { AddContainerModal } from './components/AddContainerModal';
 import { HAImportModal } from './components/HAImportModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { TaskBoardView } from './components/TaskBoardView';
 import { flattenContainerTree, canDropOnContainer } from './utils/hierarchy';
 
 // Default development Space UUID
@@ -74,6 +76,7 @@ export const App: React.FC = () => {
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
+  const [activeModule, setActiveModule] = useState<'inventory' | 'tasks'>('inventory');
 
   // Sync dark mode class on root html element and persist preference
   useEffect(() => {
@@ -304,6 +307,34 @@ export const App: React.FC = () => {
               Physical Asset & Container Tracking
             </p>
           </div>
+
+          {/* Primary Module Switcher */}
+          <div className="ml-4 flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveModule('inventory')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                activeModule === 'inventory'
+                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Boxes className="w-3.5 h-3.5" />
+              <span>Lager & Bokser</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModule('tasks')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                activeModule === 'tasks'
+                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              <span>Oppgaver & KCS</span>
+            </button>
+          </div>
         </div>
 
         {/* Space & User Status Indicators */}
@@ -416,75 +447,87 @@ export const App: React.FC = () => {
 
       {/* Main Multi-Column Layout */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar: Container Tree */}
-        <aside className="w-72 sm:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors">
-          <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                Container Tree
-              </span>
-              <button
-                onClick={() => setIsAddRootOpen(true)}
-                className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New Root
-              </button>
-            </div>
+        {activeModule === 'inventory' ? (
+          <>
+            {/* Left Sidebar: Container Tree */}
+            <aside className="w-72 sm:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors">
+              <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+                    Container Tree
+                  </span>
+                  <button
+                    onClick={() => setIsAddRootOpen(true)}
+                    className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Root
+                  </button>
+                </div>
 
-            {/* Quick search input */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 dark:text-slate-500" />
-              <input
-                type="text"
-                placeholder="Filter containers..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Filter containers in tree"
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                {/* Quick search input */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400 dark:text-slate-500" />
+                  <input
+                    type="text"
+                    placeholder="Filter containers..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="Filter containers in tree"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Tree Scroll Area */}
+              <div className="flex-1 overflow-y-auto">
+                <ContainerTree
+                  tree={filteredTree}
+                  selectedContainerId={selectedContainerId}
+                  onSelectContainer={handleSelectContainer}
+                  onSelectRoot={handleSelectRoot}
+                  isLoading={isTreeLoading}
+                  activeDrag={activeDrag}
+                  allContainers={allContainers}
+                  onDragStartEntity={(payload) => setActiveDrag(payload)}
+                  onDragEndEntity={() => setActiveDrag(null)}
+                  onDropMove={handleDropMove}
+                />
+              </div>
+            </aside>
+
+            {/* Center Main Panel: Container Details & Items */}
+            <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
+              <ContainerDetail
+                container={selectedDetail}
+                isLoading={isDetailLoading}
+                onSelectSubContainer={(id) => {
+                  setSelectedItem(null);
+                  setSelectedContainerId(id);
+                }}
+                onRefresh={handleRefresh}
+                spaceId={spaceId}
+                highlightItemId={highlightItemId}
+                selectedItemId={selectedItem?.id || null}
+                onSelectItem={(item) => setSelectedItem(item)}
+                allContainers={allContainers}
+                onShowToast={showToast}
+                activeDrag={activeDrag}
+                onDragStartEntity={(payload) => setActiveDrag(payload)}
+                onDragEndEntity={() => setActiveDrag(null)}
+                onDropMove={handleDropMove}
               />
-            </div>
-          </div>
-
-          {/* Tree Scroll Area */}
-          <div className="flex-1 overflow-y-auto">
-            <ContainerTree
-              tree={filteredTree}
-              selectedContainerId={selectedContainerId}
-              onSelectContainer={handleSelectContainer}
-              onSelectRoot={handleSelectRoot}
-              isLoading={isTreeLoading}
-              activeDrag={activeDrag}
-              allContainers={allContainers}
-              onDragStartEntity={(payload) => setActiveDrag(payload)}
-              onDragEndEntity={() => setActiveDrag(null)}
-              onDropMove={handleDropMove}
+            </main>
+          </>
+        ) : (
+          <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
+            <TaskBoardView
+              spaceId={spaceId}
+              onShowToast={showToast}
+              onTaskActivity={() => handleRefresh()}
             />
-          </div>
-        </aside>
-
-        {/* Center Main Panel: Container Details & Items */}
-        <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
-          <ContainerDetail
-            container={selectedDetail}
-            isLoading={isDetailLoading}
-            onSelectSubContainer={(id) => {
-              setSelectedItem(null);
-              setSelectedContainerId(id);
-            }}
-            onRefresh={handleRefresh}
-            spaceId={spaceId}
-            highlightItemId={highlightItemId}
-            selectedItemId={selectedItem?.id || null}
-            onSelectItem={(item) => setSelectedItem(item)}
-            allContainers={allContainers}
-            onShowToast={showToast}
-            activeDrag={activeDrag}
-            onDragStartEntity={(payload) => setActiveDrag(payload)}
-            onDragEndEntity={() => setActiveDrag(null)}
-            onDropMove={handleDropMove}
-          />
-        </main>
+          </main>
+        )}
 
         {/* Right Sidebar: Hierarchical Activity Feed */}
         {isActivityOpen && (
