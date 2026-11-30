@@ -2,18 +2,17 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import {
   Boxes,
   Plus,
-  RefreshCw,
   Search,
   Database,
   UserCheck,
   AlertCircle,
   CheckCircle2,
-  Home,
   X,
   Moon,
   Sun,
   Activity,
   ListChecks,
+  Trophy,
 } from 'lucide-react';
 import {
   ContainerTree as ContainerTreeNode,
@@ -22,6 +21,9 @@ import {
   ItemSearchResult,
   CreateContainerPayload,
   DragPayload,
+  CurrentUser,
+  RewardSummary,
+  TaskContextFilter,
 } from './types/domain';
 import {
   fetchContainerTree,
@@ -30,9 +32,13 @@ import {
   updateContainer,
   moveItem,
 } from './api/containers';
+import { fetchCurrentUser } from './api/auth';
+import { fetchRewardSummary, seedHouseholdTasks } from './api/tasks';
 import { ContainerTree } from './components/ContainerTree';
 import { ContainerDetail } from './components/ContainerDetail';
 import { ActivityFeed } from './components/ActivityFeed';
+import { RewardsPanel } from './components/RewardsPanel';
+import { HeaderMoreMenu } from './components/HeaderMoreMenu';
 import { AddContainerModal } from './components/AddContainerModal';
 import { HAImportModal } from './components/HAImportModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
@@ -41,6 +47,11 @@ import { flattenContainerTree, canDropOnContainer } from './utils/hierarchy';
 
 // Default development Space UUID
 const DEFAULT_SPACE_ID = '11111111-1111-1111-1111-111111111111';
+
+const isWideViewport = (): boolean =>
+  typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(min-width: 1536px)').matches
+    : false;
 
 export const App: React.FC = () => {
   const [spaceId, setSpaceId] = useState<string>(() => {
@@ -63,9 +74,32 @@ export const App: React.FC = () => {
   const [selectedContainerId, setSelectedContainerId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<ContainerDetailType | null>(null);
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
-  const [isActivityOpen, setIsActivityOpen] = useState<boolean>(true);
+  const [isRewardsOpen, setIsRewardsOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('prp-rewards-open') === 'true';
+    }
+    return false;
+  });
+  const [isActivityOpen, setIsActivityOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const rewardsSaved = localStorage.getItem('prp-rewards-open') === 'true';
+      if (rewardsSaved && !isWideViewport()) {
+        return false;
+      }
+    }
+    return true;
+  });
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
+  const [isRewardsLoading, setIsRewardsLoading] = useState<boolean>(false);
+  const [isSeedingCatalog, setIsSeedingCatalog] = useState<boolean>(false);
   const [activityRefreshCounter, setActivityRefreshCounter] = useState<number>(0);
+  const [taskRefreshCounter, setTaskRefreshCounter] = useState<number>(0);
   const hasAutoSelectedRef = useRef<boolean>(false);
+  const authRewardsSeqRef = useRef<number>(0);
+  const seedingRef = useRef<boolean>(false);
+  const pendingSelectItemIdRef = useRef<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isTreeLoading, setIsTreeLoading] = useState(false);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
@@ -77,6 +111,7 @@ export const App: React.FC = () => {
   const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
   const [activeModule, setActiveModule] = useState<'inventory' | 'tasks'>('inventory');
+  const [taskContextFilter, setTaskContextFilter] = useState<TaskContextFilter | null>(null);
 
   // Sync dark mode class on root html element and persist preference
   useEffect(() => {
@@ -88,6 +123,24 @@ export const App: React.FC = () => {
     }
     localStorage.setItem('prp-theme', isDarkMode ? 'dark' : 'light');
   }, [isDarkMode]);
+
+  // Persist RewardsPanel toggle state
+  useEffect(() => {
+    localStorage.setItem('prp-rewards-open', isRewardsOpen ? 'true' : 'false');
+  }, [isRewardsOpen]);
+
+  // Keep right drawers mutually exclusive below 2xl (1536px)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 1536px)');
+    const handleViewportChange = (e: MediaQueryListEvent) => {
+      if (!e.matches && isRewardsOpen && isActivityOpen) {
+        setIsActivityOpen(false);
+      }
+    };
+    mq.addEventListener('change', handleViewportChange);
+    return () => mq.removeEventListener('change', handleViewportChange);
+  }, [isRewardsOpen, isActivityOpen]);
 
   // Auto-dismiss toast after 4s
   useEffect(() => {
@@ -126,13 +179,23 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const triggerItemHighlight = useCallback((itemId: string) => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    setHighlightItemId(itemId);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightItemId((curr) => (curr === itemId ? null : curr));
+      highlightTimerRef.current = null;
+    }, 5000);
+  }, []);
+
   const handleSelectSearchResult = (item: ItemSearchResult) => {
+    pendingSelectItemIdRef.current = null;
+    setActiveModule('inventory');
     setSelectedContainerId(item.container_id);
     setSelectedItem(item);
-    setHighlightItemId(item.id);
-    setTimeout(() => {
-      setHighlightItemId((curr) => (curr === item.id ? null : curr));
-    }, 5000);
+    triggerItemHighlight(item.id);
   };
 
   // Load Container Tree for the active space
@@ -160,13 +223,18 @@ export const App: React.FC = () => {
 
   // Load details of the selected container
   const loadDetail = useCallback(async (currentSpaceId: string, containerId: string) => {
+    const pendingItemId = pendingSelectItemIdRef.current;
+    if (pendingItemId) {
+      pendingSelectItemIdRef.current = null;
+    }
     setIsDetailLoading(true);
     try {
       const detail = await fetchContainerDetail(currentSpaceId, containerId);
       setSelectedDetail(detail);
       setSelectedItem((prev) => {
-        if (!prev) return null;
-        return detail.items?.find((i) => i.id === prev.id) || null;
+        const targetId = pendingItemId || prev?.id;
+        if (!targetId) return null;
+        return detail.items?.find((i) => i.id === targetId) || null;
       });
     } catch (err: any) {
       console.error(err);
@@ -176,11 +244,90 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleNavigateToInventory = useCallback(
+    (containerId: string, itemId?: string | null) => {
+      setActiveModule('inventory');
+      if (itemId) {
+        pendingSelectItemIdRef.current = itemId;
+        triggerItemHighlight(itemId);
+      } else {
+        pendingSelectItemIdRef.current = null;
+        setHighlightItemId(null);
+      }
+
+      if (containerId === selectedContainerId) {
+        loadDetail(spaceId, containerId);
+      } else {
+        setSelectedItem(null);
+        setSelectedContainerId(containerId);
+      }
+    },
+    [selectedContainerId, spaceId, loadDetail, triggerItemHighlight]
+  );
+
+  const handleNavigateToTasks = useCallback((filter?: TaskContextFilter) => {
+    setTaskContextFilter(filter || null);
+    setActiveModule('tasks');
+  }, []);
+
+  // Load authenticated user & rewards summary for the active space
+  const loadAuthAndRewards = useCallback(async (targetSpaceId: string) => {
+    const trimmed = targetSpaceId.trim();
+    const seq = ++authRewardsSeqRef.current;
+    if (!trimmed) {
+      setCurrentUser(null);
+      setRewardSummary(null);
+      return;
+    }
+
+    setIsRewardsLoading(true);
+    try {
+      const [userRes, rewardsRes] = await Promise.all([
+        fetchCurrentUser(trimmed).catch(() => null),
+        fetchRewardSummary(trimmed).catch(() => null),
+      ]);
+      if (seq !== authRewardsSeqRef.current) return;
+      setCurrentUser(userRes);
+      setRewardSummary(rewardsRes);
+    } finally {
+      if (seq === authRewardsSeqRef.current) {
+        setIsRewardsLoading(false);
+      }
+    }
+  }, []);
+
+  const loadRewards = useCallback(async (targetSpaceId: string) => {
+    const trimmed = targetSpaceId.trim();
+    if (!trimmed) return;
+    const seq = ++authRewardsSeqRef.current;
+    setIsRewardsLoading(true);
+    try {
+      const rewardsRes = await fetchRewardSummary(trimmed);
+      if (seq !== authRewardsSeqRef.current) return;
+      setRewardSummary(rewardsRes);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (seq === authRewardsSeqRef.current) {
+        setIsRewardsLoading(false);
+      }
+    }
+  }, []);
+
   // Initial load
   useEffect(() => {
     hasAutoSelectedRef.current = false;
     loadTree(spaceId);
   }, [spaceId, loadTree]);
+
+  // Clear and reload auth + rewards when spaceId changes
+  useEffect(() => {
+    setCurrentUser(null);
+    setRewardSummary(null);
+    setTaskContextFilter(null);
+    pendingSelectItemIdRef.current = null;
+    loadAuthAndRewards(spaceId);
+  }, [spaceId, loadAuthAndRewards]);
 
   // When selected container changes, fetch its details
   useEffect(() => {
@@ -204,18 +351,89 @@ export const App: React.FC = () => {
     setSelectedContainerId(null);
   };
 
-  // Consistent state refresh without full reload
+  // Global refresh without full page reload (keeps active module and selections)
   const handleRefresh = useCallback(
     async (preserveContainerId?: string) => {
-      await loadTree(spaceId);
       const targetId = preserveContainerId || selectedContainerId;
-      if (targetId) {
-        await loadDetail(spaceId, targetId);
-      }
+      await Promise.all([
+        loadTree(spaceId),
+        targetId ? loadDetail(spaceId, targetId) : Promise.resolve(),
+        loadRewards(spaceId),
+      ]);
       setActivityRefreshCounter((c) => c + 1);
+      setTaskRefreshCounter((c) => c + 1);
     },
-    [loadTree, loadDetail, spaceId, selectedContainerId]
+    [loadTree, loadDetail, loadRewards, spaceId, selectedContainerId]
   );
+
+  // Refresh triggered by TaskBoardView mutations (avoids re-triggering TaskBoardView's own loadAll)
+  const handleTaskActivity = useCallback(async () => {
+    await Promise.all([
+      loadTree(spaceId),
+      selectedContainerId ? loadDetail(spaceId, selectedContainerId) : Promise.resolve(),
+      loadRewards(spaceId),
+    ]);
+    setActivityRefreshCounter((c) => c + 1);
+  }, [loadTree, loadDetail, loadRewards, spaceId, selectedContainerId]);
+
+  const handleRewardRedeemed = useCallback(async () => {
+    await loadRewards(spaceId);
+    setActivityRefreshCounter((c) => c + 1);
+  }, [loadRewards, spaceId]);
+
+  const handleSeedCatalog = useCallback(async () => {
+    if (seedingRef.current) return;
+    seedingRef.current = true;
+    setIsSeedingCatalog(true);
+    try {
+      const stats = await seedHouseholdTasks(spaceId);
+      showToast(
+        `Katalog synkronisert: ${stats.created_definitions} nye maler, ${stats.created_follow_up_rules} kjeder.`,
+        'success'
+      );
+      await handleRefresh();
+    } catch (err: any) {
+      showToast(err.message || 'Kunne ikke seede katalog', 'error');
+    } finally {
+      seedingRef.current = false;
+      setIsSeedingCatalog(false);
+    }
+  }, [spaceId, showToast, handleRefresh]);
+
+  const handleToggleRewards = useCallback(() => {
+    const next = !isRewardsOpen;
+    setIsRewardsOpen(next);
+    if (next && !isWideViewport()) {
+      setIsActivityOpen(false);
+    }
+  }, [isRewardsOpen]);
+
+  const handleToggleActivity = useCallback(() => {
+    const next = !isActivityOpen;
+    setIsActivityOpen(next);
+    if (next && !isWideViewport()) {
+      setIsRewardsOpen(false);
+    }
+  }, [isActivityOpen]);
+
+  const currentUserBalance = useMemo(() => {
+    if (!rewardSummary?.members?.length) return 0;
+    if (currentUser?.actor_id) {
+      const byId = rewardSummary.members.find((m) => m.member_id === currentUser.actor_id);
+      if (byId) return byId.balance;
+    }
+    if (currentUser?.email) {
+      const byEmail = rewardSummary.members.find((m) => m.email === currentUser.email);
+      if (byEmail) return byEmail.balance;
+    }
+    if (rewardSummary.members.length === 1) {
+      return rewardSummary.members[0].balance;
+    }
+    return 0;
+  }, [rewardSummary, currentUser]);
+
+  const canWrite = currentUser ? currentUser.capabilities.includes('space:write') : true;
+  const canImportHA = currentUser ? currentUser.capabilities.includes('space:import') : true;
 
   const handleCreateRootContainer = async (payload: CreateContainerPayload) => {
     const newContainer = await createContainer(spaceId, payload);
@@ -294,109 +512,127 @@ export const App: React.FC = () => {
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-150">
       {/* Top Application Header */}
-      <header className="h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 flex items-center justify-between shrink-0 shadow-xs z-10 transition-colors">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs">
+      <header className="h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 2xl:px-6 flex items-center justify-between gap-3 shrink-0 shadow-xs z-10 transition-colors">
+        <div className="flex items-center gap-2.5 2xl:gap-3 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs shrink-0">
             <Boxes className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight">
+          <div className="hidden xl:block shrink-0">
+            <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap">
               Personal Resource Planner
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+            <p className="hidden 2xl:block text-[11px] text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
               Physical Asset & Container Tracking
             </p>
           </div>
 
           {/* Primary Module Switcher */}
-          <div className="ml-4 flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
+          <div
+            data-testid="module-switcher"
+            className="ml-1 2xl:ml-3 flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs shrink-0"
+          >
             <button
               type="button"
               onClick={() => setActiveModule('inventory')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition-colors ${
                 activeModule === 'inventory'
                   ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Boxes className="w-3.5 h-3.5" />
+              <Boxes className="w-3.5 h-3.5 shrink-0" />
               <span>Lager & Bokser</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveModule('tasks')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition-colors ${
                 activeModule === 'tasks'
                   ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <ListChecks className="w-3.5 h-3.5" />
+              <ListChecks className="w-3.5 h-3.5 shrink-0" />
               <span>Oppgaver & KCS</span>
             </button>
           </div>
         </div>
 
         {/* Space & User Status Indicators */}
-        <div className="flex items-center gap-3 text-xs">
+        <div data-testid="header-right-controls" className="flex items-center gap-2 2xl:gap-2.5 text-xs shrink-0">
           {/* Quick Search Button (Ctrl+K) */}
           <button
             onClick={() => setIsGlobalSearchOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-xs transition-all shadow-2xs group"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-xs whitespace-nowrap shrink-0 transition-all shadow-2xs group"
             title="Global search across all items (Ctrl+K)"
           >
-            <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300" />
-            <span className="hidden sm:inline">Search items...</span>
+            <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0" />
+            <span className="hidden 2xl:inline">Search items...</span>
             <kbd className="hidden sm:inline-flex items-center text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
               Ctrl K
             </kbd>
           </button>
 
           {/* Space Info */}
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300">
-            <Database className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            <span className="font-medium">Space:</span>
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 shrink-0">
+            <Database className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="hidden 2xl:inline font-medium whitespace-nowrap">Space:</span>
             <input
               type="text"
               value={spaceId}
               onChange={(e) => setSpaceId(e.target.value)}
-              className="font-mono text-[11px] bg-transparent focus:outline-none w-32 truncate text-slate-600 dark:text-slate-300"
-              title={spaceId}
+              className="font-mono text-[11px] bg-transparent focus:outline-none w-24 2xl:w-32 truncate text-slate-600 dark:text-slate-300"
+              title={`Space: ${spaceId}`}
             />
           </div>
 
           {/* User Status */}
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 rounded-lg text-emerald-800 dark:text-emerald-300 font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>dev@prp.local</span>
+          <div
+            data-testid="current-user-badge"
+            title={currentUser ? `${currentUser.email} (${currentUser.role})` : 'Innlogget bruker'}
+            className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 rounded-lg text-emerald-800 dark:text-emerald-300 font-medium whitespace-nowrap shrink-0"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="max-w-[150px] 2xl:max-w-[200px] truncate">{currentUser?.email || 'dev@prp.local'}</span>
           </div>
 
-          {/* Home Assistant Import Button */}
+          {/* Rewards Ledger Toggle Button (immediately behind logged-in user) */}
           <button
-            onClick={() => setIsHAImportOpen(true)}
-            title="Import Areas & Devices from Home Assistant"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 font-medium transition-colors"
+            type="button"
+            onClick={handleToggleRewards}
+            data-testid="rewards-panel-toggle"
+            aria-pressed={isRewardsOpen}
+            aria-expanded={isRewardsOpen}
+            aria-label={isRewardsOpen ? 'Skjul poengoversikt' : 'Vis poengoversikt'}
+            title={isRewardsOpen ? 'Skjul poengoversikt' : 'Vis poengoversikt'}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              isRewardsOpen
+                ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                : 'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-900/50'
+            }`}
           >
-            <Home className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-            <span>Import HA</span>
+            <Trophy className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+            <span>{isRewardsLoading && !rewardSummary ? '… p' : `${currentUserBalance} p`}</span>
           </button>
 
           {/* Activity Feed Toggle Button */}
           <button
             type="button"
-            onClick={() => setIsActivityOpen((prev) => !prev)}
+            onClick={handleToggleActivity}
             data-testid="activity-feed-toggle"
+            aria-pressed={isActivityOpen}
+            aria-expanded={isActivityOpen}
             aria-label={isActivityOpen ? 'Hide activity feed' : 'Show activity feed'}
             title={isActivityOpen ? 'Hide activity feed' : 'Show activity feed'}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-medium transition-colors ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-medium whitespace-nowrap shrink-0 transition-colors ${
               isActivityOpen
                 ? 'border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
                 : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <Activity className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Activity</span>
+            <Activity className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">Activity</span>
           </button>
 
           {/* Dark Mode Toggle Button */}
@@ -406,7 +642,7 @@ export const App: React.FC = () => {
             data-testid="theme-toggle"
             aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white shrink-0 transition-colors"
           >
             {isDarkMode ? (
               <Sun className="w-3.5 h-3.5 text-amber-400" />
@@ -415,14 +651,16 @@ export const App: React.FC = () => {
             )}
           </button>
 
-          {/* Refresh Button */}
-          <button
-            onClick={() => handleRefresh()}
-            title="Refresh tree and details"
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isTreeLoading ? 'animate-spin' : ''}`} />
-          </button>
+          {/* More Menu (last item in header) */}
+          <HeaderMoreMenu
+            canImportHA={canImportHA}
+            canSeedCatalog={canWrite}
+            isRefreshing={isTreeLoading || isRewardsLoading}
+            isSeeding={isSeedingCatalog}
+            onRefreshAll={() => handleRefresh()}
+            onOpenHAImport={() => setIsHAImportOpen(true)}
+            onSeedCatalog={handleSeedCatalog}
+          />
         </div>
       </header>
 
@@ -516,6 +754,10 @@ export const App: React.FC = () => {
                 onDragStartEntity={(payload) => setActiveDrag(payload)}
                 onDragEndEntity={() => setActiveDrag(null)}
                 onDropMove={handleDropMove}
+                members={rewardSummary?.members || []}
+                taskRefreshTrigger={taskRefreshCounter}
+                onTaskActivity={handleTaskActivity}
+                onNavigateToTasks={handleNavigateToTasks}
               />
             </main>
           </>
@@ -523,10 +765,30 @@ export const App: React.FC = () => {
           <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
             <TaskBoardView
               spaceId={spaceId}
+              members={rewardSummary?.members || []}
+              refreshTrigger={taskRefreshCounter}
               onShowToast={showToast}
-              onTaskActivity={() => handleRefresh()}
+              onTaskActivity={handleTaskActivity}
+              contextFilter={taskContextFilter}
+              onClearContextFilter={() => setTaskContextFilter(null)}
+              onNavigateToInventory={handleNavigateToInventory}
             />
           </main>
+        )}
+
+        {/* Right Sidebar: Global Toggleable Poengoversikt (RewardLedger) */}
+        {isRewardsOpen && (
+          <RewardsPanel
+            spaceId={spaceId}
+            rewardSummary={rewardSummary}
+            currentUser={currentUser}
+            isLoading={isRewardsLoading}
+            canRedeem={canWrite}
+            onRefresh={() => loadRewards(spaceId)}
+            onClose={() => setIsRewardsOpen(false)}
+            onShowToast={showToast}
+            onRewardRedeemed={handleRewardRedeemed}
+          />
         )}
 
         {/* Right Sidebar: Hierarchical Activity Feed */}

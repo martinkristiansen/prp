@@ -133,6 +133,9 @@ export interface TaskResourceRequirement {
   available_quantity?: number | string | null;
   unit?: string | null;
   status?: string | null;
+  is_low_stock?: boolean;
+  container_id?: string | null;
+  container_name?: string | null;
 }
 
 export interface RecurrenceRule {
@@ -169,8 +172,10 @@ export interface TaskDefinition {
   summary?: string | null;
   asset_id?: string | null;
   asset_name?: string | null;
+  asset_container_id?: string | null;
   container_id?: string | null;
   container_name?: string | null;
+  container_path?: string | null;
   category?: string | null;
   estimated_minutes: number;
   difficulty_weight: number;
@@ -187,6 +192,8 @@ export interface TaskDefinition {
   resource_requirements: TaskResourceRequirement[];
   follow_up_rules: TaskFollowUpRule[];
   immediate_instance?: TaskInstance | null;
+  has_low_stock_resources?: boolean;
+  low_stock_resource_count?: number;
 }
 
 export interface TaskInstance {
@@ -214,12 +221,23 @@ export interface TaskInstance {
   knowledge_content?: KnowledgeContent | null;
   asset_id?: string | null;
   asset_name?: string | null;
+  asset_container_id?: string | null;
   container_id?: string | null;
   container_name?: string | null;
+  container_path?: string | null;
   parent_task_title?: string | null;
   is_chained_deadline_bonus_eligible: boolean;
   resource_requirements: TaskResourceRequirement[];
   optional_follow_ups: TaskFollowUpRule[];
+  has_low_stock_resources?: boolean;
+  low_stock_resource_count?: number;
+}
+
+export interface TaskContextFilter {
+  containerId?: string;
+  assetId?: string;
+  includeSubcontainers?: boolean;
+  label: string;
 }
 
 export interface TaskCompletePayload {
@@ -323,6 +341,15 @@ export interface RewardSummary {
   space_id: string;
   members: MemberRewardBalance[];
   recent_ledger: RewardLedgerEntry[];
+}
+
+export interface CurrentUser {
+  actor_id: string;
+  email: string;
+  subject_id?: string | null;
+  role: string;
+  space_id: string;
+  capabilities: string[];
 }
 
 

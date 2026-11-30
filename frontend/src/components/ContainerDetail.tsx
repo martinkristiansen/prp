@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Box,
   MapPin,
@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Minus,
   ArchiveRestore,
+  Wrench,
 } from 'lucide-react';
 import {
   ContainerDetail as ContainerDetailType,
@@ -31,6 +32,8 @@ import {
   CreateItemPayload,
   UpdateItemPayload,
   DragPayload,
+  MemberRewardBalance,
+  TaskContextFilter,
 } from '../types/domain';
 import { AddContainerModal } from './AddContainerModal';
 import { AddItemModal } from './AddItemModal';
@@ -38,6 +41,7 @@ import { EditContainerModal } from './EditContainerModal';
 import { MoveContainerModal } from './MoveContainerModal';
 import { EditItemModal } from './EditItemModal';
 import { MoveItemModal } from './MoveItemModal';
+import { ContainerTasksSection } from './ContainerTasksSection';
 import {
   createContainer,
   createItem,
@@ -69,6 +73,10 @@ interface ContainerDetailProps {
   onDragStartEntity?: (payload: DragPayload) => void;
   onDragEndEntity?: () => void;
   onDropMove?: (payload: DragPayload, targetContainerId: string | null) => void;
+  members?: MemberRewardBalance[];
+  taskRefreshTrigger?: number;
+  onTaskActivity?: () => void | Promise<void>;
+  onNavigateToTasks?: (filter: TaskContextFilter) => void;
 }
 
 function getContainerTypeBadge(type: ContainerType) {
@@ -282,6 +290,10 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   onDragStartEntity,
   onDragEndEntity,
   onDropMove,
+  members = [],
+  taskRefreshTrigger = 0,
+  onTaskActivity,
+  onNavigateToTasks,
 }) => {
   const [isAddContainerOpen, setIsAddContainerOpen] = useState(false);
   const [isEditContainerOpen, setIsEditContainerOpen] = useState(false);
@@ -294,7 +306,19 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [updatingQuantityId, setUpdatingQuantityId] = useState<string | null>(null);
   const [isHeaderDragOver, setIsHeaderDragOver] = useState(false);
   const [isParentPillDragOver, setIsParentPillDragOver] = useState(false);
+  const [linkedTaskCounts, setLinkedTaskCounts] = useState<{
+    totalContainerTasks: number;
+    byAssetId: Record<string, number>;
+  }>({ totalContainerTasks: 0, byAssetId: {} });
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const tasksSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const handleLinkedTaskCountsChange = useCallback(
+    (counts: { totalContainerTasks: number; byAssetId: Record<string, number> }) => {
+      setLinkedTaskCounts(counts);
+    },
+    []
+  );
 
   // Reset open modals if active container or space changes
   useEffect(() => {
@@ -306,6 +330,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     setMovingItem(null);
     setIsHeaderDragOver(false);
     setIsParentPillDragOver(false);
+    setLinkedTaskCounts({ totalContainerTasks: 0, byAssetId: {} });
   }, [container?.id, spaceId]);
 
   // Auto-scroll to highlighted item when selected via global search
@@ -350,6 +375,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
       : container.name;
 
   const allStoredItems = container.items || [];
+  const selectedItemObj = allStoredItems.find((i) => i.id === selectedItemId) || null;
   const inactiveItemsCount = allStoredItems.filter((item) =>
     isInactiveItemStatus(item.status)
   ).length;
@@ -543,6 +569,20 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                   )}
                 </span>
               )}
+
+              {linkedTaskCounts.totalContainerTasks > 0 && (
+                <button
+                  type="button"
+                  data-testid="container-tasks-summary-pill"
+                  onClick={() => tasksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                  title="Hopp til vedlikehold og oppgaver for dette området"
+                >
+                  <Wrench className="w-3 h-3" />
+                  <span>{linkedTaskCounts.totalContainerTasks} oppgave(r)</span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -643,7 +683,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
       )}
 
       {/* Stored Items Section */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex-1 flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col shrink-0 overflow-hidden">
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/40">
           <div className="flex items-center gap-2.5 flex-wrap">
             <div className="flex items-center gap-2">
@@ -691,7 +731,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         </div>
 
         {/* Items List */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="max-h-[460px] overflow-y-auto">
           {!container.items || container.items.length === 0 ? (
             <div className="p-12 text-center text-slate-400 dark:text-slate-500 space-y-3">
               <Package className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700 stroke-1" />
@@ -803,6 +843,26 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                               <span>{docLink.label}</span>
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
+                          )}
+                          {(linkedTaskCounts.byAssetId[item.id] || 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectItem?.(item);
+                                tasksSectionRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
+                              }}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              data-testid={`item-task-badge-${item.id}`}
+                              title="Se vedlikeholdsoppgaver og KCS for denne gjenstanden"
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                            >
+                              <Wrench className="w-2.5 h-2.5" />
+                              <span>{linkedTaskCounts.byAssetId[item.id]} oppgave(r)</span>
+                            </button>
                           )}
                           {isSelected && (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
@@ -930,6 +990,22 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Bidirectional Context Bridge: Maintenance Tasks & KCS (PRP-CAP-031) */}
+      <div ref={tasksSectionRef}>
+        <ContainerTasksSection
+          spaceId={spaceId}
+          container={container}
+          selectedItem={selectedItemObj}
+          allContainers={allContainers}
+          members={members}
+          refreshTrigger={taskRefreshTrigger}
+          onShowToast={onShowToast}
+          onTaskActivity={onTaskActivity ?? (() => onRefresh(container.id))}
+          onNavigateToTasks={onNavigateToTasks}
+          onLinkedTaskCountsChange={handleLinkedTaskCountsChange}
+        />
       </div>
 
       {/* Modals */}

@@ -1,7 +1,7 @@
 # Personal Resource Manager — Task, Knowledge & Chaining System Specification
 
 **Status:** **LEVERT I KODEBASEN** (`Sprint 2 — DONE`, 2026-11-13) — Alle arbeidspakker (`WP-1`–`WP-6`) er implementert og verifisert med `147/147` Pytest-tester, Alembic-migrasjon `004_task_system` og live React/Flask-kjøring (`npm run build` + nettleserverifisering).  
-**Neste groomet backlog:** Se Seksjon 7 nedenfor og [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) (`PRP-CAP-030`, `PRP-CAP-031`, `PRP-CAP-032`).
+**Neste groomet backlog:** Se Seksjon 7 nedenfor og [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) (`PRP-CAP-030`, `PRP-UX-002`, `PRP-CAP-031`, `PRP-CAP-032`).
 
 Dette dokumentet er den komplette tekniske spesifikasjonen og implementerings-backloggen for oppgave-, kunnskaps- og belønningsmodulen i **Personal Resource Manager / Planner (PRP)**. Dokumentet fungerer som arbeidskontrakt for utvikling og integrasjon i den eksisterende kodebasen.
 
@@ -308,7 +308,9 @@ Etter at kjernesystemet (`WP-1`–`WP-6`) er levert i kodebasen og verifisert i 
 
 1. **`PRP-CAP-030` (`DONE` — 2026-11-13) — Strukturert Oppgavemal-editor & UX-paritet (`UX-1`–`UX-4`):**
    * Levert i `frontend/src/components/TaskDefinitionModal.tsx` og `TaskBoardView.tsx`: støtte for `+ Detaljer` direkte ved opprettelse (`UX-1`) og dobbeltklikk / `Rediger`-knapp (`UX-2`) på alle oppgavekort (`Klar nå`, `Pågår / Venter`, `Kunnskapsbase & Maler`) for å redigere sjekkliste, fallgruver, utstyr, `RecurrenceRule`, `container_id`, `asset_id` og `TaskResourceRequirement`.
-2. **`PRP-CAP-031` (`SPRINT 3 READY`, DoR 6/7) — Toveis Kontekstbro mellom Lager (`Container`/`Item`) og Oppgaver (`TaskDefinition`/`TaskInstance`):**
-   * Når brukeren inspiserer et apparat (f.eks. vaskemaskin eller varmepumpe) eller et rom i **Lager & Bokser**, bør `ContainerDetail` vise aktive/planlagte vedlikeholdsoppgaver koblet via `asset_id` / `container_id`. Omvendt bør **Oppgaver & KCS** vise klikkbar lagerplassering og tidlig varsel dersom beholdningen på et påkrevd forbruksmateriell (`Item.quantity`) er lavere enn `quantity_needed`.
+2. **`PRP-CAP-031` (`DONE` — 2026-11-30) — Toveis Kontekstbro mellom Lager (`Container`/`Item`) og Oppgaver (`TaskDefinition`/`TaskInstance`):**
+   * Levert i `app/api/tasks.py`, `app/schemas.py`, `tests/test_context_bridge.py`, `frontend/src/components/ContainerTasksSection.tsx`, `ContainerDetail.tsx`, `TaskBoardView.tsx`, `TaskDefinitionModal.tsx` og `App.tsx`: `container_id`/`asset_id`/`include_subcontainers`-filtrering og `container_path`/`asset_container_id`/lav-beholdning-berikelse i task-API; inline vedlikeholdsseksjon og teller-badges i `ContainerDetail` med forhåndsutfylt opprettelse og fullføring på stedet; klikkbare sti-piller, kontekstfilter-banner og klikkbare lav-beholdning-varsler i `TaskBoardView` med sømløs navigasjon begge veier.
 3. **`PRP-CAP-032` (`NEXT`, DoR 5/7) — Automatisk Restock-forslag ved Lav Beholdning fra Oppgaveforbruk:**
    * Knytte automatisk beholdningstrekk (`PRP-CAP-028`, som setter `Item.status = 'CONSUMED'` ved `0.00`) opp mot fremtidig handle-/restock-liste (`PRP-CAP-005`), slik at tomt vaskemiddel eller ventilasjonsfilter automatisk foreslås for innkjøp uten dobbeltregistrering (`P2`/`P3`).
+4. **`PRP-UX-002` (`DONE` — 2026-11-30) — Global togglebar `RewardLedger` (Poengoversikt) i header & «Mer»-meny:**
+   * Levert i `frontend/src/components/RewardsPanel.tsx`, `HeaderMoreMenu.tsx`, `frontend/src/api/auth.ts`, `App.tsx` og `TaskBoardView.tsx`: løfter `Poengoversikt` (`WP-6` punkt 4) ut av `TaskBoardView.tsx` til en global, togglebar sidekomponent styrt fra headerbarens poengsum rett bak innlogget bruker (`GET /api/auth/me`), med `Oppdater data`, `Import HA` og `Seed standardkatalog` samlet i «Mer»-menyen sist på headerbaren. Se full beskrivelse og akseptansekriterier i [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) (Seksjon 3 & 4.1).
