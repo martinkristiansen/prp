@@ -2,8 +2,8 @@
 
 **Dokumenttype:** Opportunity / Discovery & Groomed Product Backlog  
 **Status:** Groomed Backlog — **kandidater vurderes mot Definition of Ready før sprint-forpliktelse**  
-**Sist oppdatert:** 2026-11-13 (Backlog Grooming Session #4 — Post-Sprint 2 Delivery & Sprint 3 Readiness)  
-**Gjeldende Sprint (Sprint 3 — Ready Candidates):** Toveis kontekstbro mellom Lager og Oppgaver, maler og UX (`PRP-CAP-031`, `PRP-CAP-021`, `PRP-CAP-013`). (`PRP-CAP-030` Oppgavemal-editor & UX-paritet `UX-1`–`UX-4` er levert i kodebasen.)  
+**Sist oppdatert:** 2026-11-30 (Sprint 3 Inkrement 2 — `PRP-CAP-031` Toveis kontekstbro levert; `PRP-CAP-021` og `PRP-CAP-013` klare)  
+**Gjeldende Sprint (Sprint 3 — Ready Candidates):** Maler og guidet plassering (`PRP-CAP-021`, `PRP-CAP-013`). (`PRP-CAP-031` Toveis kontekstbro mellom Lager og Oppgaver, `PRP-UX-002` Global Rewards-toggle & Header-opprydding samt `PRP-CAP-030` Oppgavemal-editor & UX-paritet `UX-1`–`UX-4` er levert i kodebasen.)  
 **Levert i Sprint 2 (`DONE`):** Oppgave-, kunnskaps- (KCS), kjede- og belønningssystem (`PRP-CAP-025` til `PRP-CAP-029` / [Task System Spec](spesifikasjon_og_backlog_task_system.md) `WP-1`–`WP-6`, verifisert med `147` Pytest-tester og Alembic-migrasjon `004_task_system`).  
 **Levert i Sprint 1 (`DONE`):** Livssyklus i bruk (`PRP-CAP-014`), progressiv berikelse med strukturerte felter (`PRP-CAP-002` + `PRP-CAP-020` Fase 1), automatiske kategori-ikoner (`PRP-CAP-023A`), klikkbare dokumentasjons-/KCS-lenker (`PRP-CAP-024A`) og batch-innliming (`PRP-CAP-018`).  
 **Arkitekturhenvisninger:** [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md)
@@ -44,6 +44,8 @@ Beholde og strukturere produktmuligheter uten å trekke umodne eller destruktive
 | **PRP-CAP-028** | **Task-to-Inventory Ressurskobling & Auto-forbruk** | `TaskResourceRequirement`-kobling mot `items.id` som atomisk trekker `quantity_needed` (clampet til `>= 0.00`), setter status `CONSUMED` ved 0 og emitterer `ITEM_UPDATED`-event ved fullføring. | `app/models.py`, `app/services/task_service.py`, `tests/test_task_system.py` | Levert; UI-kobling levert i `PRP-CAP-030`. |
 | **PRP-CAP-029** | **Rettferdig oppgavefordeling & Uforanderlig `RewardLedger`** | `DIRECT`, `ROUND_ROBIN` og `BOUNTY_POOL` per `Space`, `+20 %` fristbonus på kjedede oppgaver, innløsning av poeng og append-only `reward_ledger`-beskyttelse (`UPDATE`/`DELETE` blokkert). | `app/models.py`, `migrations/versions/004_task_knowledge_chaining_system.py`, `TaskBoardView.tsx`, `tests/test_task_system.py` | Verifisert i kode og tester; flertallsbruker-testing av `ROUND_ROBIN` i husstand gjenstår. |
 | **PRP-CAP-030** | **Strukturert Oppgavemal-editor & UX-paritet (`UX-1`–`UX-4`)** | Opprette oppgaver med `+ Detaljer` rett fra hurtigloggen (`UX-1`), og dobbeltklikk / `Rediger`-knapp (`UX-2`) på alle oppgavekort (`Klar nå`, `Pågår / Venter`, `Kunnskapsbase & Maler`) via `TaskDefinitionModal` for KCS-steg, fallgruver, `RecurrenceRule` og lagerkobling (`container_id`, `asset_id`, `TaskResourceRequirement`). | `TaskDefinitionModal.tsx`, `TaskBoardView.tsx`, `frontend/src/api/tasks.ts`, `npm run build` | Verifisert lokalt i kodebasen og nettleser. |
+| **PRP-UX-002** | **Global togglebar `RewardLedger` (Poengoversikt) i header & «Mer»-meny** | Autentisert bruker fra `GET /api/auth/me` i header, poengsum rett bak bruker som global toggle for utskilt `RewardsPanel` på tvers av moduler (`< 2xl` gjensidig utelukkende med `ActivityFeed`, `>= 2xl` samtidig), konsekutiv rekkefølge (`Rewards`, `Activity`, `Dark Mode`) og «Mer»-meny sist i header (`Oppdater data`, `Import HA`, `Seed standardkatalog`). | `RewardsPanel.tsx`, `HeaderMoreMenu.tsx`, `frontend/src/api/auth.ts`, `App.tsx`, `TaskBoardView.tsx`, `npm run build` + Playwright-verifisering | Verifisert lokalt i kodebasen og nettleser (`1280x800` & `1600x900`, lys/mørk modus). |
+| **PRP-CAP-031** | **Toveis Kontekstbro mellom Lager (`Container`/`Item`) og Oppgaver (`Tasks`)** | `container_id`/`asset_id`/`include_subcontainers`-filtrering med `space_id`-isolasjon, `container_path`, `asset_container_id` og lav-beholdning-berikelse (`is_low_stock`, `has_low_stock_resources`, `low_stock_resource_count`) i task-API; inline `ContainerTasksSection` og teller-badges i `ContainerDetail` (forhåndsutfylt opprettelse, fullfør/start/rediger); klikkbare lokasjonspiller, kontekstfilter-banner og klikkbare lav-beholdning-varsler i `TaskBoardView` med sømløs kryssnavigasjon i `App.tsx`. | `app/api/tasks.py`, `app/schemas.py`, `tests/test_context_bridge.py`, `ContainerTasksSection.tsx`, `ContainerDetail.tsx`, `TaskBoardView.tsx`, `App.tsx`, `npm run build`, `151/151` pytest + Playwright E2E | Verifisert lokalt i kodebasen og nettleser (lys/mørk modus, fullflyt `Vaskemaskin` + `Color-vaskemiddel`). |
 
 ---
 
@@ -51,7 +53,6 @@ Beholde og strukturere produktmuligheter uten å trekke umodne eller destruktive
 
 | ID | Mulighet | Ønsket brukerresultat | Fase | DoR | Viktigste ukjente / Discovery-gate / Krav før Sprint |
 |---|---|---|---|---|---|
-| **PRP-CAP-031** | **Toveis Kontekstbro mellom Lager (`Container`/`Item`) og Oppgaver (`Tasks`)** | Se tilknyttede vedlikeholdsoppgaver og KCS-sjekklister direkte i `ContainerDetail` på valgt rom/utstyr, samt se klikkbar plassering og lav-beholdning-varsel (`Item.quantity < quantity_needed`) på oppgavekortet | **SPRINT 3 READY** | 6/7 | Krever valgfri filtrering (`asset_id`/`container_id`) i oppgavevisningen og oppsummering av beholdning på `TaskInstance`/`TaskDefinition`-responsen. |
 | **PRP-CAP-021** | **Gjenbrukbare Templates / Blueprints (`FR-02`)** | Lagre og gjenbruke standardiserte gjenstandsmaler (f.eks. «SAMLA 45L boks» eller «ThinkPad X220») for 1-klikks utfylling av tags, enhet, ikon, dimensjoner og metadata i `AddItemModal` | **SPRINT 3 READY** | 7/7 | Bygger direkte på `PRP-CAP-002` uten obligatorisk fremmednøkkel (`P1`). Lagres per `Space` (eller forhåndsdefinerte + brukerlagrede maler) med full `space_id`-isolasjon. |
 | **PRP-CAP-013** | **Guidet plassering, lokalisering (`"Plasser i"` / `"Vis alt"`) og standardforslag** | Tydelig ikke-gamer terminologi på norsk/engelsk, filtrering av gyldige mål ved flytting, og `"Vis alt"` med forklarende `"Passer ikke"`-tooltips | **SPRINT 3 READY** | 6/7 | Henter UX-mekanismene fra [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md) inn i eksisterende flytte-modaler uten destruktiv database-omskriving. |
 | **PRP-CAP-032** | **Automatisk Restock-forslag ved Lav Beholdning fra Oppgaveforbruk** | Når `PRP-CAP-028` trekker ned `Item.quantity` til `0` (`CONSUMED`) eller under terskel ved oppgavefullføring, dukker varen automatisk opp som restock-forslag | **NEXT** | 5/7 | Bygger direkte på hendelsene fra `PRP-CAP-028` (`ITEM_UPDATED` + `TASK_INSTANCE_COMPLETED`) og bør deles med/mate `PRP-CAP-005` Handleliste uten dobbelttelling (`P2`/`P3`). |
@@ -59,7 +60,7 @@ Beholde og strukturere produktmuligheter uten å trekke umodne eller destruktive
 | **PRP-CAP-023B** | **Bildeopptak og bildeopplasting for gjenstander (`FR-04` Fase B)** | Knytte egne foto (f.eks. tatt med mobilkamera i boden med ett klikk) til en gjenstand med miniatyrbilde i listen | **NEXT** | 4/7 | Krever teknisk avklaring rundt lokal fillagring (Docker-volum `/data/uploads`), bildekomprimering/thumbnails og `space_id`-autorisert bildevisning. |
 | **PRP-CAP-005** | **Handleliste / Restock-liste** | Planlegge kjøp (eller gjenanskaffelse når en vare settes til `CONSUMED`) og gjenbruke i beholdning | **NEXT** | 3/7 | Skal håndtere generiske behov, konkrete produkter eller begge? Må holde planlagte kjøp adskilt fra fysisk bekreftet beholdning (`P2`/`P3`). |
 | **PRP-CAP-008** | **Kvitterings- eller CSV-import fra fil (Observasjons-staging)** | Skape strukturerte kjøps-/inventarobservasjoner fra CSV/PDF/bilde med forhåndsvisning før godkjenning | **NEXT** | 3/7 | Parsingskvalitet, duplikatkontroll og tydelig skille mellom *importert observasjon* og *bekreftet plassert i container*. |
-| **PRP-CAP-022** | **Subtilt XP-poengsystem og Data Quality Quests (`FR-03`)** | Lettvekts gamification som gir poeng og små «quests» (f.eks. *«Berik 5 gjenstander som mangler tags eller mål»*) for å øke datakvaliteten over tid | **LATER** | 4/7 | Kan nå gjenbruke append-only `RewardLedger` fra Sprint 2 (`PRP-CAP-029`) + `events`-tabellen. Må ha en bryter for å skjule/vise slik at det aldri føles som støy. |
+| **PRP-CAP-022** | **Subtilt XP-poengsystem og Data Quality Quests (`FR-03`)** | Lettvekts gamification som gir poeng og små «quests» (f.eks. *«Berik 5 gjenstander som mangler tags eller mål»*) for å øke datakvaliteten over tid | **LATER** | 4/7 | Kan nå gjenbruke append-only `RewardLedger` fra Sprint 2 (`PRP-CAP-029`) + `events`-tabellen. Må ha en bryter for å skjule/vise slik at det aldri føles som støy. Bygger videre på den globale bryteren fra `PRP-UX-002`. |
 | **PRP-CAP-024B** | **Lokal opplasting av PDF-manualer og vedlegg (`FR-05` Fase B)** | Laste opp PDF-datablader, kvitteringer og manualer direkte til PRP-serveren i stedet for kun eksterne URL-er | **LATER** | 3/7 | Bør dele fil-/blob-lagringsarkitektur og sikkerhetskontroller med `PRP-CAP-023B` (Bildeopplasting). |
 | **PRP-CAP-019** | **Unified `Entity` Blueprint & Rigid Slot Mounting (`OCCUPIES_SLOT`)** | Modellere teknisk utstyr med dedikerte festepunkter/slots (`Monter i`), blåkopi-typer (`EntityType`), effektive dimensjoner ($W_e, H_e, D_e$) og graf-klare koblingstabeller | **LATER** | 2/7 | **Arkitektur-gate ([ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md)):** Må løse 4 blokkere før utførelse: (1) Bevare `P1` via standard/umålt `EntityType` og ubegrenset volum-fallback, (2) Legge til `space_id` på alle nye tabeller, (3) Legge til manglende `volumetric_capacity`-kolonne og eksisterende Item-felter, (4) Dokumentere migrerings- eller fasadestrategi. |
 | **PRP-CAP-003** | **Fasong + relativ størrelse (`SC-04`)** | Omtrentlig romlig størrelse uten manuell oppmåling i millimeter | **LATER** | 2/7 | Er 3×3 formvalg + referanseslider forståelig og presist nok? Grovt volum alene er ikke nok til å avgjøre fysisk passform. |
@@ -73,6 +74,62 @@ Beholde og strukturere produktmuligheter uten å trekke umodne eller destruktive
 | **PRP-CAP-010** | **Oda-ordreintegrasjon** | Gjenbruke varelinjer og leveringsstatus fra nettbutikken | **DEPENDENT** | 1/7 | Finnes dokumentert, autorisert tilgang for brukeren? Hva er faktisk levert vs. bestilt? |
 | **PRP-CAP-011** | **REMA/Coop kvitteringsimport** | Gjenbruke eksisterende digital handlehistorikk | **DEPENDENT** | 1/7 | Eksport/API-rettigheter, format og vilkår; unngå uoffisiell scraping som standard. |
 | **PRP-CAP-015** | **Duplikatkontroll og kildeproveniens** | Unngå dobbel import og kunne rette kildefeil på tvers av kilder | **DEPENDENT** | 2/7 | Nøkler og matching på tvers av ordre/kvittering/API, personvern. Må være på plass før automatiske importer (`PRP-CAP-008`–`011`). |
+
+### 4.1 Groomet User Story: `PRP-UX-002` — Global togglebar `RewardLedger` (Poengoversikt) & Header-opprydding
+
+- **ID:** `PRP-UX-002`  
+- **Status:** `DONE` (Code Complete — 2026-11-30)  
+- **Definition of Ready (DoR):** `7/7`  
+- **Kilde:** Brukertest / første brukergjennomgang (2026-11-30)  
+- **Kategori:** Tverrgående UX / App-skall  
+
+#### User Story
+> Som **innlogget bruker** i PRP ønsker jeg at **min poengsum vises i headerbaren rett bak brukerstatusen og fungerer som en global toggle-knapp for Poengoversikt (`RewardLedger`) på tvers av alle moduler**, og at sjeldne verktøy som **Import HA** og **Seed standardkatalog** samles i en **«Mer»-meny sist i headerbaren**, slik at jeg får mer arbeidsflate i *Oppgaver & KCS*, kontinuerlig oversikt over belønninger i både *Lager & Bokser*, *Oppgaver & KCS* og fremtidige moduler, samt en ryddig toppmeny der **Toggle Rewards**, **Toggle Activity Log** og **Toggle Dark Mode** ligger samlet etter hverandre.
+
+#### Brukerproblem & Hypotese (`P1`–`P3`)
+- **Problem:** `Poengoversikt` er i dag fastmontert (`lg:w-80`) inne i `TaskBoardView.tsx` (linje 993–1107). Den kan ikke skjules, stjeler horisontal bredde når `ActivityFeed` er åpen, og er helt utilgjengelig i *Lager & Bokser* og fremtidige moduler. Samtidig opptar engangs-/oppsettshandlinger (`Import HA` i headeren og `Seed standardkatalog` i oppgavetavlen) primær plass i brukergrensesnittet, og brukerstatusen i headeren viser i dag en hardkodet streng (`dev@prp.local`) i stedet for innlogget brukers identitet.
+- **Hypotese (falsifiserbar):** En globalt tilgjengelig, lukkbar `Poengoversikt` kombinert med en ryddigere header gir større effektiv arbeidsflate i *Oppgaver & KCS*, økt relevans for belønninger på tvers av moduler (inkludert fremtidige *Data Quality Quests* i `PRP-CAP-022`), og lavere visuell støy uten ekstra registreringsfriksjon (`P1`/`P3`).
+
+#### Ønsket rekkefølge på høyre side av headerbaren
+`[Hurtigsøk (Ctrl K)]` → `[Space]` → `[Innlogget bruker]` → **`[Poengsum / Toggle Rewards]`** → **`[Toggle Activity Log]`** → **`[Toggle Dark Mode]`** → **`[Mer-meny (⋯ / ⋮)]`**
+
+- **Toggle Rewards**, **Toggle Activity Log** og **Toggle Dark Mode** ligger umiddelbart etter hverandre.
+- **Mer-meny** ligger aller sist på headerbaren.
+
+#### Omfang
+- **In Scope:**
+  - Utskilling av `Poengoversikt` / `RewardLedger` til en gjenbrukbar sidepanel-komponent (`RewardsPanel`) i app-skallet (`App.tsx`).
+  - Global poeng-toggle i headerbaren rett bak innlogget bruker, synlig og relevant i *Lager & Bokser*, *Oppgaver & KCS* og alle fremtidige moduler.
+  - Henting av faktisk innlogget bruker og kapabiliteter fra eksisterende `GET /api/auth/me?space_id=...` (erstatter hardkodet `dev@prp.local` i headeren og gjør at headeren viser *innlogget brukers* poengsaldo).
+  - «Mer»-meny sist i headerbaren som inneholder `Oppdater data` (global refresh av aktiv modul + `RewardsPanel` + `ActivityFeed`), `Import HA` og `Seed standardkatalog`.
+  - Fjerning av frittstående `Import HA`- og `Refresh` (`RefreshCw`)-knapp fra primærheaderen i `App.tsx` og `Seed standardkatalog`-knapp fra `TaskBoardView.tsx`, samt oppdatering av tom-tilstandsteksten i `TaskBoardView.tsx` (linje 531).
+  - Sanntidsoppdatering av poengsaldo og medlemsliste etter oppgavefullføring, innløsning og seeding, med full støtte for lys og mørk modus.
+- **Out of Scope:**
+  - Endringer i poengberegning (`RewardEngine`).
+  - Nye belønningstriggere i *Lager & Bokser* (dekkes av `PRP-CAP-022`).
+  - Backend-skjemaendringer eller Alembic-migrasjoner.
+  - Omskriving av `HAImportModal`.
+
+#### Akseptansekriterier (`AC-1`–`AC-6`)
+- **AC-1 (Header-rekkefølge og Poeng-toggle):** Innlogget bruker viser autentisert e-post fra `GET /api/auth/me?space_id=...` (med ryddig fallback under lasting). Rett bak innlogget bruker ligger en klikkbar poeng-toggle (`data-testid="rewards-panel-toggle"`, `aria-pressed` / `aria-expanded`) som viser innlogget brukers gjeldende poengsaldo (f.eks. `🏆 120 p`, eller `0 p` ved 0 poeng). Deretter følger `Activity`-toggle (`data-testid="activity-feed-toggle"`) og `Dark Mode`-toggle (`data-testid="theme-toggle"`) umiddelbart etter hverandre, og til slutt `Mer-meny` (`data-testid="header-more-menu-toggle"`) sist på headerbaren (uten frittstående `Refresh`-knapp ved siden av).
+- **AC-2 (Global, togglebar `Poengoversikt` / `RewardLedger`):** `Poengoversikt`-panelet trekkes ut fra `TaskBoardView.tsx` til en global komponent (`RewardsPanel.tsx`) rendret i `App.tsx`, synlig og togglebar i både **Lager & Bokser**, **Oppgaver & KCS** og fremtidige moduler. Panelet er lukket som standard (eller husker siste valg i `localStorage` med default `false`), har samme visuelle ramme som `ActivityFeed`, og beholder all eksisterende funksjonalitet (medlemsoversikt med visuell markering av innlogget bruker, «Løs inn poeng»-skjema, «Siste poenghendelser», oppdaterings- og lukkeknapp).
+- **AC-3 (Sidepanel-ergonomi mot `ActivityFeed`):** Når både `Poengoversikt` og `ActivityFeed` finnes i app-skallet, må layouten aldri klemme hovedinnholdet uleselig smalt (spesielt i *Lager & Bokser* som allerede har venstre `ContainerTree`). På skjermer `< 2xl` (`< 1536px`) skal `RewardsPanel` og `ActivityFeed` være gjensidig utelukkende: åpning av det ene lukker automatisk det andre (én aktiv høyre skuff). På skjermer `>= 2xl` (`>= 1536px`) skal begge panelene kunne toggles åpne samtidig side om side.
+- **AC-4 (Sanntidssynkronisering & Space-isolasjon):** Fullføring av oppgave (`TaskCompletionModal`), innløsning av poeng (`RewardsPanel`), global `Oppdater data` fra «Mer»-menyen eller `Seed standardkatalog` oppdaterer headerens poengsaldo, `RewardsPanel`, `ActivityFeed` og aktiv modul (`Lager & Bokser` / `Oppgaver & KCS`) uten full sidelast og uten å miste valgt container/fane. Ved endring av `spaceId` tømmes og hentes både `/api/auth/me` og `/rewards/summary` på nytt for det nye `Space`-et slik at ingen data lekker mellom spaces. `TaskDefinitionModal` mottar fortsatt `members` via props fra `App.tsx`.
+- **AC-5 («Mer»-meny sist på headerbaren & fjerning av gamle knapper):** Både `Import HA`-knappen og den frittstående `Refresh` (`RefreshCw`)-knappen fjernes fra primærheaderen i `App.tsx`, og `Seed standardkatalog`-knappen fjernes fra `TaskBoardView.tsx`. «Mer»-menyen (`⋮` / `⋯`) sist på headerbaren inneholder `Oppdater data` (global refresh av aktiv modul + `RewardsPanel` + `ActivityFeed` uten å miste UI-tilstand), `Import HA` (åpner eksisterende `HAImportModal`) og `Seed standardkatalog` (kaller idempotent `POST /api/spaces/<space_id>/tasks/seed`, viser toast-oppsummering, beskytter mot dobbeltklikk under kjøring og oppdaterer oppgavetavle og aktivitetslogg). Tom-tilstandsteksten i `TaskBoardView.tsx` (når ingen åpne oppgaver finnes) oppdateres til å vise til Mer-menyen i stedet for en lokal knapp.
+- **AC-6 (RBAC, tilgjengelighet & `UX-3`-paritet):** «Mer»-menyen har korrekt ARIA (`role="menu"`, `role="menuitem"`, `aria-expanded`), og lukkes på `Escape`, klikk utenfor eller valg av handling. Handlinger respekterer brukerens `capabilities` fra `/api/auth/me` (`Oppdater data` og visning av `Poengoversikt` krever `space:read`, `Import HA` krever `space:import`, `Seed standardkatalog` og `Løs inn poeng` krever `space:write`); backend håndhever fortsatt autorisasjon på alle endepunkter. Full støtte for lys/mørk modus og bestått `npm run build` (`tsc && vite build`) samt 100 % grønn `pytest`-suite.
+
+#### Tekniske notater & berørte filer (kartlagt mot kodebasen)
+- `frontend/src/types/domain.ts` — legg til `CurrentUser` (`actor_id`, `email`, `subject_id`, `role`, `space_id`, `capabilities`).
+- `frontend/src/api/auth.ts` *(ny, evt. i eksisterende API-klient)* — `fetchCurrentUser(spaceId)` mot eksisterende `GET /api/auth/me?space_id=<spaceId>`.
+- `frontend/src/components/RewardsPanel.tsx` *(ny)* — utskilt fra `TaskBoardView.tsx` (linje 993–1107).
+- `frontend/src/components/HeaderMoreMenu.tsx` *(ny)* — dropdown-meny som eksponerer `Oppdater data`, `Import HA` og `Seed standardkatalog`, med `Escape`- og outside-click-lukking samt RBAC-gating.
+- `frontend/src/App.tsx` — løfte `currentUser`, `rewardSummary`, `isRewardsOpen`, `taskRefreshCounter` og `handleSeedCatalog` til `App`; erstatte hardkodet `dev@prp.local` (linje 372); fjerne frittstående `RefreshCw`-knapp fra headeren og koble global `handleRefresh` (inn i `HeaderMoreMenu`) til å oppdatere aktiv modul (`loadTree`/`loadDetail` + `taskRefreshCounter`), `rewardSummary` og `ActivityFeed` (`activityRefreshCounter`); oppdatere rekkefølge på header-kontroller; rendre `RewardsPanel` på tvers av moduler.
+- `frontend/src/components/TaskBoardView.tsx` — fjerne lokal `Poengoversikt`-`<aside>` (linje 993–1107), lokal `Seed standardkatalog`-knapp (linje 423–430) og lokal `rewardSummary`/redeem-logikk; motta `members` og `refreshTrigger` som props; oppdatere tom-tilstandstekst (linje 531).
+- **Backend:** Ingen endringer påkrevd (`app/api/auth.py` og `app/api/tasks.py` støtter allerede alle behov; `events` og `reward_ledger` forblir append-only).
+
+#### Avklarte designvalg (DoR 7/7 — besluttet 2026-11-30)
+1. **Sidepanel-samspill på tvers av skjermbredder:** På `< 2xl` (`< 1536px`) er `RewardsPanel` og `ActivityFeed` gjensidig utelukkende; på `>= 2xl` kan begge panelene toggles åpne samtidig.
+2. **Global Refresh (`RefreshCw`) flyttes til «Mer»-menyen:** Den frittstående `Refresh`-knappen fjernes fra headerbaren og legges i «Mer»-menyen som `Oppdater data` (koblet til å oppdatere aktiv modul + `RewardsPanel` + `ActivityFeed` uten å miste UI-tilstand), slik at headeren kun har `[Toggle Rewards]`, `[Toggle Activity Log]`, `[Toggle Dark Mode]` etter hverandre etterfulgt av `[Mer-meny]` aller sist.
 
 ---
 
@@ -106,9 +163,9 @@ Når nye ønsker eller idéer legges til i denne backloggen før neste grooming-
 
 ---
 
-## 7. Innboks for nye Feature Requests (Tømt etter Grooming Session #2)
+## 7. Innboks for nye Feature Requests (Tømt etter Grooming Session #5)
 
-> *`FR-01` til `FR-05` fra runde 2 er nå groomet inn i tabellene i Seksjon 3 og 4 som `PRP-CAP-020` til `PRP-CAP-024`. Legg gjerne inn nye forslag her før neste runde:*
+> *`FR-01` til `FR-05` fra runde 2 er groomet inn i tabellene i Seksjon 3 og 4 som `PRP-CAP-020` til `PRP-CAP-024`, og brukertest-feedback fra Session #5 (2026-11-30) er groomet direkte inn som `PRP-UX-002` i Seksjon 4 og 4.1. Legg gjerne inn nye forslag her før neste runde:*
 
 - **[FR-06]:** *(Skriv inn ønsket funksjonalitet her...)*
 

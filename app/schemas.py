@@ -441,6 +441,9 @@ class TaskResourceRequirementOut(BaseModel):
     available_quantity: Decimal | None = None
     unit: str | None = None
     status: str | None = None
+    is_low_stock: bool = False
+    container_id: uuid.UUID | None = None
+    container_name: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -624,8 +627,10 @@ class TaskDefinitionOut(BaseModel):
     summary: str | None = None
     asset_id: uuid.UUID | None = None
     asset_name: str | None = None
+    asset_container_id: uuid.UUID | None = None
     container_id: uuid.UUID | None = None
     container_name: str | None = None
+    container_path: str | None = None
     category: str | None = None
     estimated_minutes: int
     difficulty_weight: int
@@ -641,6 +646,8 @@ class TaskDefinitionOut(BaseModel):
     recurrence_rule: RecurrenceRuleOut | None = None
     resource_requirements: list[TaskResourceRequirementOut] = Field(default_factory=list)
     follow_up_rules: list[TaskFollowUpRuleOut] = Field(default_factory=list)
+    has_low_stock_resources: bool = False
+    low_stock_resource_count: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -709,12 +716,16 @@ class TaskInstanceOut(BaseModel):
     knowledge_content: KnowledgeContentSchema | None = None
     asset_id: uuid.UUID | None = None
     asset_name: str | None = None
+    asset_container_id: uuid.UUID | None = None
     container_id: uuid.UUID | None = None
     container_name: str | None = None
+    container_path: str | None = None
     parent_task_title: str | None = None
     is_chained_deadline_bonus_eligible: bool = False
     resource_requirements: list[TaskResourceRequirementOut] = Field(default_factory=list)
     optional_follow_ups: list[TaskFollowUpRuleOut] = Field(default_factory=list)
+    has_low_stock_resources: bool = False
+    low_stock_resource_count: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 

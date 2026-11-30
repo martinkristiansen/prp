@@ -63,6 +63,88 @@ from app.services.task_service import (
 
 tasks_bp = Blueprint("tasks", __name__)
 
+LOW_STOCK_INACTIVE_STATUSES: set[str] = {
+    "CONSUMED",
+    "LOST",
+    "DAMAGED",
+    "DISPOSED",
+    "ARCHIVED",
+}
+
+
+def _resolve_container_path(
+    container_id: uuid.UUID | None,
+    containers_by_id: dict[uuid.UUID, Container],
+) -> str | None:
+    if not container_id or container_id not in containers_by_id:
+        return None
+    chain: list[str] = []
+    visited: set[uuid.UUID] = set()
+    ptr: Container | None = containers_by_id[container_id]
+    while ptr and ptr.id not in visited:
+        visited.add(ptr.id)
+        chain.append(ptr.name)
+        ptr = containers_by_id.get(ptr.parent_id) if ptr.parent_id else None
+    chain.reverse()
+    return " > ".join(chain) if chain else None
+
+
+def _collect_subtree_container_ids(
+    root_container_id: uuid.UUID,
+    containers_by_id: dict[uuid.UUID, Container],
+) -> set[uuid.UUID]:
+    if root_container_id not in containers_by_id:
+        return set()
+    children_by_parent: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for cid, container in containers_by_id.items():
+        if container.parent_id is not None:
+            children_by_parent.setdefault(container.parent_id, []).append(cid)
+
+    subtree: set[uuid.UUID] = set()
+    stack = [root_container_id]
+    while stack:
+        current = stack.pop()
+        if current not in subtree:
+            subtree.add(current)
+            stack.extend(children_by_parent.get(current, []))
+    return subtree
+
+
+def _filter_matching_definition_ids(
+    defs_by_id: dict[uuid.UUID, TaskDefinition],
+    items_by_id: dict[uuid.UUID, Item],
+    containers_by_id: dict[uuid.UUID, Container],
+    container_id: uuid.UUID | None = None,
+    asset_id: uuid.UUID | None = None,
+    include_subcontainers: bool = False,
+) -> set[uuid.UUID]:
+    matching = set(defs_by_id.keys())
+
+    if container_id is not None:
+        if container_id not in containers_by_id:
+            return set()
+        target_cids = (
+            _collect_subtree_container_ids(container_id, containers_by_id)
+            if include_subcontainers
+            else {container_id}
+        )
+        target_item_ids = {
+            iid for iid, item in items_by_id.items() if item.container_id in target_cids
+        }
+        matching = {
+            did
+            for did in matching
+            if defs_by_id[did].container_id in target_cids
+            or (defs_by_id[did].asset_id is not None and defs_by_id[did].asset_id in target_item_ids)
+        }
+
+    if asset_id is not None:
+        if asset_id not in items_by_id:
+            return set()
+        matching = {did for did in matching if defs_by_id[did].asset_id == asset_id}
+
+    return matching
+
 
 def _resolve_space_id(space_id: uuid.UUID | None = None) -> uuid.UUID:
     if space_id is not None:
@@ -80,23 +162,44 @@ def _resolve_space_id(space_id: uuid.UUID | None = None) -> uuid.UUID:
 def _serialize_resource_req(
     req: TaskResourceRequirement,
     items_by_id: dict[uuid.UUID, Item],
+    containers_by_id: dict[uuid.UUID, Container] | None = None,
 ) -> dict[str, Any]:
     item = items_by_id.get(req.resource_id)
+    needed = Decimal(str(req.quantity_needed)).quantize(Decimal("0.01"))
+    avail = (
+        Decimal(str(item.quantity)).quantize(Decimal("0.01"))
+        if item and item.quantity is not None
+        else None
+    )
+    status_upper = (item.status or "").strip().upper() if item else ""
+    is_low_stock = bool(
+        req.is_consumable
+        and (
+            item is None
+            or status_upper in LOW_STOCK_INACTIVE_STATUSES
+            or (avail is not None and avail < needed)
+        )
+    )
+    req_container_id = item.container_id if item else None
+    req_container_name = (
+        containers_by_id[req_container_id].name
+        if (req_container_id and containers_by_id and req_container_id in containers_by_id)
+        else None
+    )
     out = TaskResourceRequirementOut(
         id=req.id,
         space_id=req.space_id,
         task_def_id=req.task_def_id,
         resource_id=req.resource_id,
-        quantity_needed=Decimal(str(req.quantity_needed)).quantize(Decimal("0.01")),
+        quantity_needed=needed,
         is_consumable=req.is_consumable,
         resource_name=item.name if item else None,
-        available_quantity=(
-            Decimal(str(item.quantity)).quantize(Decimal("0.01"))
-            if item and item.quantity is not None
-            else None
-        ),
+        available_quantity=avail,
         unit=item.unit if item else None,
         status=item.status if item else None,
+        is_low_stock=is_low_stock,
+        container_id=req_container_id,
+        container_name=req_container_name,
     )
     return out.model_dump(mode="json")
 
@@ -184,13 +287,22 @@ def _serialize_definition(
 
     asset = items_by_id.get(task_def.asset_id) if task_def.asset_id else None
     container = containers_by_id.get(task_def.container_id) if task_def.container_id else None
+    asset_container_id = asset.container_id if asset else None
+    effective_container_id = task_def.container_id or asset_container_id
+    reqs_out = [
+        _serialize_resource_req(req, items_by_id, containers_by_id)
+        for req in (task_def.resource_requirements or [])
+    ]
+    low_stock_count = sum(1 for r in reqs_out if r["is_low_stock"])
 
     base_out = TaskDefinitionOut.model_validate(task_def).model_dump(mode="json")
     base_out["asset_name"] = asset.name if asset else None
+    base_out["asset_container_id"] = str(asset_container_id) if asset_container_id else None
     base_out["container_name"] = container.name if container else None
-    base_out["resource_requirements"] = [
-        _serialize_resource_req(req, items_by_id) for req in (task_def.resource_requirements or [])
-    ]
+    base_out["container_path"] = _resolve_container_path(effective_container_id, containers_by_id)
+    base_out["resource_requirements"] = reqs_out
+    base_out["has_low_stock_resources"] = low_stock_count > 0
+    base_out["low_stock_resource_count"] = low_stock_count
     base_out["follow_up_rules"] = [
         _serialize_followup_rule(rule, defs_by_id)
         for rule in sorted(task_def.follow_up_rules or [], key=lambda r: (r.sort_order, str(r.id)))
@@ -251,6 +363,14 @@ def _serialize_instance(
     out["is_chained_deadline_bonus_eligible"] = bonus_eligible
 
     if task_def:
+        asset_container_id = asset.container_id if asset else None
+        effective_container_id = task_def.container_id or asset_container_id
+        reqs_out = [
+            _serialize_resource_req(req, items_by_id, containers_by_id)
+            for req in (task_def.resource_requirements or [])
+        ]
+        low_stock_count = sum(1 for r in reqs_out if r["is_low_stock"])
+
         out["task_title"] = task_def.title
         out["task_summary"] = task_def.summary
         out["category"] = task_def.category
@@ -261,11 +381,13 @@ def _serialize_instance(
         out["knowledge_content"] = task_def.knowledge_content or {"steps": [], "pitfalls": [], "equipment_notes": []}
         out["asset_id"] = str(task_def.asset_id) if task_def.asset_id else None
         out["asset_name"] = asset.name if asset else None
+        out["asset_container_id"] = str(asset_container_id) if asset_container_id else None
         out["container_id"] = str(task_def.container_id) if task_def.container_id else None
         out["container_name"] = container.name if container else None
-        out["resource_requirements"] = [
-            _serialize_resource_req(req, items_by_id) for req in (task_def.resource_requirements or [])
-        ]
+        out["container_path"] = _resolve_container_path(effective_container_id, containers_by_id)
+        out["resource_requirements"] = reqs_out
+        out["has_low_stock_resources"] = low_stock_count > 0
+        out["low_stock_resource_count"] = low_stock_count
         out["optional_follow_ups"] = [
             _serialize_followup_rule(rule, defs_by_id)
             for rule in sorted(task_def.follow_up_rules or [], key=lambda r: (r.sort_order, str(r.id)))
@@ -273,6 +395,29 @@ def _serialize_instance(
         ]
 
     return out
+
+
+def _parse_context_filter_args() -> tuple[uuid.UUID | None, uuid.UUID | None, bool]:
+    container_id_raw = request.args.get("container_id", "").strip()
+    asset_id_raw = request.args.get("asset_id", "").strip()
+    include_subcontainers = request.args.get("include_subcontainers", "false").lower() in ("1", "true", "yes")
+
+    target_container_id: uuid.UUID | None = None
+    target_asset_id: uuid.UUID | None = None
+
+    if container_id_raw:
+        try:
+            target_container_id = uuid.UUID(container_id_raw)
+        except ValueError as exc:
+            raise ValueError("Invalid container_id UUID") from exc
+
+    if asset_id_raw:
+        try:
+            target_asset_id = uuid.UUID(asset_id_raw)
+        except ValueError as exc:
+            raise ValueError("Invalid asset_id UUID") from exc
+
+    return target_container_id, target_asset_id, include_subcontainers
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +434,11 @@ def list_task_definitions(space_id: uuid.UUID | None = None):
 
     session = get_db_session()
     authorize_space_access(session, target_space_id, required_capability="space:read")
+
+    try:
+        target_container_id, target_asset_id, include_subcontainers = _parse_context_filter_args()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
 
     category = request.args.get("category", "").strip()
     knowledge_status = request.args.get("knowledge_status", "").strip().upper()
@@ -326,6 +476,17 @@ def list_task_definitions(space_id: uuid.UUID | None = None):
     all_defs_map, items_map, containers_map, _ = _load_space_lookup_maps(
         session, target_space_id, include_users=False
     )
+
+    if target_container_id is not None or target_asset_id is not None:
+        matching_def_ids = _filter_matching_definition_ids(
+            all_defs_map,
+            items_map,
+            containers_map,
+            container_id=target_container_id,
+            asset_id=target_asset_id,
+            include_subcontainers=include_subcontainers,
+        )
+        defs = [d for d in defs if d.id in matching_def_ids]
 
     return jsonify(
         [
@@ -576,6 +737,11 @@ def list_task_instances(space_id: uuid.UUID | None = None):
     session = get_db_session()
     user, _ = authorize_space_access(session, target_space_id, required_capability="space:read")
 
+    try:
+        target_container_id, target_asset_id, include_subcontainers = _parse_context_filter_args()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
     # Automatically promote any SCHEDULED instances whose available_at <= now
     promoted = promote_due_scheduled_instances(session, target_space_id)
     if promoted:
@@ -614,6 +780,17 @@ def list_task_instances(space_id: uuid.UUID | None = None):
     defs_map, items_map, containers_map, users_map = _load_space_lookup_maps(
         session, target_space_id, include_users=True
     )
+
+    if target_container_id is not None or target_asset_id is not None:
+        matching_def_ids = _filter_matching_definition_ids(
+            defs_map,
+            items_map,
+            containers_map,
+            container_id=target_container_id,
+            asset_id=target_asset_id,
+            include_subcontainers=include_subcontainers,
+        )
+        instances = [inst for inst in instances if inst.task_def_id in matching_def_ids]
 
     all_instances_in_space = session.execute(
         select(TaskInstance.id, TaskInstance.task_def_id).where(TaskInstance.space_id == target_space_id)

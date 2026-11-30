@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Award,
   BookOpen,
   CheckCircle2,
   Clock,
   Edit3,
   FastForward,
+  Filter,
   GitBranch,
   Hourglass,
   ListChecks,
@@ -17,10 +19,9 @@ import {
   Repeat,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Timer,
-  Trophy,
   UserCheck,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -28,12 +29,14 @@ import {
   FollowUpAssignmentMode,
   ItemSearchResult,
   KnowledgeStatus,
-  RewardSummary,
+  MemberRewardBalance,
   TaskCompletePayload,
+  TaskContextFilter,
   TaskDefinition,
   TaskDefinitionCreatePayload,
   TaskDefinitionUpdatePayload,
   TaskInstance,
+  TaskResourceRequirement,
 } from '../types/domain';
 import {
   addFollowUpRule,
@@ -41,11 +44,8 @@ import {
   completeTaskInstance,
   createQuickTask,
   createTaskDefinition,
-  fetchRewardSummary,
   fetchTaskDefinitions,
   fetchTaskInstances,
-  redeemRewards,
-  seedHouseholdTasks,
   skipTaskInstance,
   snoozeTaskInstance,
   triggerTaskInstance,
@@ -57,6 +57,11 @@ import { TaskDefinitionModal } from './TaskDefinitionModal';
 
 interface TaskBoardViewProps {
   spaceId: string;
+  members?: MemberRewardBalance[];
+  refreshTrigger?: number;
+  contextFilter?: TaskContextFilter | null;
+  onClearContextFilter?: () => void;
+  onNavigateToInventory?: (containerId: string, itemId?: string | null) => void;
   onShowToast: (message: string, type?: 'success' | 'error') => void;
   onTaskActivity?: () => void;
 }
@@ -97,6 +102,11 @@ function formatDueText(dueIso?: string | null): string | null {
 
 export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   spaceId,
+  members = [],
+  refreshTrigger,
+  contextFilter = null,
+  onClearContextFilter,
+  onNavigateToInventory,
   onShowToast,
   onTaskActivity,
 }) => {
@@ -107,7 +117,6 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   const [readyInstances, setReadyInstances] = useState<TaskInstance[]>([]);
   const [scheduledInstances, setScheduledInstances] = useState<TaskInstance[]>([]);
   const [definitions, setDefinitions] = useState<TaskDefinition[]>([]);
-  const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
   const [containers, setContainers] = useState<Container[]>([]);
   const [inventoryItems, setInventoryItems] = useState<ItemSearchResult[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -141,26 +150,26 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   const [chainWindowMins, setChainWindowMins] = useState<string>('60');
   const [chainAssignMode, setChainAssignMode] = useState<FollowUpAssignmentMode>('INHERIT_PREVIOUS');
 
-  // Reward redeem state
-  const [redeemPoints, setRedeemPoints] = useState<string>('20');
-  const [redeemReason, setRedeemReason] = useState<string>('');
-  const [isRedeeming, setIsRedeeming] = useState<boolean>(false);
-
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [ready, waiting, defs, rewards, containerList, itemList] = await Promise.all([
-        fetchTaskInstances(spaceId, 'ready_now'),
-        fetchTaskInstances(spaceId, 'scheduled_waiting'),
-        fetchTaskDefinitions(spaceId),
-        fetchRewardSummary(spaceId),
+      const ctxOpts = contextFilter
+        ? {
+            containerId: contextFilter.containerId,
+            assetId: contextFilter.assetId,
+            includeSubcontainers: contextFilter.includeSubcontainers,
+          }
+        : {};
+      const [ready, waiting, defs, containerList, itemList] = await Promise.all([
+        fetchTaskInstances(spaceId, 'ready_now', ctxOpts),
+        fetchTaskInstances(spaceId, 'scheduled_waiting', ctxOpts),
+        fetchTaskDefinitions(spaceId, ctxOpts),
         fetchContainers(spaceId).catch(() => [] as Container[]),
         searchItems(spaceId, {}).catch(() => [] as ItemSearchResult[]),
       ]);
       setReadyInstances(ready);
       setScheduledInstances(waiting);
       setDefinitions(defs);
-      setRewardSummary(rewards);
       setContainers(containerList);
       setInventoryItems(itemList);
     } catch (err: any) {
@@ -168,11 +177,17 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [spaceId, onShowToast]);
+  }, [spaceId, contextFilter, onShowToast]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (refreshTrigger !== undefined && refreshTrigger > 0) {
+      loadAll();
+    }
+  }, [refreshTrigger, loadAll]);
 
   // Live countdown ticker for SCHEDULED tasks (every 15 seconds)
   useEffect(() => {
@@ -347,38 +362,6 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
     }
   };
 
-  const handleSeedCatalog = async () => {
-    try {
-      const stats = await seedHouseholdTasks(spaceId);
-      onShowToast(
-        `Katalog synkronisert: ${stats.created_definitions} nye maler, ${stats.created_follow_up_rules} kjeder.`,
-        'success'
-      );
-      await loadAll();
-      onTaskActivity?.();
-    } catch (err: any) {
-      onShowToast(err.message || 'Kunne ikke seede katalog', 'error');
-    }
-  };
-
-  const handleRedeem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const pts = parseInt(redeemPoints, 10);
-    if (Number.isNaN(pts) || pts < 1 || !redeemReason.trim()) return;
-    setIsRedeeming(true);
-    try {
-      const res = await redeemRewards(spaceId, pts, redeemReason.trim());
-      setRedeemReason('');
-      onShowToast(`Innløst ${pts} poeng! Ny saldo: ${res.new_balance} p.`, 'success');
-      await loadAll();
-      onTaskActivity?.();
-    } catch (err: any) {
-      onShowToast(err.message || 'Innløsning feilet', 'error');
-    } finally {
-      setIsRedeeming(false);
-    }
-  };
-
   const categories = useMemo(() => {
     const set = new Set<string>();
     definitions.forEach((d) => {
@@ -403,8 +386,135 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
     });
   }, [definitions, categoryFilter, knowledgeFilter, defQuery]);
 
+  const renderLocationPill = (entity: {
+    id: string;
+    container_id?: string | null;
+    container_name?: string | null;
+    container_path?: string | null;
+    asset_id?: string | null;
+    asset_name?: string | null;
+    asset_container_id?: string | null;
+  }) => {
+    const targetCid = entity.container_id || entity.asset_container_id || null;
+    const primaryLoc =
+      entity.container_name ||
+      (entity.container_path ? entity.container_path.split(' > ').pop() || null : null);
+    const label = [primaryLoc, entity.asset_name].filter(Boolean).join(' • ');
+    if (!label) return null;
+
+    const fullPath = entity.container_path
+      ? `${entity.container_path}${entity.asset_name ? ` • ${entity.asset_name}` : ''}`
+      : label;
+
+    if (targetCid && onNavigateToInventory) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onNavigateToInventory(targetCid, entity.asset_id || null);
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          data-testid={`task-location-link-${entity.id}`}
+          title={`Åpne i Lager & Bokser: ${fullPath}`}
+          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/70 transition-colors"
+        >
+          <Package className="w-3 h-3" />
+          <span>{label}</span>
+          <ArrowUpRight className="w-3 h-3 opacity-75" />
+        </button>
+      );
+    }
+
+    return (
+      <span
+        title={fullPath}
+        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800"
+      >
+        <Package className="w-3 h-3" />
+        {label}
+      </span>
+    );
+  };
+
+  const renderLowStockBadge = (entity: {
+    id: string;
+    has_low_stock_resources?: boolean;
+    low_stock_resource_count?: number;
+    resource_requirements?: TaskResourceRequirement[];
+  }) => {
+    const lowCount =
+      entity.low_stock_resource_count ??
+      (entity.resource_requirements || []).filter((r) => r.is_low_stock).length;
+    if (!entity.has_low_stock_resources && lowCount === 0) return null;
+
+    return (
+      <span
+        data-testid={`task-low-stock-badge-${entity.id}`}
+        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+        title="Minst én påkrevd forbruksvare har lav beholdning eller er tom"
+      >
+        <AlertTriangle className="w-3 h-3" />
+        <span>Lav beholdning ({lowCount})</span>
+      </span>
+    );
+  };
+
+  const renderLowStockChips = (entity: {
+    id: string;
+    resource_requirements?: TaskResourceRequirement[];
+  }) => {
+    const lowReqs = (entity.resource_requirements || []).filter((r) => r.is_low_stock);
+    if (lowReqs.length === 0) return null;
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        {lowReqs.map((req) => {
+          const availText =
+            req.available_quantity !== null && req.available_quantity !== undefined
+              ? req.available_quantity
+              : 0;
+          const chipLabel = `${req.resource_name || 'Forbruksvare'}: ${availText} / ${req.quantity_needed} ${req.unit || 'stk'}`;
+
+          if (req.container_id && onNavigateToInventory) {
+            return (
+              <button
+                key={req.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (req.container_id) {
+                    onNavigateToInventory(req.container_id, req.resource_id);
+                  }
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                data-testid={`task-low-stock-item-${req.resource_id}`}
+                title={`Vis beholdning i ${req.container_name || 'lager'}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors"
+              >
+                <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                <span>{chipLabel}</span>
+                <ArrowUpRight className="w-3 h-3 opacity-75" />
+              </button>
+            );
+          }
+
+          return (
+            <span
+              key={req.id}
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800"
+            >
+              <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+              <span>{chipLabel}</span>
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
-    <div className="h-full flex flex-col lg:flex-row overflow-hidden">
+    <div className="h-full flex flex-col overflow-hidden">
       {/* Main Task & KCS Workspace */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Quick Capture Bar & Tabs */}
@@ -422,14 +532,6 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleSeedCatalog}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Seed standardkatalog
-              </button>
-              <button
-                type="button"
                 onClick={loadAll}
                 className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 title="Oppdater oppgaver"
@@ -438,6 +540,31 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
               </button>
             </div>
           </div>
+
+          {contextFilter && (
+            <div
+              data-testid="task-context-filter-banner"
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-800 dark:text-indigo-200"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Filter className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span className="truncate">
+                  Filtrert på lagerkontekst: <strong>{contextFilter.label}</strong>
+                </span>
+              </div>
+              {onClearContextFilter && (
+                <button
+                  type="button"
+                  onClick={onClearContextFilter}
+                  data-testid="clear-task-context-filter"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 font-semibold shrink-0 transition-colors"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Vis alle oppgaver</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Quick Capture Bar */}
           <form onSubmit={handleQuickCapture} className="flex flex-wrap gap-2">
@@ -525,11 +652,25 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                 <div className="text-center py-12 px-4 bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
                   <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
                   <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                    Ingen åpne oppgaver akkurat nå!
+                    {contextFilter
+                      ? `Ingen åpne oppgaver for «${contextFilter.label}» akkurat nå`
+                      : 'Ingen åpne oppgaver akkurat nå!'}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Bruk hurtigloggen over, eller trykk «Seed standardkatalog» for å legge inn husarbeid- og klesvaskmalene.
+                    {contextFilter
+                      ? 'Prøv «Pågår / Venter» eller «Kunnskapsbase & Maler», opprett med «+ Detaljer», eller fjern kontekstfilteret.'
+                      : 'Bruk hurtigloggen over, eller åpne Mer-menyen (⋯) øverst til høyre → «Seed standardkatalog» for å legge inn husarbeid- og klesvaskmalene.'}
                   </p>
+                  {contextFilter && onClearContextFilter && (
+                    <button
+                      type="button"
+                      onClick={onClearContextFilter}
+                      className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Vis alle oppgaver</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 readyInstances.map((inst) => {
@@ -583,12 +724,8 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                               <Award className="w-3 h-3" />
                               {inst.base_points ?? 10} p
                             </span>
-                            {(inst.container_name || inst.asset_name) && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                                <Package className="w-3 h-3" />
-                                {[inst.container_name, inst.asset_name].filter(Boolean).join(' • ')}
-                              </span>
-                            )}
+                            {renderLocationPill(inst)}
+                            {renderLowStockBadge(inst)}
                           </div>
 
                           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -614,6 +751,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                               <span>Etter: {inst.parent_task_title}</span>
                             )}
                           </div>
+                          {renderLowStockChips(inst)}
                         </div>
 
                         {/* Actions */}
@@ -696,7 +834,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                     className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/70 hover:border-indigo-400 transition-colors cursor-pointer select-none flex items-center justify-between gap-4"
                   >
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center flex-wrap gap-2">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                           <Timer className="w-3 h-3" />
                           {inst.task_title} — {formatCountdown(inst.available_at, nowMs)}
@@ -704,12 +842,15 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                         {inst.category && (
                           <span className="text-[11px] text-slate-500 dark:text-slate-400">{inst.category}</span>
                         )}
+                        {renderLocationPill(inst)}
+                        {renderLowStockBadge(inst)}
                       </div>
                       {inst.parent_task_title && (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           Utløst av: <strong>{inst.parent_task_title}</strong>
                         </p>
                       )}
+                      {renderLowStockChips(inst)}
                     </div>
                     <div
                       className="flex items-center gap-3 shrink-0"
@@ -819,12 +960,8 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                             {def.recurrence_rule.rrule_string ? ` (${def.recurrence_rule.rrule_string})` : ''}
                           </span>
                         )}
-                        {(def.container_name || def.asset_name) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                            <Package className="w-3 h-3" />
-                            {[def.container_name, def.asset_name].filter(Boolean).join(' • ')}
-                          </span>
-                        )}
+                        {renderLocationPill(def)}
+                        {renderLowStockBadge(def)}
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
                           ~{def.estimated_minutes} min • {def.base_points} p
                         </span>
@@ -833,6 +970,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                       {def.summary && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{def.summary}</p>
                       )}
+                      {renderLowStockChips(def)}
                     </div>
 
                     <div
@@ -990,122 +1128,6 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
         </div>
       </div>
 
-      {/* Right Panel: Poengoversikt & RewardLedger */}
-      <aside className="w-full lg:w-80 bg-white dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-500" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-              Poengoversikt
-            </h3>
-          </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">RewardLedger</span>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {/* Member Balances */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Husstandsmedlemmer
-            </div>
-            {rewardSummary?.members.length ? (
-              rewardSummary.members.map((m) => (
-                <div
-                  key={m.member_id}
-                  className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                      {m.email}
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                      {m.role_name || 'MEMBER'}
-                    </div>
-                  </div>
-                  <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0">
-                    <Award className="w-3.5 h-3.5" />
-                    {m.balance} p
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">Ingen medlemmer registrert.</p>
-            )}
-          </div>
-
-          {/* Redeem Points Form */}
-          <form
-            onSubmit={handleRedeem}
-            className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2"
-          >
-            <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-              Løs inn poeng
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                min={1}
-                value={redeemPoints}
-                onChange={(e) => setRedeemPoints(e.target.value)}
-                className="w-20 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                placeholder="Poeng"
-              />
-              <input
-                type="text"
-                value={redeemReason}
-                onChange={(e) => setRedeemReason(e.target.value)}
-                className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                placeholder="Belønning (f.eks. Kino)..."
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={!redeemReason.trim() || isRedeeming}
-              className="w-full py-1.5 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white transition-colors"
-            >
-              {isRedeeming ? 'Registrerer...' : 'Løs inn poeng'}
-            </button>
-          </form>
-
-          {/* Recent Ledger Events */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Siste poenghendelser
-            </div>
-            {rewardSummary?.recent_ledger.length ? (
-              <div className="space-y-1.5">
-                {rewardSummary.recent_ledger.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="p-2 rounded-lg border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900/80 text-xs flex items-start justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                        {entry.reason}
-                      </div>
-                      <div className="text-[10px] text-slate-400 truncate">
-                        {entry.member_email || entry.member_id}
-                      </div>
-                    </div>
-                    <span
-                      className={`font-bold shrink-0 ${
-                        entry.points_delta >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {entry.points_delta >= 0 ? `+${entry.points_delta}` : entry.points_delta}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">Ingen poeng logget ennå.</p>
-            )}
-          </div>
-        </div>
-      </aside>
-
       {/* Completion Modal */}
       <TaskCompletionModal
         instance={completingInstance}
@@ -1118,11 +1140,13 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
         isOpen={defModalState.isOpen}
         mode={defModalState.mode}
         initialTitle={defModalState.initialTitle}
+        initialContainerId={contextFilter?.containerId || null}
+        initialAssetId={contextFilter?.assetId || null}
         definition={defModalState.definition}
         categories={categories}
         containers={containers}
         items={inventoryItems}
-        members={rewardSummary?.members || []}
+        members={members}
         onClose={() => setDefModalState((prev) => ({ ...prev, isOpen: false }))}
         onSubmitCreate={handleCreateTaskDefinitionSubmit}
         onSubmitUpdate={handleUpdateTaskDefinitionSubmit}

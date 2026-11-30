@@ -34,6 +34,8 @@ interface TaskDefinitionModalProps {
   isOpen: boolean;
   mode: 'create' | 'edit';
   initialTitle?: string;
+  initialContainerId?: string | null;
+  initialAssetId?: string | null;
   definition?: TaskDefinition | null;
   categories: string[];
   containers: Container[];
@@ -213,6 +215,8 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   isOpen,
   mode,
   initialTitle = '',
+  initialContainerId = null,
+  initialAssetId = null,
   definition = null,
   categories,
   containers,
@@ -337,8 +341,8 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       setRruleString('FREQ=WEEKLY;BYDAY=SU');
       setTriggerCondition('');
       setGracePeriodDays('2');
-      setContainerId('');
-      setAssetId('');
+      setContainerId(initialContainerId || '');
+      setAssetId(initialAssetId || '');
       setResourceReqs([]);
     }
 
@@ -352,7 +356,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       titleInputRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [isOpen, mode, definition, initialTitle]);
+  }, [isOpen, mode, definition, initialTitle, initialContainerId, initialAssetId]);
 
   // UX-3: Escape closes modal
   useModalEscape(isOpen, onClose, isSubmitting);

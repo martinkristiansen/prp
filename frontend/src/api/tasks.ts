@@ -14,12 +14,22 @@ import { requestJson } from './http';
 
 export async function fetchTaskDefinitions(
   spaceId: string,
-  params: { category?: string; knowledgeStatus?: KnowledgeStatus | ''; q?: string } = {}
+  params: {
+    category?: string;
+    knowledgeStatus?: KnowledgeStatus | '';
+    q?: string;
+    containerId?: string;
+    assetId?: string;
+    includeSubcontainers?: boolean;
+  } = {}
 ): Promise<TaskDefinition[]> {
   const query = new URLSearchParams();
   if (params.category) query.set('category', params.category);
   if (params.knowledgeStatus) query.set('knowledge_status', params.knowledgeStatus);
   if (params.q) query.set('q', params.q);
+  if (params.containerId) query.set('container_id', params.containerId);
+  if (params.assetId) query.set('asset_id', params.assetId);
+  if (params.includeSubcontainers) query.set('include_subcontainers', 'true');
   const qs = query.toString();
 
   return requestJson<TaskDefinition[]>(
@@ -107,10 +117,20 @@ export async function triggerTaskInstance(
 
 export async function fetchTaskInstances(
   spaceId: string,
-  view: 'ready_now' | 'scheduled_waiting' | 'bounty_pool' | 'history' | 'all' = 'ready_now'
+  view: 'ready_now' | 'scheduled_waiting' | 'bounty_pool' | 'history' | 'all' = 'ready_now',
+  params: {
+    containerId?: string;
+    assetId?: string;
+    includeSubcontainers?: boolean;
+  } = {}
 ): Promise<TaskInstance[]> {
+  const query = new URLSearchParams({ view });
+  if (params.containerId) query.set('container_id', params.containerId);
+  if (params.assetId) query.set('asset_id', params.assetId);
+  if (params.includeSubcontainers) query.set('include_subcontainers', 'true');
+
   return requestJson<TaskInstance[]>(
-    `/api/spaces/${spaceId}/tasks/instances?view=${view}`,
+    `/api/spaces/${spaceId}/tasks/instances?${query.toString()}`,
     { method: 'GET' },
     'Kunne ikke hente oppgaveinstanser'
   );
