@@ -21,6 +21,9 @@ import {
   GitBranch,
   SkipForward,
   UserCheck,
+  ShoppingCart,
+  PackageCheck,
+  Sparkles,
 } from 'lucide-react';
 import { ActivityEvent, Container, Item } from '../types/domain';
 import { fetchEvents } from '../api/containers';
@@ -192,6 +195,74 @@ function getEventVisuals(eventType: string) {
         badgeBg:
           'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70',
         label: 'Task Catalog Seeded',
+      };
+    case 'PROCUREMENT_SUGGESTED':
+      return {
+        icon: <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
+        badgeBg:
+          'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+        label: 'Restock Suggested',
+      };
+    case 'PROCUREMENT_ITEM_CREATED':
+    case 'PROCUREMENT_ITEM_UPDATED':
+      return {
+        icon: <ShoppingCart className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+        badgeBg:
+          'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/70',
+        label: eventType === 'PROCUREMENT_ITEM_CREATED' ? 'Shopping Item Added' : 'Shopping Item Updated',
+      };
+    case 'PROCUREMENT_ITEM_RECEIVED':
+    case 'SHOPPING_TRIP_COMPLETED':
+      return {
+        icon: <PackageCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
+        badgeBg:
+          'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+        label: eventType === 'SHOPPING_TRIP_COMPLETED' ? 'Shopping Trip Done' : 'Stock Received',
+      };
+    case 'ITEM_TEMPLATE_CREATED':
+    case 'ITEM_TEMPLATE_UPDATED':
+    case 'ITEM_TEMPLATE_DELETED':
+    case 'ITEM_TEMPLATES_SEEDED':
+      return {
+        icon: <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />,
+        badgeBg:
+          'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70',
+        label:
+          eventType === 'ITEM_TEMPLATE_CREATED'
+            ? 'Template Created'
+            : eventType === 'ITEM_TEMPLATE_UPDATED'
+            ? 'Template Updated'
+            : eventType === 'ITEM_TEMPLATE_DELETED'
+            ? 'Template Deleted'
+            : 'Templates Seeded',
+      };
+    case 'FOOD_CONSUMED':
+    case 'FOOD_OPENED':
+    case 'FOOD_PRECISION_UPDATED':
+      return {
+        icon: <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 dark:text-lime-400" />,
+        badgeBg:
+          'bg-lime-50 dark:bg-lime-950/60 text-lime-700 dark:text-lime-300 border-lime-200 dark:border-lime-800/70',
+        label:
+          eventType === 'FOOD_CONSUMED'
+            ? 'Food Consumed'
+            : eventType === 'FOOD_OPENED'
+            ? 'Food Opened'
+            : 'Food Precision',
+      };
+    case 'FOOD_WASTED':
+      return {
+        icon: <Activity className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />,
+        badgeBg:
+          'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70',
+        label: 'Food Wasted',
+      };
+    case 'LIFECYCLE_ALERT_TASK_CREATED':
+      return {
+        icon: <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
+        badgeBg:
+          'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+        label: 'Alert Task Created',
       };
     default:
       return {
@@ -529,6 +600,126 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
           <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
             Seeded <span className="font-semibold text-slate-900 dark:text-white">{p.created_definitions ?? 0}</span> task templates
             {p.created_initial_instances ? ` (${p.created_initial_instances} active)` : ''}
+          </p>
+        );
+      }
+      case 'PROCUREMENT_SUGGESTED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Restock suggested for <span className="font-semibold text-slate-900 dark:text-white">{p.title || 'item'}</span>
+            {p.item_quantity !== undefined && (
+              <span className="text-slate-500 dark:text-slate-400"> (qty {p.item_quantity})</span>
+            )}
+          </p>
+        );
+      }
+      case 'PROCUREMENT_ITEM_CREATED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Added <span className="font-semibold text-slate-900 dark:text-white">{p.title || 'item'}</span>{' '}
+            ({p.quantity ?? 1} {p.unit || 'pcs'}) to shopping list
+          </p>
+        );
+      }
+      case 'PROCUREMENT_ITEM_UPDATED': {
+        const statusVal = p.updates?.status;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Updated shopping item <span className="font-semibold text-slate-900 dark:text-white">{p.title || 'item'}</span>
+            {statusVal ? ` → ${statusVal}` : ''}
+          </p>
+        );
+      }
+      case 'PROCUREMENT_ITEM_RECEIVED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Received <span className="font-semibold text-slate-900 dark:text-white">{p.title || 'item'}</span>{' '}
+            ({p.quantity ?? 1} {p.unit || 'pcs'}) into inventory
+          </p>
+        );
+      }
+      case 'SHOPPING_TRIP_COMPLETED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Completed shopping trip
+            {p.store_name ? <> at <span className="font-semibold text-slate-900 dark:text-white">{p.store_name}</span></> : ''}:{' '}
+            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+              {p.purchased_count ?? 0} bought
+            </span>
+            {p.received_count ? ` (${p.received_count} received)` : ''}
+            {p.total_actual_price ? ` · ${p.total_actual_price} ${p.currency || 'NOK'}` : ''}
+          </p>
+        );
+      }
+      case 'ITEM_TEMPLATE_CREATED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Created item template <span className="font-semibold text-slate-900 dark:text-white">{p.name || 'template'}</span>
+            {p.domain ? ` (${p.domain})` : ''}
+          </p>
+        );
+      }
+      case 'ITEM_TEMPLATE_UPDATED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Updated item template <span className="font-semibold text-slate-900 dark:text-white">{p.name || 'template'}</span>
+          </p>
+        );
+      }
+      case 'ITEM_TEMPLATE_DELETED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Deleted item template <span className="font-semibold text-slate-900 dark:text-white">{p.name || 'template'}</span>
+          </p>
+        );
+      }
+      case 'ITEM_TEMPLATES_SEEDED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Seeded <span className="font-semibold text-slate-900 dark:text-white">{p.created_count ?? 0}</span> starter item templates
+          </p>
+        );
+      }
+      case 'FOOD_CONSUMED': {
+        const lotCnt = Array.isArray(p.lots) ? p.lots.length : 1;
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Consumed food <span className="font-semibold text-slate-900 dark:text-white">{p.name || p.ingredient_key || 'item'}</span>{' '}
+            ({lotCnt} lot{lotCnt === 1 ? '' : 's'} updated)
+          </p>
+        );
+      }
+      case 'FOOD_WASTED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Wasted <span className="font-semibold text-rose-700 dark:text-rose-300">{p.wasted_quantity ?? ''} {p.unit || ''}</span>{' '}
+            of <span className="font-semibold text-slate-900 dark:text-white">{p.name || 'food'}</span>{' '}
+            ({p.reason || 'EXPIRED'})
+          </p>
+        );
+      }
+      case 'FOOD_OPENED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Marked <span className="font-semibold text-slate-900 dark:text-white">{p.name || 'food'}</span> as{' '}
+            {p.opened ? 'opened' : 'unopened'}
+          </p>
+        );
+      }
+      case 'FOOD_PRECISION_UPDATED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Updated precision for <span className="font-semibold text-slate-900 dark:text-white">{p.name || 'food'}</span>{' '}
+            to <span className="font-mono">{p.precision_level}</span>
+          </p>
+        );
+      }
+      case 'LIFECYCLE_ALERT_TASK_CREATED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Created maintenance task for{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">{p.item_name || 'item'}</span>{' '}
+            ({p.alert_type || 'ALERT'})
           </p>
         );
       }

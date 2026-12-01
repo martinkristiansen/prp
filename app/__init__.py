@@ -9,6 +9,10 @@ from app.api.items import items_bp
 from app.api.integrations import integrations_bp
 from app.api.events import events_bp
 from app.api.tasks import tasks_bp
+from app.api.procurement import procurement_bp
+from app.api.templates import templates_bp
+from app.api.lifecycle import lifecycle_bp
+from app.api.food import food_bp
 
 __version__ = "0.1.0"
 
@@ -146,6 +150,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(integrations_bp)
     app.register_blueprint(events_bp)
     app.register_blueprint(tasks_bp)
+    app.register_blueprint(procurement_bp)
+    app.register_blueprint(templates_bp)
+    app.register_blueprint(lifecycle_bp)
+    app.register_blueprint(food_bp)
 
     # Healthcheck endpoint
     @app.route("/health", methods=["GET"])

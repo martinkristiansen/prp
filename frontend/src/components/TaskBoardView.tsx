@@ -54,6 +54,7 @@ import {
 import { fetchContainers, searchItems } from '../api/containers';
 import { TaskCompletionModal } from './TaskCompletionModal';
 import { TaskDefinitionModal } from './TaskDefinitionModal';
+import { LifecycleAlertsBanner } from './LifecycleAlertsBanner';
 
 interface TaskBoardViewProps {
   spaceId: string;
@@ -645,6 +646,19 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
 
         {/* Tab Content Area */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+          {/* Proactive Lifecycle, Warranty & Service Alerts (PRP-CAP-020) */}
+          <LifecycleAlertsBanner
+            spaceId={spaceId}
+            domain="ASSET,CONSUMABLE"
+            refreshTrigger={refreshTrigger}
+            onShowToast={onShowToast}
+            onSelectItem={(cid, iid) => onNavigateToInventory?.(cid, iid)}
+            onTaskCreated={async () => {
+              await loadAll();
+              onTaskActivity?.();
+            }}
+          />
+
           {/* TAB 1: READY NOW */}
           {activeTab === 'ready_now' && (
             <>
@@ -1139,6 +1153,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
       <TaskDefinitionModal
         isOpen={defModalState.isOpen}
         mode={defModalState.mode}
+        spaceId={spaceId}
         initialTitle={defModalState.initialTitle}
         initialContainerId={contextFilter?.containerId || null}
         initialAssetId={contextFilter?.assetId || null}

@@ -2,7 +2,7 @@ import os
 import sys
 import uuid
 from flask import g
-from sqlalchemy import create_engine, text, select
+from sqlalchemy import create_engine, inspect, text, select
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -279,6 +279,60 @@ def transfer_space_ownership(
         }
 
 
+def _ensure_dev_sqlite_columns(engine) -> None:
+    """
+    Idempotently adds new development columns to pre-existing local SQLite tables
+    without destructive table drops. Only ever runs when is_production=False and dialect == sqlite.
+    """
+    if engine.dialect.name != "sqlite":
+        return
+
+    insp = inspect(engine)
+    existing_tables = set(insp.get_table_names())
+    alter_statements: list[str] = []
+
+    if "items" in existing_tables:
+        item_cols = {c["name"] for c in insp.get_columns("items")}
+        if "domain" not in item_cols:
+            alter_statements.append(
+                "ALTER TABLE items ADD COLUMN domain VARCHAR(20) NOT NULL DEFAULT 'ASSET'"
+            )
+        if "template_id" not in item_cols:
+            alter_statements.append("ALTER TABLE items ADD COLUMN template_id TEXT NULL")
+        if "precision_level" not in item_cols:
+            alter_statements.append(
+                "ALTER TABLE items ADD COLUMN precision_level VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED'"
+            )
+
+    if "procurement_items" in existing_tables:
+        proc_cols = {c["name"] for c in insp.get_columns("procurement_items")}
+        if "domain" not in proc_cols:
+            alter_statements.append("ALTER TABLE procurement_items ADD COLUMN domain VARCHAR(20) NULL")
+        if "template_id" not in proc_cols:
+            alter_statements.append("ALTER TABLE procurement_items ADD COLUMN template_id TEXT NULL")
+
+    if "task_resource_requirements" in existing_tables:
+        trr_cols = {c["name"] for c in insp.get_columns("task_resource_requirements")}
+        if "template_id" not in trr_cols:
+            alter_statements.append(
+                "ALTER TABLE task_resource_requirements ADD COLUMN template_id TEXT NULL"
+            )
+        if "ingredient_key" not in trr_cols:
+            alter_statements.append(
+                "ALTER TABLE task_resource_requirements ADD COLUMN ingredient_key VARCHAR(100) NULL"
+            )
+        if "unit" not in trr_cols:
+            alter_statements.append(
+                "ALTER TABLE task_resource_requirements ADD COLUMN unit VARCHAR(20) NULL"
+            )
+
+    if alter_statements:
+        with engine.connect() as conn:
+            for stmt in alter_statements:
+                conn.execute(text(stmt))
+            conn.commit()
+
+
 def bootstrap_database(
     engine,
     is_production: bool = False,
@@ -303,6 +357,7 @@ def bootstrap_database(
 
     from app.models import Base, Space, Role, User, Container, Item
     Base.metadata.create_all(engine)
+    _ensure_dev_sqlite_columns(engine)
 
     # 1. Attach event immutability triggers
     if engine.dialect.name == "postgresql":

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Edit3, AlertCircle } from 'lucide-react';
-import { Item, UpdateItemPayload } from '../types/domain';
+import { X, Save, Edit3, AlertCircle, Layers } from 'lucide-react';
+import { Item, ItemDomain, PrecisionLevel, UpdateItemPayload } from '../types/domain';
+import { createItemTemplate } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
 
@@ -9,6 +10,9 @@ interface EditItemModalProps {
   onClose: () => void;
   onSubmit: (payload: UpdateItemPayload) => Promise<void>;
   item: Item | null;
+  spaceId?: string;
+  onShowToast?: (message: string, type: 'success' | 'error') => void;
+  onTemplateCreated?: () => void | Promise<void>;
 }
 
 export const EditItemModal: React.FC<EditItemModalProps> = ({
@@ -16,19 +20,27 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
   onClose,
   onSubmit,
   item,
+  spaceId,
+  onShowToast,
+  onTemplateCreated,
 }) => {
   const [name, setName] = useState('');
+  const [domain, setDomain] = useState<ItemDomain>('ASSET');
+  const [precisionLevel, setPrecisionLevel] = useState<PrecisionLevel>('CONFIRMED');
   const [quantity, setQuantity] = useState<number>(1);
   const [unit, setUnit] = useState('pcs');
   const [status, setStatus] = useState('AVAILABLE');
   const [tagsInput, setTagsInput] = useState('');
   const [metadataJson, setMetadataJson] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (item) {
       setName(item.name || '');
+      setDomain((item.domain || 'ASSET') as ItemDomain);
+      setPrecisionLevel((item.precision_level || 'CONFIRMED') as PrecisionLevel);
       setQuantity(
         typeof item.quantity === 'number'
           ? item.quantity
@@ -60,6 +72,25 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
 
   const activeStatuses = ITEM_STATUS_OPTIONS.filter((s) => s.group === 'active');
   const inactiveStatuses = ITEM_STATUS_OPTIONS.filter((s) => s.group === 'inactive');
+
+  const handleSaveAsTemplate = async () => {
+    if (!spaceId || !item || isSavingTemplate) return;
+    setIsSavingTemplate(true);
+    setError(null);
+    try {
+      const tpl = await createItemTemplate(spaceId, {
+        name: name.trim() || item.name,
+        domain,
+        from_item_id: item.id,
+      });
+      onShowToast?.(`Lagret "${tpl.name}" som gjenbrukbar mal.`, 'success');
+      await onTemplateCreated?.();
+    } catch (err: any) {
+      setError(err.message || 'Kunne ikke lagre mal');
+    } finally {
+      setIsSavingTemplate(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,6 +130,8 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
     try {
       await onSubmit({
         name: name.trim(),
+        domain,
+        precision_level: precisionLevel,
         quantity: Number(quantity),
         unit: unit.trim() || 'pcs',
         status,
@@ -204,6 +237,48 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="edit-item-domain"
+                className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
+              >
+                Domain
+              </label>
+              <select
+                id="edit-item-domain"
+                data-testid="edit-item-domain"
+                value={domain}
+                onChange={(e) => setDomain(e.target.value as ItemDomain)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              >
+                <option value="ASSET">ASSET</option>
+                <option value="CONSUMABLE">CONSUMABLE</option>
+                <option value="FOOD">FOOD</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="edit-item-precision"
+                className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
+              >
+                Precision Level
+              </label>
+              <select
+                id="edit-item-precision"
+                data-testid="edit-item-precision"
+                value={precisionLevel}
+                onChange={(e) => setPrecisionLevel(e.target.value as PrecisionLevel)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              >
+                <option value="CONFIRMED">CONFIRMED</option>
+                <option value="ESTIMATED">ESTIMATED</option>
+                <option value="AVAILABLE_ONLY">AVAILABLE_ONLY</option>
+                <option value="UNCONFIRMED">UNCONFIRMED</option>
+              </select>
+            </div>
+          </div>
+
           <div>
             <label
               htmlFor="edit-item-status"
@@ -258,23 +333,39 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             idPrefix="edit-item"
           />
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow-xs transition-colors disabled:opacity-60"
-            >
-              <Save className="w-4 h-4" />
-              {isSubmitting ? 'Saving...' : 'Save Changes'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div>
+              {spaceId && (
+                <button
+                  type="button"
+                  onClick={handleSaveAsTemplate}
+                  disabled={isSavingTemplate || isSubmitting}
+                  data-testid="save-item-as-template-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 transition-colors disabled:opacity-50"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{isSavingTemplate ? 'Lagrer mal...' : 'Lagre som mal'}</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+                className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow-xs transition-colors disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {isSubmitting ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

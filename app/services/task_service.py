@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import (
     Container,
     Item,
+    ItemTemplate,
     RecurrenceRule,
     RewardLedger,
     TaskDefinition,
@@ -21,12 +22,14 @@ from app.models import (
     User,
 )
 from app.schemas import (
+    FoodConsumeRequest,
     KCSCompletionUpdates,
     KnowledgeContentSchema,
     TaskDefinitionCreate,
     TaskDefinitionUpdate,
 )
 from app.services.event_service import emit_event
+from app.services.unit_service import convert_quantity, normalize_unit_key
 
 
 class TaskValidationError(ValueError):
@@ -91,6 +94,7 @@ def _validate_space_foreign_keys(
     container_id: uuid.UUID | None = None,
     assignee_id: uuid.UUID | None = None,
     resource_ids: list[uuid.UUID] | None = None,
+    template_ids: list[uuid.UUID] | None = None,
 ) -> None:
     if asset_id is not None:
         asset = session.execute(
@@ -122,6 +126,20 @@ def _validate_space_foreign_keys(
         missing = [str(rid) for rid in resource_ids if rid not in existing_ids]
         if missing:
             raise TaskValidationError(f"Resource item(s) not found in space '{space_id}': {', '.join(missing)}")
+
+    if template_ids:
+        existing_tids = set(
+            session.execute(
+                select(ItemTemplate.id).where(
+                    ItemTemplate.space_id == space_id, ItemTemplate.id.in_(template_ids)
+                )
+            ).scalars().all()
+        )
+        missing_tids = [str(tid) for tid in template_ids if tid not in existing_tids]
+        if missing_tids:
+            raise TaskValidationError(
+                f"Template(s) not found in space '{space_id}': {', '.join(missing_tids)}"
+            )
 
 
 def _validate_recurrence_payload(mode: str, rrule_string: str | None, interval_days: int | None) -> None:
@@ -188,7 +206,8 @@ def create_task_definition(
     data = payload if isinstance(payload, TaskDefinitionCreate) else TaskDefinitionCreate.model_validate(payload)
     spawn_immediate = data.create_immediate_instance if create_immediate_instance is None else create_immediate_instance
 
-    resource_ids = [r.resource_id for r in data.resource_requirements]
+    resource_ids = [r.resource_id for r in data.resource_requirements if r.resource_id is not None]
+    template_ids = [r.template_id for r in data.resource_requirements if r.template_id is not None]
     _validate_space_foreign_keys(
         session=session,
         space_id=space_id,
@@ -196,6 +215,7 @@ def create_task_definition(
         container_id=data.container_id,
         assignee_id=data.default_assignee_id,
         resource_ids=resource_ids,
+        template_ids=template_ids,
     )
 
     if data.recurrence_rule is not None:
@@ -251,7 +271,10 @@ def create_task_definition(
                 space_id=space_id,
                 task_def_id=task_def.id,
                 resource_id=req.resource_id,
-                quantity_needed=float(req.quantity_needed),
+                template_id=req.template_id,
+                ingredient_key=req.ingredient_key,
+                unit=req.unit,
+                quantity_needed=Decimal(str(req.quantity_needed)).quantize(Decimal("0.01")),
                 is_consumable=req.is_consumable,
             )
         )
@@ -337,7 +360,12 @@ def update_task_definition(
         asset_id=updates.get("asset_id"),
         container_id=updates.get("container_id"),
         assignee_id=updates.get("default_assignee_id"),
-        resource_ids=[r.resource_id for r in data.resource_requirements] if data.resource_requirements is not None else None,
+        resource_ids=[r.resource_id for r in data.resource_requirements if r.resource_id is not None]
+        if data.resource_requirements is not None
+        else None,
+        template_ids=[r.template_id for r in data.resource_requirements if r.template_id is not None]
+        if data.resource_requirements is not None
+        else None,
     )
 
     for simple_field in (
@@ -411,7 +439,10 @@ def update_task_definition(
                     space_id=space_id,
                     task_def_id=task_def.id,
                     resource_id=req.resource_id,
-                    quantity_needed=float(req.quantity_needed),
+                    template_id=req.template_id,
+                    ingredient_key=req.ingredient_key,
+                    unit=req.unit,
+                    quantity_needed=Decimal(str(req.quantity_needed)).quantize(Decimal("0.01")),
                     is_consumable=req.is_consumable,
                 )
             )
@@ -738,21 +769,83 @@ def _deduct_consumable_resources(
     instance: TaskInstance,
     task_def: TaskDefinition,
 ) -> list[dict[str, Any]]:
+    from app.services.food_service import (
+        FoodValidationError,
+        compute_aggregate_ingredient_stock,
+        consume_food,
+    )
+    from app.services.procurement_service import maybe_create_restock_suggestion
+
     deductions: list[dict[str, Any]] = []
     for req in task_def.resource_requirements:
         if not req.is_consumable:
             continue
+
+        needed = Decimal(str(req.quantity_needed if req.quantity_needed is not None else 0)).quantize(
+            Decimal("0.01")
+        )
+
+        # Generic template_id / ingredient_key FEFO deduction (EPIC 4)
+        if req.resource_id is None and (req.template_id is not None or req.ingredient_key):
+            if needed <= Decimal("0.00"):
+                continue
+            _agg, _mixed, matched = compute_aggregate_ingredient_stock(
+                session=session,
+                space_id=space_id,
+                target_unit=req.unit or "pcs",
+                template_id=req.template_id,
+                ingredient_key=req.ingredient_key,
+            )
+            if not matched:
+                continue
+            try:
+                res = consume_food(
+                    session=session,
+                    space_id=space_id,
+                    actor_id=actor_id,
+                    payload=FoodConsumeRequest(
+                        template_id=req.template_id,
+                        ingredient_key=req.ingredient_key,
+                        quantity=needed,
+                        unit=req.unit,
+                    ),
+                    trigger_restock=True,
+                    task_instance_id=instance.id,
+                    task_def_id=task_def.id,
+                )
+                for ch in res.lots_updated:
+                    deductions.append(
+                        {
+                            "item_id": str(ch.item_id),
+                            "item_name": ch.item_name,
+                            "deducted": str(ch.deducted_quantity),
+                            "new_quantity": str(ch.remaining_quantity),
+                            "status": ch.status,
+                        }
+                    )
+            except FoodValidationError:
+                continue
+            continue
+
+        if req.resource_id is None:
+            continue
+
         item = session.execute(
             select(Item).where(Item.id == req.resource_id, Item.space_id == space_id)
         ).scalar_one_or_none()
         if not item:
             continue
 
+        deduct_in_item_unit = needed
+        if req.unit and normalize_unit_key(req.unit) != normalize_unit_key(item.unit):
+            converted = convert_quantity(needed, req.unit, item.unit)
+            if converted is not None:
+                deduct_in_item_unit = converted
+
         old_qty = Decimal(str(item.quantity if item.quantity is not None else 0))
-        needed = Decimal(str(req.quantity_needed if req.quantity_needed is not None else 0))
-        new_qty = max(Decimal("0.00"), (old_qty - needed).quantize(Decimal("0.01")))
+        new_qty = max(Decimal("0.00"), (old_qty - deduct_in_item_unit).quantize(Decimal("0.01")))
         old_status = item.status
-        item.quantity = float(new_qty)
+        item.quantity = new_qty
         if new_qty == Decimal("0.00") and item.status in ("AVAILABLE", "IN_USE"):
             item.status = "CONSUMED"
         session.flush()
@@ -774,11 +867,19 @@ def _deduct_consumable_resources(
                 "task_def_id": str(task_def.id),
             },
         )
+        maybe_create_restock_suggestion(
+            session=session,
+            space_id=space_id,
+            actor_id=actor_id,
+            item=item,
+            source="TASK_RESTOCK",
+            source_task_instance_id=instance.id,
+        )
         deductions.append(
             {
                 "item_id": str(item.id),
                 "item_name": item.name,
-                "deducted": str(needed),
+                "deducted": str(deduct_in_item_unit),
                 "new_quantity": str(new_qty),
                 "status": item.status,
             }

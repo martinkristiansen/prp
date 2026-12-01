@@ -8,7 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from app.database import get_db_session
 from app.models import Container, Item
 from app.schemas import ItemCreate, BatchItemCreate, ItemUpdate, ItemOut, ItemSearchOut
-from app.services.event_service import emit_event
+from app.services.inventory_service import (
+    InventoryNotFoundError,
+    InventoryValidationError,
+    create_item as svc_create_item,
+    create_items_batch as svc_create_items_batch,
+    update_item as svc_update_item,
+)
 from app.api.auth import authorize_space_access
 
 items_bp = Blueprint("items", __name__)
@@ -32,9 +38,21 @@ def search_items(space_id: uuid.UUID):
     q = request.args.get("q", "").strip()
     tag = request.args.get("tag", "").strip()
     status = request.args.get("status", "").strip()
+    domain_param = request.args.get("domain", "").strip()
+    exclude_domain_param = request.args.get("exclude_domain", "").strip()
 
     # Strict space isolation
     stmt = select(Item).where(Item.space_id == space_id)
+
+    if domain_param:
+        allowed_domains = [d.strip().upper() for d in domain_param.split(",") if d.strip()]
+        if allowed_domains:
+            stmt = stmt.where(Item.domain.in_(allowed_domains))
+
+    if exclude_domain_param:
+        excluded_domains = [d.strip().upper() for d in exclude_domain_param.split(",") if d.strip()]
+        if excluded_domains:
+            stmt = stmt.where(Item.domain.notin_(excluded_domains))
 
     if status:
         stmt = stmt.where(func.upper(Item.status) == status.upper())
@@ -109,16 +127,6 @@ def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
 
-    # Strict space isolation: ensure container belongs to this space
-    container = session.execute(
-        select(Container).where(
-            Container.id == container_id,
-            Container.space_id == space_id
-        )
-    ).scalar_one_or_none()
-    if not container:
-        return jsonify({"error": "Container not found in this space"}), 404
-
     data = request.get_json(silent=True)
     if data is None:
         return jsonify({"error": "Invalid or missing JSON payload"}), 400
@@ -128,45 +136,26 @@ def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
 
-    # Invariant 4: Reject mismatched container_id if specified in payload
-    if payload.container_id is not None and payload.container_id != container_id:
-        return jsonify({"error": "Mismatched container_id in route parameter and request payload"}), 400
-
-    item = Item(
-        id=uuid.uuid4(),
-        space_id=space_id,
-        container_id=container_id,
-        name=payload.name,
-        quantity=float(payload.quantity),
-        unit=payload.unit,
-        status=payload.status,
-        tags=payload.tags,
-        item_metadata=payload.item_metadata,
-    )
-
     try:
-        session.add(item)
-        session.flush()
-
-        emit_event(
+        item = svc_create_item(
             session=session,
             space_id=space_id,
             actor_id=user.id,
-            event_type="ITEM_CREATED",
-            payload={
-                "item_id": str(item.id),
-                "container_id": str(item.container_id),
-                "name": item.name,
-                "quantity": str(item.quantity),
-                "unit": item.unit,
-                "status": item.status,
-                "tags": item.tags,
-                "item_metadata": item.item_metadata,
-            }
+            container_id=container_id,
+            payload=payload,
         )
         out_data = ItemOut.model_validate(item).model_dump(mode="json")
         session.commit()
         return jsonify(out_data), 201
+    except InventoryNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except InventoryValidationError as exc:
+        session.rollback()
+        body = {"error": str(exc)}
+        if exc.error_code:
+            body["error_code"] = exc.error_code
+        return jsonify(body), 400
     except IntegrityError as exc:
         session.rollback()
         err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)
@@ -233,44 +222,14 @@ def create_items_batch(space_id: uuid.UUID, container_id: uuid.UUID):
             "items": preview_items,
         }), 200
 
-    created_items: list[Item] = []
     try:
-        for item_payload in batch_payload.items:
-            item = Item(
-                id=uuid.uuid4(),
-                space_id=space_id,
-                container_id=container_id,
-                name=item_payload.name,
-                quantity=float(item_payload.quantity),
-                unit=item_payload.unit,
-                status=item_payload.status,
-                tags=item_payload.tags,
-                item_metadata=item_payload.item_metadata,
-            )
-            session.add(item)
-            created_items.append(item)
-
-        session.flush()
-
-        for item in created_items:
-            emit_event(
-                session=session,
-                space_id=space_id,
-                actor_id=user.id,
-                event_type="ITEM_CREATED",
-                payload={
-                    "item_id": str(item.id),
-                    "container_id": str(item.container_id),
-                    "name": item.name,
-                    "quantity": str(item.quantity),
-                    "unit": item.unit,
-                    "status": item.status,
-                    "tags": item.tags,
-                    "item_metadata": item.item_metadata,
-                    "batch": True,
-                }
-            )
-
+        created_items = svc_create_items_batch(
+            session=session,
+            space_id=space_id,
+            actor_id=user.id,
+            container_id=container_id,
+            items=batch_payload.items,
+        )
         out_list = [ItemOut.model_validate(i).model_dump(mode="json") for i in created_items]
         session.commit()
         return jsonify({
@@ -278,6 +237,15 @@ def create_items_batch(space_id: uuid.UUID, container_id: uuid.UUID):
             "count": len(out_list),
             "items": out_list,
         }), 201
+    except InventoryNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except InventoryValidationError as exc:
+        session.rollback()
+        body = {"error": str(exc)}
+        if exc.error_code:
+            body["error_code"] = exc.error_code
+        return jsonify(body), 400
     except IntegrityError as exc:
         session.rollback()
         err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)
@@ -297,16 +265,6 @@ def update_item(space_id: uuid.UUID, item_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
 
-    # Strict space isolation
-    item = session.execute(
-        select(Item).where(
-            Item.id == item_id,
-            Item.space_id == space_id
-        )
-    ).scalar_one_or_none()
-    if not item:
-        return jsonify({"error": "Item not found in this space"}), 404
-
     data = request.get_json(silent=True)
     if data is None:
         return jsonify({"error": "Invalid or missing JSON payload"}), 400
@@ -316,81 +274,27 @@ def update_item(space_id: uuid.UUID, item_id: uuid.UUID):
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
 
-    updates = patch_data.model_dump(exclude_unset=True)
-    if not updates:
-        return jsonify(ItemOut.model_validate(item).model_dump(mode="json")), 200
-
-    is_moved = False
-    old_container_id = item.container_id
-
-    # Check container move
-    if "container_id" in updates:
-        new_container_id = updates["container_id"]
-        if new_container_id is None:
-            return jsonify({"error": "container_id cannot be null"}), 400
-        if new_container_id != old_container_id:
-            target_container = session.execute(
-                select(Container).where(
-                    Container.id == new_container_id,
-                    Container.space_id == space_id
-                )
-            ).scalar_one_or_none()
-            if not target_container:
-                return jsonify({"error": "Target container not found in this space"}), 400
-
-            item.container_id = new_container_id
-            is_moved = True
-
-    # Update mutable fields
-    if "name" in updates:
-        item.name = updates["name"]
-    if "quantity" in updates:
-        item.quantity = float(updates["quantity"])
-    if "unit" in updates:
-        item.unit = updates["unit"]
-    if "status" in updates:
-        item.status = updates["status"]
-    if "tags" in updates:
-        item.tags = updates["tags"]
-    if "item_metadata" in updates:
-        item.item_metadata = updates["item_metadata"]
-
-    serialized_updates = {
-        k: str(v) if isinstance(v, (uuid.UUID, Decimal)) else v
-        for k, v in updates.items()
-    }
-
     try:
-        session.flush()
-
-        if is_moved:
-            emit_event(
-                session=session,
-                space_id=space_id,
-                actor_id=user.id,
-                event_type="ITEM_MOVED",
-                payload={
-                    "item_id": str(item.id),
-                    "old_container_id": str(old_container_id),
-                    "new_container_id": str(item.container_id),
-                    "updates": serialized_updates,
-                }
-            )
-        else:
-            emit_event(
-                session=session,
-                space_id=space_id,
-                actor_id=user.id,
-                event_type="ITEM_UPDATED",
-                payload={
-                    "item_id": str(item.id),
-                    "updates": serialized_updates,
-                }
-            )
-
+        item = svc_update_item(
+            session=session,
+            space_id=space_id,
+            actor_id=user.id,
+            item_id=item_id,
+            patch_data=patch_data,
+            trigger_restock=True,
+        )
         out_data = ItemOut.model_validate(item).model_dump(mode="json")
         session.commit()
         return jsonify(out_data), 200
+    except InventoryNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except InventoryValidationError as exc:
+        session.rollback()
+        body = {"error": str(exc)}
+        if exc.error_code:
+            body["error_code"] = exc.error_code
+        return jsonify(body), 400
     except IntegrityError as exc:
         session.rollback()
         err_msg = str(exc.orig) if hasattr(exc, "orig") else str(exc)

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field, AliasChoices, field_validator
+from pydantic import BaseModel, ConfigDict, Field, AliasChoices, field_validator, model_validator
 
 from app.models import (
     VALID_ITEM_STATUSES,
@@ -14,6 +14,12 @@ from app.models import (
     VALID_RECURRENCE_MODES,
     VALID_FOLLOWUP_ASSIGNMENT_MODES,
     VALID_INSTANCE_STATUSES,
+    VALID_PROCUREMENT_STATUSES,
+    VALID_PROCUREMENT_SOURCES,
+    VALID_TEMPLATE_DOMAINS,
+    VALID_ITEM_DOMAINS,
+    VALID_PRECISION_LEVELS,
+    VALID_WASTE_REASONS,
 )
 
 
@@ -113,21 +119,88 @@ def clean_tags(v: list[str] | None) -> list[str]:
             cleaned.append(t)
     return cleaned
 
+def clean_item_domain(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if cleaned not in VALID_ITEM_DOMAINS:
+        raise ValueError(f"Invalid domain '{cleaned}'. Allowed: {sorted(VALID_ITEM_DOMAINS)}")
+    return cleaned
+
+
+def clean_precision_level(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if cleaned not in VALID_PRECISION_LEVELS:
+        raise ValueError(
+            f"Invalid precision_level '{cleaned}'. Allowed: {sorted(VALID_PRECISION_LEVELS)}"
+        )
+    return cleaned
+
+
+def clean_waste_reason(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if cleaned not in VALID_WASTE_REASONS:
+        raise ValueError(
+            f"Invalid waste reason '{cleaned}'. Allowed: {sorted(VALID_WASTE_REASONS)}"
+        )
+    return cleaned
+
+
+def clean_iso_date_str(v: str | None, field_name: str = "date") -> str | None:
+    if v is None:
+        return None
+    cleaned = str(v).strip()
+    if not cleaned:
+        return None
+    try:
+        parsed = date.fromisoformat(cleaned[:10])
+    except ValueError as exc:
+        raise ValueError(f"Invalid {field_name} '{cleaned}'. Expected YYYY-MM-DD.") from exc
+    return parsed.isoformat()
+
+
 def clean_metadata(v: dict[str, Any] | None) -> dict[str, Any]:
     if v is None:
         return {}
     if not isinstance(v, dict):
         raise ValueError("Item metadata must be a dictionary")
-    for k in v.keys():
+    cleaned_dict: dict[str, Any] = dict(v)
+    for k in cleaned_dict.keys():
         if not isinstance(k, str) or not k.strip():
             raise ValueError("Metadata keys must be non-empty strings")
         if len(k) > 100:
             raise ValueError("Metadata key cannot exceed 100 characters")
+
+    for date_key in ("expiry_date", "warranty_until", "next_service_date", "opened_at"):
+        raw_date = cleaned_dict.get(date_key)
+        if raw_date is not None and isinstance(raw_date, str):
+            trimmed = raw_date.strip()
+            if trimmed:
+                clean_iso_date_str(trimmed, field_name=date_key)
+
+    if "estimated_percent" in cleaned_dict and cleaned_dict["estimated_percent"] not in (None, ""):
+        try:
+            pct = float(cleaned_dict["estimated_percent"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("estimated_percent must be a number between 0 and 100") from exc
+        if pct < 0 or pct > 100:
+            raise ValueError("estimated_percent must be between 0 and 100")
+
+    if "allergens" in cleaned_dict and cleaned_dict["allergens"] is not None:
+        raw_allergens = cleaned_dict["allergens"]
+        if not isinstance(raw_allergens, list):
+            raise ValueError("allergens metadata must be a list of strings")
+        cleaned_dict["allergens"] = clean_tags([str(a) for a in raw_allergens])
+
     try:
-        json.dumps(v)
+        json.dumps(cleaned_dict)
     except (TypeError, OverflowError) as e:
         raise ValueError(f"Item metadata is not JSON serializable: {e}")
-    return v
+    return cleaned_dict
 
 
 # ---------------------------------------------------------------------------
@@ -217,6 +290,13 @@ class ContainerDetailOut(ContainerOut):
 
 class ItemBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=150, description="Item name")
+    domain: str = Field(default="ASSET", max_length=20, description="Item domain: ASSET, CONSUMABLE, FOOD")
+    template_id: uuid.UUID | None = Field(default=None, description="Optional reusable template/ingredient link")
+    precision_level: str = Field(
+        default="CONFIRMED",
+        max_length=20,
+        description="Inventory precision level: CONFIRMED, ESTIMATED, AVAILABLE_ONLY, UNCONFIRMED",
+    )
     quantity: Decimal = Field(default=Decimal("1.00"), ge=0, description="Item quantity")
     unit: str = Field(default="pcs", max_length=20, description="Item unit of measurement")
     status: str = Field(default="AVAILABLE", max_length=30, description="Item status, e.g. AVAILABLE, IN_USE")
@@ -232,6 +312,20 @@ class ItemBase(BaseModel):
     @classmethod
     def val_name(cls, v: str) -> str:
         res = clean_item_name(v)
+        assert res is not None
+        return res
+
+    @field_validator("domain")
+    @classmethod
+    def val_domain(cls, v: str) -> str:
+        res = clean_item_domain(v)
+        assert res is not None
+        return res
+
+    @field_validator("precision_level")
+    @classmethod
+    def val_precision_level(cls, v: str) -> str:
+        res = clean_precision_level(v)
         assert res is not None
         return res
 
@@ -268,10 +362,16 @@ class ItemBase(BaseModel):
 
 
 class ItemCreate(ItemBase):
+    domain: str | None = Field(default=None, max_length=20, description="Optional explicit domain override")
     container_id: uuid.UUID | None = Field(
         default=None,
         description="Target container ID (can also be derived from route parameter)"
     )
+
+    @field_validator("domain")
+    @classmethod
+    def val_domain(cls, v: str | None) -> str | None:
+        return clean_item_domain(v)
 
 
 class BatchItemCreate(BaseModel):
@@ -294,6 +394,9 @@ class ItemUpdate(BaseModel):
         description="New container ID if moving item"
     )
     name: str | None = Field(default=None, min_length=1, max_length=150)
+    domain: str | None = Field(default=None, max_length=20)
+    template_id: uuid.UUID | None = None
+    precision_level: str | None = Field(default=None, max_length=20)
     quantity: Decimal | None = Field(default=None, ge=0)
     unit: str | None = Field(default=None, max_length=20)
     status: str | None = Field(default=None, max_length=30)
@@ -308,6 +411,16 @@ class ItemUpdate(BaseModel):
     @classmethod
     def val_name(cls, v: str | None) -> str | None:
         return clean_item_name(v)
+
+    @field_validator("domain")
+    @classmethod
+    def val_domain(cls, v: str | None) -> str | None:
+        return clean_item_domain(v)
+
+    @field_validator("precision_level")
+    @classmethod
+    def val_precision_level(cls, v: str | None) -> str | None:
+        return clean_precision_level(v)
 
     @field_validator("quantity")
     @classmethod
@@ -418,7 +531,10 @@ class KnowledgeContentSchema(BaseModel):
 
 
 class TaskResourceRequirementInput(BaseModel):
-    resource_id: uuid.UUID
+    resource_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    ingredient_key: str | None = Field(default=None, max_length=100)
+    unit: str | None = Field(default=None, max_length=20)
     quantity_needed: Decimal = Field(default=Decimal("1.00"), ge=0)
     is_consumable: bool = True
 
@@ -429,12 +545,36 @@ class TaskResourceRequirementInput(BaseModel):
         assert res is not None
         return res
 
+    @field_validator("unit")
+    @classmethod
+    def val_unit(cls, v: str | None) -> str | None:
+        return clean_unit(v) if v is not None and v.strip() else None
+
+    @field_validator("ingredient_key")
+    @classmethod
+    def val_ing_key(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip().lower()
+        return cleaned if cleaned else None
+
+    @model_validator(mode="after")
+    def _ensure_target(self) -> "TaskResourceRequirementInput":
+        if self.resource_id is None and self.template_id is None and not self.ingredient_key:
+            raise ValueError(
+                "One of resource_id, template_id, or ingredient_key is required on a resource requirement"
+            )
+        return self
+
 
 class TaskResourceRequirementOut(BaseModel):
     id: uuid.UUID
     space_id: uuid.UUID
     task_def_id: uuid.UUID
-    resource_id: uuid.UUID
+    resource_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    template_name: str | None = None
+    ingredient_key: str | None = None
     quantity_needed: Decimal
     is_consumable: bool
     resource_name: str | None = None
@@ -776,6 +916,697 @@ class RewardSummaryOut(BaseModel):
     space_id: uuid.UUID
     members: list[MemberRewardBalanceOut] = Field(default_factory=list)
     recent_ledger: list[RewardLedgerOut] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Procurement & Restock Schemas (EPIC 3)
+# ---------------------------------------------------------------------------
+
+
+def clean_currency(v: str | None) -> str:
+    if v is None:
+        return "NOK"
+    cleaned = v.strip().upper()
+    if len(cleaned) != 3 or not cleaned.isalpha():
+        raise ValueError("currency must be a 3-letter ISO code (e.g. NOK)")
+    return cleaned
+
+
+def clean_money(v: Decimal | None) -> Decimal | None:
+    if v is None:
+        return None
+    if v < 0:
+        raise ValueError("Price cannot be negative")
+    if not v.is_finite():
+        raise ValueError("Price must be a finite number")
+    if v >= Decimal("10000000000"):
+        raise ValueError("Price exceeds maximum supported limit")
+    return v.quantize(Decimal("0.01"))
+
+
+def clean_procurement_status(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if cleaned not in VALID_PROCUREMENT_STATUSES:
+        raise ValueError(f"Invalid status '{cleaned}'. Allowed: {sorted(VALID_PROCUREMENT_STATUSES)}")
+    return cleaned
+
+
+def clean_procurement_source(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if cleaned not in VALID_PROCUREMENT_SOURCES:
+        raise ValueError(f"Invalid source '{cleaned}'. Allowed: {sorted(VALID_PROCUREMENT_SOURCES)}")
+    return cleaned
+
+
+class ProcurementItemCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=150)
+    status: str = Field(default="PLANNED", max_length=20)
+    source: str = Field(default="MANUAL", max_length=30)
+    domain: str | None = Field(default=None, max_length=20)
+    quantity: Decimal = Field(default=Decimal("1.00"), ge=0)
+    unit: str = Field(default="pcs", max_length=20)
+    category: str | None = Field(default=None, max_length=80)
+    linked_item_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    preferred_container_id: uuid.UUID | None = None
+    estimated_price: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="NOK", max_length=3)
+    notes: str | None = None
+
+    @field_validator("domain")
+    @classmethod
+    def _val_domain(cls, v: str | None) -> str | None:
+        return clean_item_domain(v)
+
+    @field_validator("title")
+    @classmethod
+    def _val_title(cls, v: str) -> str:
+        res = clean_item_name(v)
+        assert res is not None
+        return res
+
+    @field_validator("status")
+    @classmethod
+    def _val_status(cls, v: str) -> str:
+        res = clean_procurement_status(v)
+        assert res is not None
+        return res
+
+    @field_validator("source")
+    @classmethod
+    def _val_source(cls, v: str) -> str:
+        res = clean_procurement_source(v)
+        assert res is not None
+        return res
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal) -> Decimal:
+        res = clean_quantity(v)
+        assert res is not None
+        return res
+
+    @field_validator("unit")
+    @classmethod
+    def _val_unit(cls, v: str) -> str:
+        res = clean_unit(v)
+        assert res is not None
+        return res
+
+    @field_validator("estimated_price")
+    @classmethod
+    def _val_price(cls, v: Decimal | None) -> Decimal | None:
+        return clean_money(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _val_currency(cls, v: str) -> str:
+        return clean_currency(v)
+
+
+class ProcurementItemUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=150)
+    status: str | None = Field(default=None, max_length=20)
+    domain: str | None = Field(default=None, max_length=20)
+    quantity: Decimal | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, max_length=20)
+    category: str | None = Field(default=None, max_length=80)
+    linked_item_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    preferred_container_id: uuid.UUID | None = None
+    estimated_price: Decimal | None = Field(default=None, ge=0)
+    actual_price: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=3)
+    notes: str | None = None
+
+    @field_validator("domain")
+    @classmethod
+    def _val_domain(cls, v: str | None) -> str | None:
+        return clean_item_domain(v)
+
+    @field_validator("title")
+    @classmethod
+    def _val_title(cls, v: str | None) -> str | None:
+        return clean_item_name(v)
+
+    @field_validator("status")
+    @classmethod
+    def _val_status(cls, v: str | None) -> str | None:
+        return clean_procurement_status(v)
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("unit")
+    @classmethod
+    def _val_unit(cls, v: str | None) -> str | None:
+        return clean_unit(v)
+
+    @field_validator("estimated_price", "actual_price")
+    @classmethod
+    def _val_price(cls, v: Decimal | None) -> Decimal | None:
+        return clean_money(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _val_currency(cls, v: str | None) -> str | None:
+        return clean_currency(v) if v is not None else None
+
+
+class ProcurementItemOut(BaseModel):
+    id: uuid.UUID
+    space_id: uuid.UUID
+    title: str
+    status: str
+    source: str
+    domain: str | None = None
+    quantity: Decimal
+    unit: str
+    category: str | None = None
+    linked_item_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    linked_item_name: str | None = None
+    linked_item_quantity: Decimal | None = None
+    linked_item_unit: str | None = None
+    linked_item_status: str | None = None
+    preferred_container_id: uuid.UUID | None = None
+    preferred_container_name: str | None = None
+    preferred_container_path: str | None = None
+    source_task_instance_id: uuid.UUID | None = None
+    trip_id: uuid.UUID | None = None
+    estimated_price: Decimal | None = None
+    actual_price: Decimal | None = None
+    currency: str
+    notes: str | None = None
+    purchased_at: datetime | None = None
+    received_at: datetime | None = None
+    created_by: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _val_req_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
+    @field_validator("purchased_at", "received_at", mode="after")
+    @classmethod
+    def _val_opt_utc(cls, v: datetime | None) -> datetime | None:
+        return ensure_utc_datetime(v) if v is not None else None
+
+
+class ProcurementSummaryOut(BaseModel):
+    suggested_count: int = 0
+    planned_count: int = 0
+    in_cart_count: int = 0
+    purchased_count: int = 0
+    received_count: int = 0
+    estimated_total: Decimal = Decimal("0.00")
+    currency: str = "NOK"
+
+
+class ProcurementListOut(BaseModel):
+    items: list[ProcurementItemOut] = Field(default_factory=list)
+    summary: ProcurementSummaryOut
+
+
+class CompleteTripItemOverride(BaseModel):
+    procurement_item_id: uuid.UUID
+    quantity: Decimal | None = Field(default=None, ge=0)
+    actual_price: Decimal | None = Field(default=None, ge=0)
+    target_container_id: uuid.UUID | None = None
+    expiry_date: str | None = None
+    create_new_lot: bool = False
+
+    @field_validator("expiry_date")
+    @classmethod
+    def _val_expiry(cls, v: str | None) -> str | None:
+        return clean_iso_date_str(v, field_name="expiry_date")
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("actual_price")
+    @classmethod
+    def _val_price(cls, v: Decimal | None) -> Decimal | None:
+        return clean_money(v)
+
+
+class CompleteTripRequest(BaseModel):
+    item_ids: list[uuid.UUID] | None = None
+    store_name: str | None = Field(default=None, max_length=120)
+    total_actual_price: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="NOK", max_length=3)
+    notes: str | None = None
+    auto_receive: bool = True
+    default_container_id: uuid.UUID | None = None
+    item_overrides: list[CompleteTripItemOverride] = Field(default_factory=list)
+
+    @field_validator("total_actual_price")
+    @classmethod
+    def _val_total_price(cls, v: Decimal | None) -> Decimal | None:
+        return clean_money(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _val_currency(cls, v: str) -> str:
+        return clean_currency(v)
+
+
+class ShoppingTripOut(BaseModel):
+    id: uuid.UUID
+    space_id: uuid.UUID
+    store_name: str | None = None
+    total_actual_price: Decimal | None = None
+    currency: str
+    notes: str | None = None
+    completed_by: uuid.UUID | None = None
+    completed_at: datetime
+    created_at: datetime
+    item_count: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("completed_at", "created_at", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
+
+class CompleteTripResponse(BaseModel):
+    trip: ShoppingTripOut
+    items: list[ProcurementItemOut] = Field(default_factory=list)
+    purchased_count: int
+    received_count: int
+    pending_receive_count: int
+
+
+class ReceiveProcurementItemRequest(BaseModel):
+    container_id: uuid.UUID | None = None
+    quantity: Decimal | None = Field(default=None, ge=0)
+    actual_price: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=3)
+    expiry_date: str | None = None
+    create_new_lot: bool = False
+
+    @field_validator("expiry_date")
+    @classmethod
+    def _val_expiry(cls, v: str | None) -> str | None:
+        return clean_iso_date_str(v, field_name="expiry_date")
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("actual_price")
+    @classmethod
+    def _val_price(cls, v: Decimal | None) -> Decimal | None:
+        return clean_money(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _val_currency(cls, v: str | None) -> str | None:
+        return clean_currency(v) if v is not None else None
+
+
+# ---------------------------------------------------------------------------
+# Item Template Schemas (PRP-CAP-021)
+# ---------------------------------------------------------------------------
+
+
+def clean_template_domain(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip().upper()
+    if cleaned not in VALID_TEMPLATE_DOMAINS:
+        raise ValueError(f"Invalid domain '{cleaned}'. Allowed: {sorted(VALID_TEMPLATE_DOMAINS)}")
+    return cleaned
+
+
+class ItemTemplateCreate(BaseModel):
+    name: str | None = Field(default=None, max_length=150)
+    domain: str = Field(default="ASSET", max_length=20)
+    category: str | None = Field(default=None, max_length=80)
+    default_quantity: Decimal = Field(default=Decimal("1.00"), ge=0)
+    default_unit: str = Field(default="pcs", max_length=20)
+    default_tags: list[str] = Field(default_factory=list)
+    default_metadata: dict[str, Any] = Field(default_factory=dict)
+    preferred_container_id: uuid.UUID | None = None
+    from_item_id: uuid.UUID | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _val_name(cls, v: str | None) -> str | None:
+        return clean_item_name(v)
+
+    @field_validator("domain")
+    @classmethod
+    def _val_domain(cls, v: str) -> str:
+        res = clean_template_domain(v)
+        assert res is not None
+        return res
+
+    @field_validator("default_quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal) -> Decimal:
+        res = clean_quantity(v)
+        assert res is not None
+        return res
+
+    @field_validator("default_unit")
+    @classmethod
+    def _val_unit(cls, v: str) -> str:
+        res = clean_unit(v)
+        assert res is not None
+        return res
+
+    @field_validator("default_tags")
+    @classmethod
+    def _val_tags(cls, v: list[str]) -> list[str]:
+        return clean_tags(v)
+
+    @field_validator("default_metadata")
+    @classmethod
+    def _val_meta(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return clean_metadata(v)
+
+
+class ItemTemplateUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    domain: str | None = Field(default=None, max_length=20)
+    category: str | None = Field(default=None, max_length=80)
+    default_quantity: Decimal | None = Field(default=None, ge=0)
+    default_unit: str | None = Field(default=None, max_length=20)
+    default_tags: list[str] | None = None
+    default_metadata: dict[str, Any] | None = None
+    preferred_container_id: uuid.UUID | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _val_name(cls, v: str | None) -> str | None:
+        return clean_item_name(v)
+
+    @field_validator("domain")
+    @classmethod
+    def _val_domain(cls, v: str | None) -> str | None:
+        return clean_template_domain(v)
+
+    @field_validator("default_quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("default_unit")
+    @classmethod
+    def _val_unit(cls, v: str | None) -> str | None:
+        return clean_unit(v)
+
+    @field_validator("default_tags")
+    @classmethod
+    def _val_tags(cls, v: list[str] | None) -> list[str] | None:
+        return clean_tags(v) if v is not None else None
+
+    @field_validator("default_metadata")
+    @classmethod
+    def _val_meta(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return clean_metadata(v) if v is not None else None
+
+
+class ItemTemplateOut(BaseModel):
+    id: uuid.UUID
+    space_id: uuid.UUID
+    name: str
+    domain: str
+    category: str | None = None
+    default_quantity: Decimal
+    default_unit: str
+    default_tags: list[str] = Field(default_factory=list)
+    default_metadata: dict[str, Any] = Field(default_factory=dict)
+    preferred_container_id: uuid.UUID | None = None
+    preferred_container_name: str | None = None
+    preferred_container_path: str | None = None
+    created_by: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
+
+class ItemTemplateSeedOut(BaseModel):
+    created_count: int
+    skipped_count: int
+    templates: list[ItemTemplateOut] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Proactive Lifecycle Alerts (PRP-CAP-020) & Food Inventory (PRP-CAP-033)
+# ---------------------------------------------------------------------------
+
+
+class LifecycleAlertOut(BaseModel):
+    item_id: uuid.UUID
+    item_name: str
+    domain: str
+    alert_type: str  # EXPIRY | SERVICE | WARRANTY | OPENED_PERISHABLE
+    expiry_kind: str | None = None
+    due_date: str
+    days_remaining: int
+    severity: str  # OVERDUE | CRITICAL | UPCOMING
+    container_id: uuid.UUID
+    container_name: str
+    container_path: str
+    quantity: Decimal
+    unit: str
+    status: str
+    precision_level: str
+    opened: bool = False
+    linked_task_def_id: uuid.UUID | None = None
+    linked_task_instance_id: uuid.UUID | None = None
+    linked_task_title: str | None = None
+
+
+class LifecycleAlertsSummaryOut(BaseModel):
+    overdue_count: int = 0
+    critical_count: int = 0
+    upcoming_count: int = 0
+    total_count: int = 0
+
+
+class LifecycleAlertsResponseOut(BaseModel):
+    alerts: list[LifecycleAlertOut] = Field(default_factory=list)
+    summary: LifecycleAlertsSummaryOut
+
+
+class CreateLifecycleTaskRequest(BaseModel):
+    alert_type: str | None = Field(default=None, max_length=30)
+
+
+class FoodLotOut(BaseModel):
+    id: uuid.UUID
+    space_id: uuid.UUID
+    container_id: uuid.UUID
+    container_name: str
+    container_path: str
+    name: str
+    domain: str
+    template_id: uuid.UUID | None = None
+    ingredient_key: str
+    precision_level: str
+    quantity: Decimal
+    unit: str
+    status: str
+    tags: list[str] = Field(default_factory=list)
+    item_metadata: dict[str, Any] = Field(default_factory=dict)
+    expiry_date: str | None = None
+    expiry_kind: str | None = None
+    days_remaining: int | None = None
+    expiry_severity: str | None = None  # OVERDUE | CRITICAL | UPCOMING | OK | None
+    opened: bool = False
+    opened_at: str | None = None
+    perishable: bool = True
+    estimated_percent: int | None = None
+    food_category: str | None = None
+    allergen_state: str  # UNKNOWN | DECLARED_UNVERIFIED | VERIFIED_CONTAINS | VERIFIED_NONE
+    allergens: list[str] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
+
+class FoodIngredientGroupOut(BaseModel):
+    ingredient_key: str
+    display_name: str
+    template_id: uuid.UUID | None = None
+    lot_count: int
+    opened_count: int = 0
+    total_quantity: Decimal | None = None
+    canonical_unit: str | None = None
+    has_mixed_units: bool = False
+    earliest_expiry: str | None = None
+    days_remaining: int | None = None
+    worst_severity: str | None = None
+    allergen_state: str
+    allergens: list[str] = Field(default_factory=list)
+    precision_levels: list[str] = Field(default_factory=list)
+    lots: list[FoodLotOut] = Field(default_factory=list)
+
+
+class FoodLocationGroupOut(BaseModel):
+    container_id: uuid.UUID
+    container_name: str
+    container_path: str
+    container_type: str
+    item_count: int
+    attention_count: int = 0
+    lots: list[FoodLotOut] = Field(default_factory=list)
+
+
+class FoodOverviewSummaryOut(BaseModel):
+    total_lots: int = 0
+    ingredient_count: int = 0
+    overdue_count: int = 0
+    critical_count: int = 0
+    upcoming_count: int = 0
+    unconfirmed_count: int = 0
+    opened_count: int = 0
+    consumed_events_30d: int = 0
+    waste_events_30d: int = 0
+
+
+class FoodOverviewOut(BaseModel):
+    items: list[FoodLotOut] = Field(default_factory=list)
+    ingredient_groups: list[FoodIngredientGroupOut] = Field(default_factory=list)
+    locations: list[FoodLocationGroupOut] = Field(default_factory=list)
+    attention_items: list[FoodLotOut] = Field(default_factory=list)
+    summary: FoodOverviewSummaryOut
+
+
+class FoodConsumeRequest(BaseModel):
+    item_id: uuid.UUID | None = None
+    template_id: uuid.UUID | None = None
+    ingredient_key: str | None = Field(default=None, max_length=100)
+    quantity: Decimal | None = Field(default=None, gt=0)
+    unit: str | None = Field(default=None, max_length=20)
+    consume_all: bool = False
+    notes: str | None = None
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("unit")
+    @classmethod
+    def _val_unit(cls, v: str | None) -> str | None:
+        return clean_unit(v) if v is not None and v.strip() else None
+
+    @field_validator("ingredient_key")
+    @classmethod
+    def _val_ing(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        c = v.strip().lower()
+        return c if c else None
+
+    @model_validator(mode="after")
+    def _ensure_target(self) -> "FoodConsumeRequest":
+        if self.item_id is None and self.template_id is None and not self.ingredient_key:
+            raise ValueError("One of item_id, template_id, or ingredient_key is required")
+        return self
+
+
+class FoodConsumeLotChangeOut(BaseModel):
+    item_id: uuid.UUID
+    item_name: str
+    deducted_quantity: Decimal
+    unit: str
+    remaining_quantity: Decimal
+    status: str
+
+
+class FoodConsumeResponseOut(BaseModel):
+    lots_updated: list[FoodConsumeLotChangeOut] = Field(default_factory=list)
+    remaining_requested: Decimal = Decimal("0.00")
+    restock_suggested: bool = False
+
+
+class FoodWasteRequest(BaseModel):
+    quantity: Decimal | None = Field(default=None, gt=0)
+    waste_all: bool = True
+    reason: str = Field(default="EXPIRED", max_length=20)
+    notes: str | None = None
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("reason")
+    @classmethod
+    def _val_reason(cls, v: str) -> str:
+        res = clean_waste_reason(v)
+        assert res is not None
+        return res
+
+
+class FoodPrecisionUpdateRequest(BaseModel):
+    precision_level: str = Field(..., max_length=20)
+    quantity: Decimal | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, max_length=20)
+    estimated_percent: int | None = Field(default=None, ge=0, le=100)
+
+    @field_validator("precision_level")
+    @classmethod
+    def _val_prec(cls, v: str) -> str:
+        res = clean_precision_level(v)
+        assert res is not None
+        return res
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: Decimal | None) -> Decimal | None:
+        return clean_quantity(v)
+
+    @field_validator("unit")
+    @classmethod
+    def _val_unit(cls, v: str | None) -> str | None:
+        return clean_unit(v) if v is not None and v.strip() else None
+
+
+class FoodOpenRequest(BaseModel):
+    opened: bool = True
+    opened_at: str | None = None
+    expiry_date: str | None = None
+
+    @field_validator("opened_at")
+    @classmethod
+    def _val_opened_at(cls, v: str | None) -> str | None:
+        return clean_iso_date_str(v, field_name="opened_at")
+
+    @field_validator("expiry_date")
+    @classmethod
+    def _val_expiry_date(cls, v: str | None) -> str | None:
+        return clean_iso_date_str(v, field_name="expiry_date")
 
 
 # Rebuild self-referencing models after all schema definitions

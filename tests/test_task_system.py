@@ -57,7 +57,7 @@ def test_alembic_upgrade_and_downgrade_task_migration(tmp_path, monkeypatch):
     cfg.set_main_option("script_location", os.path.join(project_root, "migrations"))
     cfg.set_main_option("sqlalchemy.url", db_url)
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "004_task_system")
     eng = create_engine(db_url)
     tables_after_up = set(inspect(eng).get_table_names())
     expected_task_tables = {
@@ -70,7 +70,7 @@ def test_alembic_upgrade_and_downgrade_task_migration(tmp_path, monkeypatch):
     }
     assert expected_task_tables.issubset(tables_after_up)
 
-    command.downgrade(cfg, "-1")
+    command.downgrade(cfg, "003_data_integrity")
     tables_after_down = set(inspect(eng).get_table_names())
     assert expected_task_tables.isdisjoint(tables_after_down)
     assert {"spaces", "roles", "users", "events", "containers", "items"}.issubset(tables_after_down)

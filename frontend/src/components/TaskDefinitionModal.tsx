@@ -19,6 +19,7 @@ import {
   AssignmentMode,
   Container,
   ItemSearchResult,
+  ItemTemplate,
   KnowledgeStatus,
   MemberRewardBalance,
   RecurrenceMode,
@@ -27,12 +28,14 @@ import {
   TaskDefinitionUpdatePayload,
   TaskResourceRequirementInputPayload,
 } from '../types/domain';
+import { fetchItemTemplates } from '../api/templates';
 import { buildContainerBreadcrumb } from '../utils/hierarchy';
 import { useModalEscape } from '../utils/useModalEscape';
 
 interface TaskDefinitionModalProps {
   isOpen: boolean;
   mode: 'create' | 'edit';
+  spaceId?: string;
   initialTitle?: string;
   initialContainerId?: string | null;
   initialAssetId?: string | null;
@@ -214,6 +217,7 @@ const KcsListSection: React.FC<KcsListSectionProps> = ({
 export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   isOpen,
   mode,
+  spaceId,
   initialTitle = '',
   initialContainerId = null,
   initialAssetId = null,
@@ -255,9 +259,11 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   // Inventory links
   const [containerId, setContainerId] = useState<string>('');
   const [assetId, setAssetId] = useState<string>('');
+  const [templates, setTemplates] = useState<ItemTemplate[]>([]);
   const [resourceReqs, setResourceReqs] = useState<TaskResourceRequirementInputPayload[]>([]);
-  const [newResourceId, setNewResourceId] = useState<string>('');
+  const [newResourceTarget, setNewResourceTarget] = useState<string>('');
   const [newResourceQty, setNewResourceQty] = useState<string>('1');
+  const [newResourceUnit, setNewResourceUnit] = useState<string>('');
   const [newResourceConsumable, setNewResourceConsumable] = useState<boolean>(true);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -314,7 +320,10 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       setAssetId(definition.asset_id || '');
       setResourceReqs(
         (definition.resource_requirements || []).map((req) => ({
-          resource_id: req.resource_id,
+          resource_id: req.resource_id || null,
+          template_id: req.template_id || null,
+          ingredient_key: req.ingredient_key || null,
+          unit: req.unit || null,
           quantity_needed: Number(req.quantity_needed) || 1,
           is_consumable: req.is_consumable,
         }))
@@ -346,11 +355,18 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       setResourceReqs([]);
     }
 
-    setNewResourceId('');
+    setNewResourceTarget('');
     setNewResourceQty('1');
+    setNewResourceUnit('');
     setNewResourceConsumable(true);
     setError(null);
     submittingRef.current = false;
+
+    if (spaceId) {
+      fetchItemTemplates(spaceId)
+        .then((list) => setTemplates(list))
+        .catch(() => {});
+    }
 
     const frame = requestAnimationFrame(() => {
       titleInputRef.current?.focus();
@@ -379,6 +395,10 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
     return new Map(items.map((item) => [item.id, item]));
   }, [items]);
 
+  const templateById = useMemo(() => {
+    return new Map(templates.map((tpl) => [tpl.id, tpl]));
+  }, [templates]);
+
   if (!isOpen) return null;
   if (mode === 'edit' && !definition) return null;
 
@@ -390,34 +410,46 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       : autoCalculatedPoints;
 
   const handleAddResourceRequirement = () => {
-    if (!newResourceId) return;
+    if (!newResourceTarget) return;
     const qty = Number(newResourceQty);
     if (!Number.isFinite(qty) || qty < 0) {
       setError('Mengde forbruksmateriell må være 0 eller høyere.');
       return;
     }
-    setResourceReqs((prev) => {
-      const existingIdx = prev.findIndex((r) => r.resource_id === newResourceId);
-      if (existingIdx >= 0) {
-        const next = [...prev];
-        next[existingIdx] = {
-          resource_id: newResourceId,
+    const isTpl = newResourceTarget.startsWith('tpl:');
+    const targetId = newResourceTarget.replace(/^(tpl:|item:)/, '');
+    const tpl = isTpl ? templateById.get(targetId) : undefined;
+    const itemMatch = !isTpl ? itemNameById.get(targetId) : undefined;
+    const unitVal = newResourceUnit.trim() || tpl?.default_unit || itemMatch?.unit || null;
+
+    const entry: TaskResourceRequirementInputPayload = isTpl
+      ? {
+          template_id: targetId,
+          unit: unitVal,
+          quantity_needed: qty,
+          is_consumable: newResourceConsumable,
+        }
+      : {
+          resource_id: targetId,
+          unit: unitVal,
           quantity_needed: qty,
           is_consumable: newResourceConsumable,
         };
+
+    setResourceReqs((prev) => {
+      const existingIdx = prev.findIndex((r) =>
+        isTpl ? r.template_id === targetId : r.resource_id === targetId
+      );
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        next[existingIdx] = entry;
         return next;
       }
-      return [
-        ...prev,
-        {
-          resource_id: newResourceId,
-          quantity_needed: qty,
-          is_consumable: newResourceConsumable,
-        },
-      ];
+      return [...prev, entry];
     });
-    setNewResourceId('');
+    setNewResourceTarget('');
     setNewResourceQty('1');
+    setNewResourceUnit('');
     setError(null);
   };
 
@@ -989,19 +1021,34 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
 
               {resourceReqs.length > 0 && (
                 <div className="space-y-1.5">
-                  {resourceReqs.map((req) => {
-                    const matched = itemNameById.get(req.resource_id);
+                  {resourceReqs.map((req, idx) => {
+                    const matched = req.resource_id ? itemNameById.get(req.resource_id) : undefined;
+                    const matchedTpl = req.template_id ? templateById.get(req.template_id) : undefined;
+                    const label =
+                      matched?.name ||
+                      matchedTpl?.name ||
+                      req.ingredient_key ||
+                      req.resource_id ||
+                      req.template_id ||
+                      'Ressurs';
+                    const unitLabel = req.unit || matched?.unit || matchedTpl?.default_unit || 'stk';
+                    const reqKey = req.resource_id || req.template_id || req.ingredient_key || String(idx);
                     return (
                       <div
-                        key={req.resource_id}
+                        key={reqKey}
                         className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
                       >
                         <div className="min-w-0 truncate">
                           <span className="font-semibold text-slate-800 dark:text-slate-100">
-                            {matched?.name || req.resource_id}
+                            {label}
                           </span>{' '}
+                          {req.template_id && (
+                            <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-lime-50 dark:bg-lime-950/60 text-lime-700 dark:text-lime-300 mr-1">
+                              FEFO/Mal
+                            </span>
+                          )}
                           <span className="text-slate-500">
-                            • {req.quantity_needed} {matched?.unit || 'stk'}
+                            • {req.quantity_needed} {unitLabel}
                           </span>{' '}
                           <span
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
@@ -1016,9 +1063,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            setResourceReqs((prev) =>
-                              prev.filter((r) => r.resource_id !== req.resource_id)
-                            )
+                            setResourceReqs((prev) => prev.filter((_, i) => i !== idx))
                           }
                           className="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded"
                           title="Fjern ressurskobling"
@@ -1033,16 +1078,37 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
 
               <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value={newResourceId}
-                  onChange={(e) => setNewResourceId(e.target.value)}
+                  value={newResourceTarget}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewResourceTarget(val);
+                    if (val.startsWith('tpl:')) {
+                      const t = templateById.get(val.slice(4));
+                      if (t) setNewResourceUnit(t.default_unit || '');
+                    } else if (val.startsWith('item:')) {
+                      const it = itemNameById.get(val.slice(5));
+                      if (it) setNewResourceUnit(it.unit || '');
+                    }
+                  }}
                   className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="">Velg vare fra lager...</option>
-                  {items.map((it) => (
-                    <option key={it.id} value={it.id}>
-                      {it.name} ({it.quantity} {it.unit} i {it.container_name})
-                    </option>
-                  ))}
+                  <option value="">Velg vare eller mal (FEFO)...</option>
+                  {templates.length > 0 && (
+                    <optgroup label="Gjenbrukbare maler (FEFO på tvers av lotter)">
+                      {templates.map((tpl) => (
+                        <option key={`tpl-${tpl.id}`} value={`tpl:${tpl.id}`}>
+                          [Mal] {tpl.name} ({tpl.default_unit})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Spesifikke varer fra lager">
+                    {items.map((it) => (
+                      <option key={it.id} value={`item:${it.id}`}>
+                        {it.name} ({it.quantity} {it.unit} i {it.container_name})
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
                 <input
                   type="number"
@@ -1052,6 +1118,13 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                   onChange={(e) => setNewResourceQty(e.target.value)}
                   placeholder="Antall"
                   className="w-20 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+                <input
+                  type="text"
+                  value={newResourceUnit}
+                  onChange={(e) => setNewResourceUnit(e.target.value)}
+                  placeholder="Enhet"
+                  className="w-16 px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 />
                 <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300">
                   <input
@@ -1064,7 +1137,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                 </label>
                 <button
                   type="button"
-                  disabled={!newResourceId}
+                  disabled={!newResourceTarget}
                   onClick={handleAddResourceRequirement}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200"
                 >

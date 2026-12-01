@@ -12,6 +12,7 @@ import {
   BookOpen,
   ShieldAlert,
   Camera,
+  Utensils,
 } from 'lucide-react';
 import { Item } from '../types/domain';
 
@@ -108,6 +109,13 @@ export const ITEM_ICON_CATALOG: ItemIconDefinition[] = [
     colorClass: 'text-red-600 dark:text-red-400',
     bgClass: 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-800/70',
   },
+  {
+    key: 'food',
+    label: 'Food & Kitchen',
+    icon: Utensils,
+    colorClass: 'text-lime-700 dark:text-lime-400',
+    bgClass: 'bg-lime-50 dark:bg-lime-950/60 border-lime-200 dark:border-lime-800/70',
+  },
 ];
 
 const ICON_BY_KEY: Record<string, ItemIconDefinition> = Object.fromEntries(
@@ -151,16 +159,21 @@ const KEYWORD_RULES: { iconKey: string; keywords: string[] }[] = [
     iconKey: 'docs',
     keywords: ['manual', 'bok', 'book', 'datasheet', 'perm', 'dokument'],
   },
+  {
+    iconKey: 'food',
+    keywords: ['melk', 'egg', 'ost', 'kjøtt', 'fisk', 'grønnsak', 'frukt', 'brød', 'ris', 'pasta', 'smør', 'mat', 'meieri'],
+  },
 ];
 
 /**
  * Resolves the best-fitting visual icon for an item (`FR-04 Phase A` / `PRP-CAP-023A`).
  * 1. Explicit `item_metadata.icon` override if valid.
- * 2. Automatic match based on item tags or name keywords.
- * 3. Default `package` icon fallback.
+ * 2. FOOD domain default icon (`food`).
+ * 3. Automatic match based on item tags or name keywords.
+ * 4. Default `package` icon fallback.
  */
 export function resolveItemIcon(
-  item: Pick<Item, 'name' | 'tags' | 'item_metadata'>
+  item: Pick<Item, 'name' | 'tags' | 'item_metadata' | 'domain'>
 ): ItemIconDefinition {
   const explicitKey =
     typeof item.item_metadata?.icon === 'string'
@@ -168,6 +181,10 @@ export function resolveItemIcon(
       : '';
   if (explicitKey && ICON_BY_KEY[explicitKey]) {
     return ICON_BY_KEY[explicitKey];
+  }
+
+  if (item.domain === 'FOOD' && ICON_BY_KEY.food) {
+    return ICON_BY_KEY.food;
   }
 
   const searchTokens = [
