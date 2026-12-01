@@ -13,6 +13,7 @@ from app.api.procurement import procurement_bp
 from app.api.templates import templates_bp
 from app.api.lifecycle import lifecycle_bp
 from app.api.food import food_bp
+from app.api.recipes import recipes_bp
 
 __version__ = "0.1.0"
 
@@ -154,6 +155,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(templates_bp)
     app.register_blueprint(lifecycle_bp)
     app.register_blueprint(food_bp)
+    app.register_blueprint(recipes_bp)
 
     # Healthcheck endpoint
     @app.route("/health", methods=["GET"])

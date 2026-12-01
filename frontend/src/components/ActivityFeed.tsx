@@ -264,6 +264,51 @@ function getEventVisuals(eventType: string) {
           'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
         label: 'Alert Task Created',
       };
+    case 'RECIPE_CREATED':
+    case 'RECIPE_UPDATED':
+    case 'RECIPE_DELETED':
+    case 'RECIPES_SEEDED':
+      return {
+        icon: <Layers className="w-3.5 h-3.5 text-lime-600 dark:text-lime-400" />,
+        badgeBg:
+          'bg-lime-50 dark:bg-lime-950/60 text-lime-700 dark:text-lime-300 border-lime-200 dark:border-lime-800/70',
+        label:
+          eventType === 'RECIPE_CREATED'
+            ? 'Oppskrift opprettet'
+            : eventType === 'RECIPE_UPDATED'
+            ? 'Oppskrift oppdatert'
+            : eventType === 'RECIPE_DELETED'
+            ? 'Oppskrift slettet'
+            : 'Oppskrifter seedet',
+      };
+    case 'RECIPE_COOKED':
+      return {
+        icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
+        badgeBg:
+          'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+        label: 'Mat tilberedt',
+      };
+    case 'RECIPE_TASK_LINKED':
+      return {
+        icon: <ListChecks className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />,
+        badgeBg:
+          'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70',
+        label: 'Oppskrift koblet til oppgave',
+      };
+    case 'MEAL_PLAN_ENTRY_CREATED':
+    case 'MEAL_PLAN_ENTRY_UPDATED':
+    case 'MEAL_PLAN_ENTRY_DELETED':
+      return {
+        icon: <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+        badgeBg:
+          'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800/70',
+        label:
+          eventType === 'MEAL_PLAN_ENTRY_CREATED'
+            ? 'Måltid planlagt'
+            : eventType === 'MEAL_PLAN_ENTRY_UPDATED'
+            ? 'Måltid oppdatert'
+            : 'Måltid fjernet',
+      };
     default:
       return {
         icon: <Activity className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />,
@@ -720,6 +765,55 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             Created maintenance task for{' '}
             <span className="font-semibold text-slate-900 dark:text-white">{p.item_name || 'item'}</span>{' '}
             ({p.alert_type || 'ALERT'})
+          </p>
+        );
+      }
+      case 'RECIPE_CREATED':
+      case 'RECIPE_UPDATED':
+      case 'RECIPE_DELETED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            {ev.event_type === 'RECIPE_CREATED'
+              ? 'Opprettet oppskrift'
+              : ev.event_type === 'RECIPE_UPDATED'
+              ? 'Oppdaterte oppskrift'
+              : 'Slettet oppskrift'}{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">{p.title || 'oppskrift'}</span>
+          </p>
+        );
+      }
+      case 'RECIPES_SEEDED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            La inn <span className="font-semibold text-slate-900 dark:text-white">{p.created_count ?? 0}</span>{' '}
+            norske startoppskrifter
+          </p>
+        );
+      }
+      case 'RECIPE_COOKED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Laget <span className="font-semibold text-slate-900 dark:text-white">{p.title || 'oppskrift'}</span>{' '}
+            ({p.servings ?? 4} porsj · {p.lots_affected ?? 0} lotter trukket)
+          </p>
+        );
+      }
+      case 'RECIPE_TASK_LINKED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Opprettet/koblet matoppgave i Oppgaver &amp; KCS
+          </p>
+        );
+      }
+      case 'MEAL_PLAN_ENTRY_CREATED':
+      case 'MEAL_PLAN_ENTRY_UPDATED':
+      case 'MEAL_PLAN_ENTRY_DELETED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            Måltidsplan ({p.planned_date || ''}):{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {p.custom_title || p.status || 'Oppdatert'}
+            </span>
           </p>
         );
       }

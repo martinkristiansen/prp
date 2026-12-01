@@ -13,7 +13,13 @@ UNIT_FAMILIES: dict[str, tuple[str, Decimal]] = {
     "kilograms": ("MASS", Decimal("1000")),
     # Volume (base: milliliter)
     "ml": ("VOLUME", Decimal("1")),
+    "ts": ("VOLUME", Decimal("5")),
+    "tsk": ("VOLUME", Decimal("5")),
+    "tsp": ("VOLUME", Decimal("5")),
     "cl": ("VOLUME", Decimal("10")),
+    "ss": ("VOLUME", Decimal("15")),
+    "spiseskje": ("VOLUME", Decimal("15")),
+    "tbsp": ("VOLUME", Decimal("15")),
     "dl": ("VOLUME", Decimal("100")),
     "l": ("VOLUME", Decimal("1000")),
     "liter": ("VOLUME", Decimal("1000")),

@@ -15,6 +15,6 @@
 
 ## UX & Interaction Invariants
 1. `UX-1` (Progressive Capture — `P1`): Every creation flow MUST support 1-field Quick Capture (`Enter`) plus an immediately accessible "Details / Advanced" expansion or modal trigger in the same flow.
-2. `UX-2` (Dual Edit Affordance): Every entity row or card across all modules (`Container`, `Item`, `TaskInstance`, `TaskDefinition`, `ProcurementItem`, `ItemTemplate`) MUST open its edit modal on BOTH `onDoubleClick` and an explicit `Edit` (`Edit3`) button (with `e.stopPropagation()` on inner buttons), accompanied by a visible helper hint (`Double-click to edit`).
+2. `UX-2` (Dual Edit Affordance): Every entity row or card across all modules (`Container`, `Item`, `TaskInstance`, `TaskDefinition`, `ProcurementItem`, `ItemTemplate`, `Recipe`, `MealPlanEntry`) MUST open its edit modal on BOTH `onDoubleClick` and an explicit `Edit` (`Edit3`) button (with `e.stopPropagation()` on inner buttons), accompanied by a visible helper hint (`Double-click to edit`).
 3. `UX-3` (Modal & Keyboard Parity): Every modal MUST close on `Escape`, auto-focus its primary input on open, and guard against double submission.
 4. `UX-4` (Single-Click Context vs. Double-Click Edit): Single-clicking selects or scopes context; double-clicking opens the property editor.

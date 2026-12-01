@@ -446,28 +446,31 @@ Food er det mest naturlige domenet å introdusere først, fordi det utfordrer og
    - Generisk ingrediensidentitet og multi-lot FEFO-håndtering harmonisert med `ItemTemplate` (`PRP-CAP-021`) og `007_food_inventory_lifecycle`.
    - Alle fire presisjonsnivåer (`CONFIRMED`, `ESTIMATED`, `AVAILABLE_ONLY`, `UNCONFIRMED`), forbruk (`CONSUMED`), matsvinn (`FOOD_WASTED`) og hard allergen-invariant (`UNKNOWN` inntil verifisert).
 
-3. **EPIC 5 — Recipes & Meal Planning** *(Neste fokus — planlegging basert på tilgjengelige ressurser)*
-   - Oppskriftsbibliotek og ingrediensbehov med porsjonsskalering.
-   - Regelbasert måltidsplanlegging/rangering (allergenfilter + utløpsprioritering + manglende innkjøp) — før evt. CSP i EPIC 7.
-   - Måltidskalender og generering av handleliste.
-   - Kobling til Tasks & KCS (ikke subtyping av `TaskDefinition`).
-   - **→ Discovery Gate 2 (14 dagers «From Inventory to Dinner»-test):** Kan med fordel testes tidlig som en tynn vertikal skive (*Walking Skeleton*) før hele EPIC 4–5 bygges ut i full bredde.
+3. **EPIC 5 — Food MVP: Recipes & Meal Planning** *(Levert i kodebasen (`PRP-CAP-034`, `008_recipes_meal_mvp`) — Discovery Gate 2 gjenstår)*
+   - Oppskriftsbibliotek (`P1`), ingredienser (`template_id` / `ingredient_key`), matlagingsenheter (`ts`/`ss`/`dl`) og porsjonsskalering.
+   - Regelbasert «Hva kan jeg lage?»-rangering (allergenfilter med hard `UNKNOWN` ≠ trygg-invariant + utløpsprioritering + beholdningsdekning) — før evt. CSP i EPIC 7.
+   - Lettvekts måltidsplan (`MealPlanEntry`), idempotent 1-klikks handlelistebro (`source="MEAL_PLAN"`) og 1-klikks «Lag mat nå» med FEFO-trekk, rester og KCS-oppdatering.
+   - Valgfri kobling til Tasks & KCS (uten subtyping av `TaskDefinition`).
+   - **→ Discovery Gate 2 (14 dagers «From Inventory to Dinner»-test):** Valideres i egen husholdning etter EPIC 5 og danner grunnlag for justeringer i `EPIC UX-2`.
 
-4. **EPIC 6 — Economy Foundations** *(Første selvstendige Economy-leveranse)*
+4. **EPIC UX-1 & EPIC UX-2 — UX & Interface Consolidation** *(Neste fokus — før Economy)*
+   - To dedikerte iterasjoner for brukervennlighet og grensesnitt på tvers av de fire første modulene: handlingsro på rader/kort (`PRP-UX-003`), samlet «I dag / Hjem»-startflate og skalerbar navigasjon (`PRP-UX-004`), mobil-ergonomi/bunnskuffer (`PRP-UX-005`) og bildeopptak/datahygiene (`PRP-CAP-023B` / `PRP-CAP-022`) før 5. domene (`Economy`) introduseres.
+
+5. **EPIC 6 — Economy Foundations** *(Første selvstendige Economy-leveranse)*
    - **Arkitektur-forutsetning:** Innføre `Event`-synlighet (`SPACE` | `PRIVATE`) og `owner_user_id`-filtrering i `app/api/events.py` og `ActivityFeed`.
    - Faste økonomiske forpliktelser, anskaffelsesplanlegging og TCO koblet til `Item` (lav vedlikeholdsfriksjon).
    - Manuelt registrerte kontoer med eksplisitte, tidsstemplede saldobilder og enkelt handlingsrom.
    - Inntekter, utgifter og overføringer med eksplisitt `currency` og eksakte desimaler/minste valutaenhet.
    - Kobling til registrerte kjøp fra EPIC 3 (uten sammenblanding med `RewardLedger`).
 
-5. **EPIC 7 — Intelligent Planning** *(Beslutningsstøtte på tvers av domener)*
+6. **EPIC 7 — Intelligent Planning** *(Beslutningsstøtte på tvers av domener)*
    - Personlige kostholdsprofiler (`PRIVATE`) og frivillig næringsoversikt.
    - Constraint-basert måltidsplanlegging (CSP) — kun dersom regelbasert rangering møter påviste begrensninger og datatettheten i oppskriftsbasen er tilstrekkelig.
    - Kostnadsoptimalisering på tvers av måltider og handlelister.
    - Økonomiske scenarioer (isolert sandkasse).
    - Utvidet TCO og livssyklusanalyse.
 
-6. **Future — External Integrations** *(Aktualiseres først når lokale arbeidsprosesser er validert, jf. ADR-0001)*
+7. **Future — External Integrations** *(Aktualiseres først når lokale arbeidsprosesser er validert, jf. ADR-0001)*
    - Strekkodeoppslag, kvitteringsbehandling, nettbutikkordrer, matvaredatabaser, banktransaksjoner og kontoinformasjon.
 
 *Nummereringen er et forslag til retning og avhengigheter, ikke en endring av forpliktede sprinter i eksisterende backlog.*

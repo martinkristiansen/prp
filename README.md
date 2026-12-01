@@ -2,9 +2,9 @@
 
 PRP is a self-hosted, modular resource management application for individuals, households and shared spaces. It helps users understand what they have, where it is, what needs to be done and how to do it — without requiring a complete inventory before the application becomes useful.
 
-The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into **task and knowledge management**, **procurement and restock**, **food inventory and shelf-life tracking**, and **proactive lifecycle alerts** across four primary modules (`Inventory`, `Tasks & KCS`, `Shopping / Procurement`, and `Food & Shelf Life`).
+The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into **task and knowledge management**, **procurement and restock**, **food inventory, recipes and meal planning**, and **proactive lifecycle alerts** across four primary modules (`Inventory`, `Tasks & KCS`, `Shopping / Procurement`, and `Food & Shelf Life`).
 
-**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-01 (`166` automated backend regression tests). Production deployment and real-world usage validation remain separate acceptance gates.
+**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-01 (`173` automated backend regression tests). Production deployment and real-world usage validation remain separate acceptance gates.
 
 ![PRP inventory dashboard](screenshots/01_initial_dashboard.png)
 
@@ -38,12 +38,14 @@ The project began with **Find My Stuff**, an inventory and location-management M
 - Idempotent automatic restock suggestions when task consumption or stock updates bring quantity to zero or below `restock_threshold` (aggregated across active lots for food).
 - Atomic receipt into linked items, preferred containers or separate food expiry lots.
 
-### Food Inventory & Lifecycle
+### Food Inventory, Recipes & Meal Planning
 
-- Dedicated **Food & Shelf Life** module reusing core `Container` and `Item` storage without creating a parallel inventory silo.
+- Dedicated **Food & Shelf Life** module with `Inventory`, `Recipes` and `Meal Plan` sub-views reusing core `Container` and `Item` storage without creating a parallel inventory silo.
 - Four stock precision levels (`CONFIRMED`, `ESTIMATED`, `AVAILABLE_ONLY`, `UNCONFIRMED`) for low-friction maintenance.
-- Multi-lot FEFO consumption, opened-package tracking, kitchen location bootstrap and explicit food waste logging (`FOOD_WASTED` with waste reason, distinct from normal consumption).
-- Hard allergen safety invariant: missing or unverified allergen metadata always resolves to `UNKNOWN`, never safe.
+- Multi-lot FEFO consumption (with `ts`/`ss`/`dl`/`l`/`g`/`kg` unit conversion), opened-package tracking, kitchen location bootstrap and explicit food waste logging (`FOOD_WASTED` with waste reason, distinct from normal consumption).
+- Standalone `Recipe` and `RecipeIngredient` library (`P1` Quick Capture + Norwegian starter recipes), dynamic serving scaling, live stock matching and rule-based suggestions prioritizing expiring/opened items.
+- Lightweight `MealPlanEntry` planning, idempotent one-click **Send missing to shopping list** (`source="MEAL_PLAN"`), and one-click **Cook now** with FEFO deduction, optional leftover lot creation, KCS experience notes and optional `TaskDefinition` linking.
+- Hard allergen safety invariant: missing or unverified allergen metadata always resolves to `UNKNOWN`, never safe, and recipes with incomplete allergen verification are excluded by default when filtering out allergens.
 
 ### Shared context & integrations
 
@@ -98,7 +100,7 @@ flowchart TD
     R --> D
 ```
 
-The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `ItemTemplate`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
+The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `ItemTemplate`, `Recipe`, `RecipeIngredient`, `MealPlanEntry`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
 
 A `Space` defines the shared resource and authorization context. Containers represent locations; items represent physical resources classified by domain (`ASSET`, `CONSUMABLE`, `FOOD`). Shared transactional services (`inventory_service` and `unit_service`) normalize units and keep stock updates, lot splits and restock triggers consistent across modules. Task definitions describe reusable work and can reference containers, assets or generic ingredients/templates resolved at runtime with FEFO. Task instances represent concrete executions. Events and reward entries provide append-only history alongside the current relational state.
 
@@ -302,6 +304,7 @@ Start with the product principles and architecture rules before changing the dom
 | [`app/services/task_service.py`](app/services/task_service.py) | Task execution, generic FEFO resource deduction, recurrence, chaining and rewards |
 | [`app/services/procurement_service.py`](app/services/procurement_service.py) | Shopping trips, receipt routing and idempotent restock suggestions |
 | [`app/services/food_service.py`](app/services/food_service.py) | Ingredient grouping, FEFO consumption, precision levels, waste and allergen safety |
+| [`app/services/recipe_service.py`](app/services/recipe_service.py) | Recipes, serving scaling, allergen filtering, meal plan shopping bridge and cooking |
 | [`app/services/lifecycle_service.py`](app/services/lifecycle_service.py) | Shared expiry, warranty and service alerts with one-click task creation |
 | [`app/services/ha_importer.py`](app/services/ha_importer.py) | Home Assistant import logic |
 | [`frontend/src/App.tsx`](frontend/src/App.tsx) | Shared frontend state and cross-module navigation |
@@ -333,7 +336,7 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 | [Release baseline v0.1.0-rc.1](docs/RELEASE_BASELINE_v0.1.0-rc.1.md) | Historical reference baseline |
 | [Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) | Deployment, configuration and operations |
 
-Future capabilities include recipes and rule-based meal planning (EPIC 5), personal resource economy foundations — commitments, asset TCO and acquisition planning (EPIC 6), private event visibility in shared spaces, staged slot and containment modeling (`ADR-0002`), image/document uploads, receipt/CSV observation staging, and broader integrations (`ADR-0001`). These are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
+Future capabilities include two UX and interface consolidation epics (`EPIC UX-1` & `EPIC UX-2` — unified daily overview, calmer row actions, scalable navigation, mobile bottom sheets and image capture), personal resource economy foundations — commitments, asset TCO and acquisition planning (EPIC 6), private event visibility in shared spaces, staged slot and containment modeling (`ADR-0002`), PDF/document uploads, receipt/CSV observation staging, and broader integrations (`ADR-0001`). These are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
 
 The current backlog is the primary reference for capability status; historical release documents describe earlier baselines. A successful build or test suite does not replace household dogfooding, multi-user validation or operational acceptance.
 
