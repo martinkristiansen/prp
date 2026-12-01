@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Home, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
+import { Home, Layers, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
 
 interface HeaderMoreMenuProps {
   canImportHA: boolean;
@@ -9,6 +9,7 @@ interface HeaderMoreMenuProps {
   onRefreshAll: () => void | Promise<void>;
   onOpenHAImport: () => void;
   onSeedCatalog: () => void | Promise<void>;
+  onOpenItemTemplates?: () => void;
 }
 
 export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
@@ -19,6 +20,7 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
   onRefreshAll,
   onOpenHAImport,
   onSeedCatalog,
+  onOpenItemTemplates,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -159,6 +161,29 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
               </div>
             </div>
           </button>
+
+          {onOpenItemTemplates && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="more-menu-item-templates"
+              onClick={() => {
+                setIsOpen(false);
+                onOpenItemTemplates();
+              }}
+              className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 transition-colors"
+            >
+              <Layers className="w-4 h-4 mt-0.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  Gjenstandsmaler
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Blueprints for rask registrering
+                </div>
+              </div>
+            </button>
+          )}
         </div>
       )}
     </div>

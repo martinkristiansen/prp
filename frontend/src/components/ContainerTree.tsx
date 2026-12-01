@@ -270,12 +270,15 @@ const TreeNodeItem: React.FC<TreeNodeItemProps> = ({
         {/* Drop indicator badges */}
         {isDragOver && dropValidation?.valid && (
           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shadow-xs">
-            Drop to move
+            Plasser her
           </span>
         )}
         {isDragOver && !dropValidation?.valid && !dropValidation?.isNoOp && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-xs">
-            Cannot drop here
+          <span
+            title={dropValidation?.reason || 'Passer ikke'}
+            className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-xs"
+          >
+            Passer ikke
           </span>
         )}
       </div>

@@ -2,13 +2,15 @@
 
 **Produkt:** Personal Resource Planner (PRP)  
 **Dokumenttype:** Produktretning / designprinsipper  
-**Status:** Aktiv produktretning — oppdatert etter Sprint 1 (Berikelse & Livssyklus) og Sprint 2 (Oppgave-, KCS- & Kjedesystem)  
-**Dato:** 2026-11-13  
-**Referanse:** `v0.1.0-rc.1` («Find My Stuff» MVP) + Sprint 1 (`PRP-CAP-002`, `014`, `018`, `023A`, `024A`) + Sprint 2 (`PRP-CAP-025`–`029`)
+**Status:** Aktiv produktretning — oppdatert etter fullført EPIC 4 (Food Inventory, Lifecycle & Proactive Alerts) og klar for planlegging av EPIC 5 (Recipes & Meal Planning)  
+**Dato:** 2026-12-01  
+**Referanse:** `v0.1.0-rc.1` («Find My Stuff» MVP) + Sprint 1 (`PRP-CAP-002`, `014`, `018`, `023A`, `024A`) + Sprint 2 (`PRP-CAP-025`–`029`) + Sprint 3 (`PRP-CAP-013`, `021`, `030`, `031`, `PRP-UX-002`) + EPIC 3 (`PRP-CAP-005`, `032`) + EPIC 4 (`PRP-CAP-033`, `PRP-CAP-020`) + [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md)
 
 ## 1. Produktvisjon
 
-PRP skal hjelpe mennesker med å forstå, finne, organisere og anvende ressursene de disponerer, med minst mulig administrativt arbeid. Ressursoversikten bygges gradvis når brukeren registrerer, anskaffer, flytter, bruker og avhender ressurser. PRP skal være nyttig før oversikten er komplett.
+PRP skal hjelpe mennesker og husholdninger med å forstå, finne, organisere, anvende og planlegge ressursene de disponerer, med minst mulig administrativt arbeid. På tvers av fire kjerneområder — **Assets** (fysiske eiendeler), **Tasks & KCS** (tid, arbeid og kunnskap), og planlagt videreutvikling innen **Food** (matvarer, måltider og ernæring) og **Economy** (penger, forpliktelser og eierkostnader), bundet sammen av **Shopping & Procurement** — bygges ressursoversikten gradvis gjennom hverdagslige handlinger. PRP skal være nyttig før oversikten er komplett, og på sikt bevege seg fra å være et **System of Record** til også å være et **System of Planning**.
+
+*(Utvidet flerdomene-retning for Food og Economy er dokumentert som retningsgivende utredning i [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md), ikke som en umiddelbar sprintforpliktelse.)*
 
 **Kjerneproblem:** Tradisjonell inventarisering forutsetter at brukeren utfører omfattende datainnsamling først, før verdien av registeret blir synlig. For mange husholdninger er denne startkostnaden for høy, og informasjonen forfaller dersom registeret krever kontinuerlig manuell vedlikehold.
 
@@ -62,12 +64,23 @@ PRP skal på sikt kunne bruke informasjon fra eksisterende tjenester og arbeidsf
 
 ### 2.5 Konsistent UX-kontrakt på tvers av moduler (`UX-1`–`UX-4`)
 
-Alle moduler i PRP (Lager/Containere, Oppgaver/KCS, og fremtidig innkjøp/restock) skal dele det samme interaksjonsmønsteret slik at brukeren aldri må gjette hvordan ting opprettes eller redigeres:
+Alle moduler i PRP (Lager/Containere, Oppgaver/KCS, Handleliste/Restock, Mat & Holdbarhet og Maler) deler det samme interaksjonsmønsteret slik at brukeren aldri må gjette hvordan ting opprettes eller redigeres:
 
 - **`UX-1` (Progressiv registrering — `P1`):** Alle opprettelsesflyter skal støtte 1-felts Hurtigregistrering (`Enter`) **og** ha en umiddelbart tilgjengelig knapp/utvidelse for flere detaljer (*«+ Detaljer»* / *«Advanced properties»*) i samme arbeidsflyt.
-- **`UX-2` (Dobbelttilgang til redigering):** Alle rader og kort (`Container`, `Item`, `TaskInstance`, `TaskDefinition`) skal åpne sitt redigeringsvindu både ved **dobbeltklikk** (`onDoubleClick`) og via en eksplisitt **`Edit` / `Rediger`-knapp** (som stopper klikk-forplantning), med en diskret hjelpetekst i visningen.
+- **`UX-2` (Dobbelttilgang til redigering):** Alle rader og kort (`Container`, `Item`, `TaskInstance`, `TaskDefinition`, `ProcurementItem`, `ItemTemplate`) skal åpne sitt redigeringsvindu både ved **dobbeltklikk** (`onDoubleClick`) og via en eksplisitt **`Edit` / `Rediger`-knapp** (som stopper klikk-forplantning), med en diskret hjelpetekst i visningen.
 - **`UX-3` (Modal- og tastaturlikhet):** Alle modaler skal lukkes med `Escape`, auto-fokusere hovedfeltet ved åpning og beskytte mot dobbeltinnsending.
 - **`UX-4` (Enkeltklikk vs. dobbeltklikk):** Enkeltklikk velger eller filtrerer kontekst; dobbeltklikk åpner egenskapsvinduet.
+
+### 2.6 Utvidede designprinsipper (flerdomene og planlegging)
+
+Når PRP utvides fra rent lager/oppgaver mot tverrgående anskaffelse, Food og Economy, gjelder i tillegg følgende retningsgivende designprinsipper (se [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md)):
+
+- **Skille intensjoner fra faktiske hendelser:** Planlagte kjøp, måltider, oppgaver og budsjetter skal aldri forurense eller endre bekreftet beholdning og gjennomført historikk.
+- **Gjøre usikkerhet eksplisitt:** Støtt flere presisjonsnivåer (bekreftet mengde, estimert mengde, kun tilgjengelighet, ubekreftet) og eksplisitt tidsstemplede saldobilder.
+- **Planlegging uten komplette data — uten falsk trygghet:** En modul skal gi verdi selv med delvis registrering; samtidig behandles ukjent informasjon alltid som *ukjent*, aldri som *bekreftet trygg* (særlig for allergener).
+- **Optimalisere på tvers uten tett kobling:** Domenene deler normaliserte fakta og et felles anskaffelsesløp (`Procurement`), med 1-klikks steg-komprimering og mobil-først-ergonomi i butikk og på kjøkken.
+- **Bevare individuelt personvern i delte `Space`-miljøer:** Delt fysisk `Space` gir ikke automatisk innsyn i privatøkonomi eller personlige kostholdsprofiler; append-only `events` må støtte eksplisitt synlighetskontroll (`SPACE` | `PRIVATE`).
+- **Selvstendig modulverdi og eksakte domenekontrakter:** Hver modul skal fungere alene; økonomiske beløp lagres med eksakte desimaler/minste valutaenhet + eksplisitt valuta, og blandes aldri med poeng i `RewardLedger`.
 
 ## 3. Prioritering: nyttig datadekning fremfor maks metadata per objekt
 
@@ -96,6 +109,8 @@ Brukerreise: «Jeg står i boden, har valgt en hylle eller eske og vil registrer
 - **Mottar varer:** Ordre og kvitteringer gir mulige nye ressurser; samme varelinje importeres ikke to ganger.
 - **Forbruker eller avhender:** Registreringen blir korrigert når beholdningen endres (inkl. automatisk trekk av forbruksmateriell når vedlikeholds- eller husarbeidsoppgaver fullføres).
 - **Utfører vedlikehold og husarbeid (KCS):** Oppretter en oppgave med kun tittel (`DRAFT`), utfører kjedede steg (f.eks. klesvask → oppheng → bretting), dokumenterer fallgruver og faktisk tid underveis ved fullføring (`VERIFIED`), og tjener rettferdige poeng i en uforanderlig logg.
+- **Planlegger mat og reduserer svinn (fremtidig Food):** Kombinerer tilgjengelige varer, holdbarhet og enkle oppskrifter til handleliste og 1-klikks oppdatering av beholdning uten å kreve nøyaktig veiing av hvert pålegg.
+- **Forstår forpliktelser og eierkostnad (fremtidig Economy):** Synliggjør faste forpliktelser, fremtidige anskaffelsesbehov og *Total Cost of Ownership* på eiendeler uten å kreve full kontoføring eller bankintegrasjon.
 - **Beriker:** Et grovt størrelsesanslag kan senere suppleres med målt bredde/høyde/dybde og kilde.
 
 Dette er scenarioer og hypoteser, ikke leveranseforpliktelser.
@@ -117,11 +132,14 @@ Unngå å behandle vilkårlige mål, som «5 sekunder per objekt», som dokument
 
 ## 7. Prosjektforankring
 
-I `v0.1.0-rc.1`-grunnmuren finnes Space-isolerte ressurser, et containerhierarki, Item-CRUD, søk og append-only audit-hendelser. Videre er følgende levert og verifisert i kodebasen (`147` beståtte backend-tester):
+I `v0.1.0-rc.1`-grunnmuren finnes Space-isolerte ressurser, et containerhierarki, Item-CRUD, søk og append-only audit-hendelser. Videre er følgende levert og verifisert i kodebasen (`166` beståtte backend-tester):
 - **Quick Capture & Sprint 1:** Hurtigregistrering i valgt container (`PRP-CAP-001`, `AddItemModal.tsx`, `tests/test_quick_capture.py`), progressiv berikelse (`PRP-CAP-002`), full livssyklus i bruk (`PRP-CAP-014`), batch-innliming (`PRP-CAP-018`), automatiske kategori-ikoner (`PRP-CAP-023A`) og klikkbare KCS-/dokumentasjonslenker (`PRP-CAP-024A`).
 - **Sprint 2 — Oppgave-, Kunnskaps- (KCS), Kjede- og Belønningssystem (`PRP-CAP-025`–`PRP-CAP-029`):** Hurtigregistrering av oppgaver (`DRAFT`), innebygd KCS-forbedring ved fullføring (`TaskCompletionModal.tsx`), `FIXED`/`FLOATING`/`TRIGGER`-gjentakelse, DAG-validerte oppgavekjeder (`TaskBoardView.tsx`), rettferdig fordeling med uforanderlig `RewardLedger`, samt direkte ressurskobling som automatisk trekker brukt forbruksmateriell fra `Item.quantity`.
+- **Sprint 3 — UX-paritet, Kontekstbro, Maler & Guidet Plassering (`PRP-CAP-030`, `PRP-UX-002`, `PRP-CAP-031`, `PRP-CAP-021`, `PRP-CAP-013`):** Strukturert oppgavemal-editor (`TaskDefinitionModal.tsx`), global togglebar `RewardLedger` og «Mer»-meny i header, toveis kontekstbro mellom Lager og Oppgaver (`tests/test_context_bridge.py`), gjenbrukbare `ItemTemplate`-blueprints med 1-klikks utfylling og «Lagre som mal» (`006_item_templates`), samt guidet plassering (*«Plasser i»* / *«Vis alt»* med *«Passer ikke»*-forklaringer og maskinlesbare `error_code`-svar, `tests/test_sprint3_completion.py`).
+- **EPIC 3 — Resource Acquisition & Restock (`PRP-CAP-005`, `PRP-CAP-032`):** Delt transaksjonssikkert `inventory_service`, enhetsnormalisering (`unit_service`), ren `Decimal`-presisjon på `Item.quantity`, `shopping_trips` + `procurement_items` (`005_procurement_restock`), automatiske idempotente restock-forslag fra oppgaveforbruk og lav beholdning, samt mobil-først handleliste med offline-kø og 1-klikks «Fullfør handletur» (`tests/test_procurement.py`).
+- **EPIC 4 — Food Inventory, Lifecycle & Proactive Alerts (`PRP-CAP-033`, `PRP-CAP-020`):** Domeneklassifisering (`domain`: `ASSET | CONSUMABLE | FOOD`) og støyfiltrering i søk/visning, presisjonsnivåer (`CONFIRMED | ESTIMATED | AVAILABLE_ONLY | UNCONFIRMED`), generisk ingrediensidentitet og multi-lot FEFO-trekk/restock harmonisert med `ItemTemplate` (`007_food_inventory_lifecycle`), hard sikkerhetsinvariant for allergener (`UNKNOWN` inntil eksplisitt verifisert), dedikert 4. primærfane (`Mat & Holdbarhet` / mobil `Mat`) med eget matsvinn-skille (`FOOD_WASTED`) samt delt proaktiv varslingsmotor (`lifecycle_service`) for utløp, garanti og service med 1-klikks oppgaveopprettelse (`tests/test_epic4_food_lifecycle.py`).
 
-Den eksisterende Home Assistant-importen er fortsatt et avgrenset spesialtilfelle, **ikke** et generelt integrasjonsrammeverk. Nye funksjoner skal gjenbruke den etablerte `space_id`-isolasjonen, autorisasjonen, API-ene og eventreglene. Se [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md) og [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md).
+Den eksisterende Home Assistant-importen er fortsatt et avgrenset spesialtilfelle, **ikke** et generelt integrasjonsrammeverk. Nye funksjoner skal gjenbruke den etablerte `space_id`-isolasjonen, autorisasjonen, API-ene og eventreglene. Se [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md), [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) og [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md).
 
 ---
 

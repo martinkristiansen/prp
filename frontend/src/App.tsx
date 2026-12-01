@@ -13,6 +13,8 @@ import {
   Activity,
   ListChecks,
   Trophy,
+  ShoppingCart,
+  Utensils,
 } from 'lucide-react';
 import {
   ContainerTree as ContainerTreeNode,
@@ -24,6 +26,7 @@ import {
   CurrentUser,
   RewardSummary,
   TaskContextFilter,
+  ProcurementSummary,
 } from './types/domain';
 import {
   fetchContainerTree,
@@ -34,6 +37,8 @@ import {
 } from './api/containers';
 import { fetchCurrentUser } from './api/auth';
 import { fetchRewardSummary, seedHouseholdTasks } from './api/tasks';
+import { createProcurementItem, fetchProcurementItems } from './api/procurement';
+import { fetchFoodOverview } from './api/food';
 import { ContainerTree } from './components/ContainerTree';
 import { ContainerDetail } from './components/ContainerDetail';
 import { ActivityFeed } from './components/ActivityFeed';
@@ -43,6 +48,9 @@ import { AddContainerModal } from './components/AddContainerModal';
 import { HAImportModal } from './components/HAImportModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { TaskBoardView } from './components/TaskBoardView';
+import { ProcurementView } from './components/ProcurementView';
+import { FoodView } from './components/FoodView';
+import { ItemTemplatesModal } from './components/ItemTemplatesModal';
 import { flattenContainerTree, canDropOnContainer } from './utils/hierarchy';
 
 // Default development Space UUID
@@ -108,10 +116,15 @@ export const App: React.FC = () => {
   const [isAddRootOpen, setIsAddRootOpen] = useState(false);
   const [isHAImportOpen, setIsHAImportOpen] = useState(false);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
-  const [activeModule, setActiveModule] = useState<'inventory' | 'tasks'>('inventory');
+  const [activeModule, setActiveModule] = useState<'inventory' | 'food' | 'tasks' | 'procurement'>('inventory');
   const [taskContextFilter, setTaskContextFilter] = useState<TaskContextFilter | null>(null);
+  const [procurementRefreshCounter, setProcurementRefreshCounter] = useState<number>(0);
+  const [procurementSummary, setProcurementSummary] = useState<ProcurementSummary | null>(null);
+  const [foodRefreshCounter, setFoodRefreshCounter] = useState<number>(0);
+  const [foodAttentionCount, setFoodAttentionCount] = useState<number>(0);
 
   // Sync dark mode class on root html element and persist preference
   useEffect(() => {
@@ -270,6 +283,34 @@ export const App: React.FC = () => {
     setActiveModule('tasks');
   }, []);
 
+  const loadProcurementSummary = useCallback(async (targetSpaceId: string) => {
+    const trimmed = targetSpaceId.trim();
+    if (!trimmed) {
+      setProcurementSummary(null);
+      return;
+    }
+    try {
+      const res = await fetchProcurementItems(trimmed, { activeOnly: true });
+      setProcurementSummary(res.summary);
+    } catch {
+      // ignore non-critical badge refresh errors
+    }
+  }, []);
+
+  const loadFoodAttention = useCallback(async (targetSpaceId: string) => {
+    const trimmed = targetSpaceId.trim();
+    if (!trimmed) {
+      setFoodAttentionCount(0);
+      return;
+    }
+    try {
+      const ov = await fetchFoodOverview(trimmed);
+      setFoodAttentionCount((ov.summary?.overdue_count || 0) + (ov.summary?.critical_count || 0));
+    } catch {
+      // ignore non-critical badge refresh errors
+    }
+  }, []);
+
   // Load authenticated user & rewards summary for the active space
   const loadAuthAndRewards = useCallback(async (targetSpaceId: string) => {
     const trimmed = targetSpaceId.trim();
@@ -324,10 +365,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     setCurrentUser(null);
     setRewardSummary(null);
+    setProcurementSummary(null);
+    setFoodAttentionCount(0);
     setTaskContextFilter(null);
     pendingSelectItemIdRef.current = null;
     loadAuthAndRewards(spaceId);
-  }, [spaceId, loadAuthAndRewards]);
+    loadProcurementSummary(spaceId);
+    loadFoodAttention(spaceId);
+  }, [spaceId, loadAuthAndRewards, loadProcurementSummary, loadFoodAttention]);
 
   // When selected container changes, fetch its details
   useEffect(() => {
@@ -359,11 +404,15 @@ export const App: React.FC = () => {
         loadTree(spaceId),
         targetId ? loadDetail(spaceId, targetId) : Promise.resolve(),
         loadRewards(spaceId),
+        loadProcurementSummary(spaceId),
+        loadFoodAttention(spaceId),
       ]);
       setActivityRefreshCounter((c) => c + 1);
       setTaskRefreshCounter((c) => c + 1);
+      setProcurementRefreshCounter((c) => c + 1);
+      setFoodRefreshCounter((c) => c + 1);
     },
-    [loadTree, loadDetail, loadRewards, spaceId, selectedContainerId]
+    [loadTree, loadDetail, loadRewards, loadProcurementSummary, loadFoodAttention, spaceId, selectedContainerId]
   );
 
   // Refresh triggered by TaskBoardView mutations (avoids re-triggering TaskBoardView's own loadAll)
@@ -372,9 +421,37 @@ export const App: React.FC = () => {
       loadTree(spaceId),
       selectedContainerId ? loadDetail(spaceId, selectedContainerId) : Promise.resolve(),
       loadRewards(spaceId),
+      loadProcurementSummary(spaceId),
+      loadFoodAttention(spaceId),
     ]);
     setActivityRefreshCounter((c) => c + 1);
-  }, [loadTree, loadDetail, loadRewards, spaceId, selectedContainerId]);
+    setProcurementRefreshCounter((c) => c + 1);
+    setFoodRefreshCounter((c) => c + 1);
+  }, [loadTree, loadDetail, loadRewards, loadProcurementSummary, loadFoodAttention, spaceId, selectedContainerId]);
+
+  const handleProcurementActivity = useCallback(async () => {
+    await Promise.all([
+      loadTree(spaceId),
+      selectedContainerId ? loadDetail(spaceId, selectedContainerId) : Promise.resolve(),
+      loadProcurementSummary(spaceId),
+      loadFoodAttention(spaceId),
+    ]);
+    setActivityRefreshCounter((c) => c + 1);
+    setTaskRefreshCounter((c) => c + 1);
+    setFoodRefreshCounter((c) => c + 1);
+  }, [loadTree, loadDetail, loadProcurementSummary, loadFoodAttention, spaceId, selectedContainerId]);
+
+  const handleFoodActivity = useCallback(async () => {
+    await Promise.all([
+      loadTree(spaceId),
+      selectedContainerId ? loadDetail(spaceId, selectedContainerId) : Promise.resolve(),
+      loadProcurementSummary(spaceId),
+      loadFoodAttention(spaceId),
+    ]);
+    setActivityRefreshCounter((c) => c + 1);
+    setTaskRefreshCounter((c) => c + 1);
+    setProcurementRefreshCounter((c) => c + 1);
+  }, [loadTree, loadDetail, loadProcurementSummary, loadFoodAttention, spaceId, selectedContainerId]);
 
   const handleRewardRedeemed = useCallback(async () => {
     await loadRewards(spaceId);
@@ -434,6 +511,38 @@ export const App: React.FC = () => {
 
   const canWrite = currentUser ? currentUser.capabilities.includes('space:write') : true;
   const canImportHA = currentUser ? currentUser.capabilities.includes('space:import') : true;
+
+  const activeProcurementCount = useMemo(() => {
+    if (!procurementSummary) return 0;
+    return (
+      procurementSummary.suggested_count +
+      procurementSummary.planned_count +
+      procurementSummary.in_cart_count
+    );
+  }, [procurementSummary]);
+
+  const handleAddToProcurement = useCallback(
+    async (item: Item) => {
+      try {
+        await createProcurementItem(spaceId, {
+          title: item.name,
+          unit: item.unit || 'pcs',
+          quantity: 1,
+          status: 'PLANNED',
+          source: 'MANUAL',
+          linked_item_id: item.id,
+          preferred_container_id: item.container_id,
+        });
+        showToast(`"${item.name}" lagt til på handlelisten.`, 'success');
+        await loadProcurementSummary(spaceId);
+        setProcurementRefreshCounter((c) => c + 1);
+        setActivityRefreshCounter((c) => c + 1);
+      } catch (err: any) {
+        showToast(err.message || 'Kunne ikke legge til på handleliste', 'error');
+      }
+    },
+    [spaceId, showToast, loadProcurementSummary]
+  );
 
   const handleCreateRootContainer = async (payload: CreateContainerPayload) => {
     const newContainer = await createContainer(spaceId, payload);
@@ -517,19 +626,19 @@ export const App: React.FC = () => {
           <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs shrink-0">
             <Boxes className="w-5 h-5" />
           </div>
-          <div className="hidden xl:block shrink-0">
+          <div className="hidden 2xl:block shrink-0">
             <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap">
               Personal Resource Planner
             </h1>
-            <p className="hidden 2xl:block text-[11px] text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
-              Physical Asset & Container Tracking
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
+              Physical Asset &amp; Container Tracking
             </p>
           </div>
 
-          {/* Primary Module Switcher */}
+          {/* Primary Module Switcher (Desktop/Tablet) */}
           <div
             data-testid="module-switcher"
-            className="ml-1 2xl:ml-3 flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs shrink-0"
+            className="hidden md:flex ml-1 2xl:ml-3 items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs shrink-0"
           >
             <button
               type="button"
@@ -541,7 +650,28 @@ export const App: React.FC = () => {
               }`}
             >
               <Boxes className="w-3.5 h-3.5 shrink-0" />
-              <span>Lager & Bokser</span>
+              <span>Lager &amp; Bokser</span>
+            </button>
+            <button
+              type="button"
+              data-testid="module-tab-food"
+              onClick={() => setActiveModule('food')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition-colors ${
+                activeModule === 'food'
+                  ? 'bg-white dark:bg-slate-900 text-lime-600 dark:text-lime-400 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Utensils className="w-3.5 h-3.5 shrink-0" />
+              <span>Mat &amp; Holdbarhet</span>
+              {foodAttentionCount > 0 && (
+                <span
+                  data-testid="food-badge-count"
+                  className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300"
+                >
+                  {foodAttentionCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -553,7 +683,28 @@ export const App: React.FC = () => {
               }`}
             >
               <ListChecks className="w-3.5 h-3.5 shrink-0" />
-              <span>Oppgaver & KCS</span>
+              <span>Oppgaver &amp; KCS</span>
+            </button>
+            <button
+              type="button"
+              data-testid="module-tab-procurement"
+              onClick={() => setActiveModule('procurement')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition-colors ${
+                activeModule === 'procurement'
+                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+              <span>Handleliste</span>
+              {activeProcurementCount > 0 && (
+                <span
+                  data-testid="procurement-badge-count"
+                  className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300"
+                >
+                  {activeProcurementCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -660,6 +811,7 @@ export const App: React.FC = () => {
             onRefreshAll={() => handleRefresh()}
             onOpenHAImport={() => setIsHAImportOpen(true)}
             onSeedCatalog={handleSeedCatalog}
+            onOpenItemTemplates={() => setIsTemplatesOpen(true)}
           />
         </div>
       </header>
@@ -758,10 +910,29 @@ export const App: React.FC = () => {
                 taskRefreshTrigger={taskRefreshCounter}
                 onTaskActivity={handleTaskActivity}
                 onNavigateToTasks={handleNavigateToTasks}
+                onAddToProcurement={canWrite ? handleAddToProcurement : undefined}
+                onOpenTemplatesModal={() => setIsTemplatesOpen(true)}
+                onTemplateChanged={() => setActivityRefreshCounter((c) => c + 1)}
               />
             </main>
           </>
-        ) : (
+        ) : activeModule === 'food' ? (
+          <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
+            <FoodView
+              spaceId={spaceId}
+              allContainers={allContainers}
+              canWrite={canWrite}
+              refreshTrigger={foodRefreshCounter}
+              selectedItemId={selectedItem?.id || null}
+              onSelectItem={(item) => setSelectedItem(item)}
+              onShowToast={showToast}
+              onFoodActivity={handleFoodActivity}
+              onAddToProcurement={canWrite ? handleAddToProcurement : undefined}
+              onOpenTemplatesModal={() => setIsTemplatesOpen(true)}
+              onRefreshTree={() => loadTree(spaceId)}
+            />
+          </main>
+        ) : activeModule === 'tasks' ? (
           <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
             <TaskBoardView
               spaceId={spaceId}
@@ -772,6 +943,18 @@ export const App: React.FC = () => {
               contextFilter={taskContextFilter}
               onClearContextFilter={() => setTaskContextFilter(null)}
               onNavigateToInventory={handleNavigateToInventory}
+            />
+          </main>
+        ) : (
+          <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
+            <ProcurementView
+              spaceId={spaceId}
+              allContainers={allContainers}
+              canWrite={canWrite}
+              refreshTrigger={procurementRefreshCounter}
+              onShowToast={showToast}
+              onProcurementActivity={handleProcurementActivity}
+              onSummaryChange={setProcurementSummary}
             />
           </main>
         )}
@@ -807,6 +990,78 @@ export const App: React.FC = () => {
           />
         )}
       </div>
+
+      {/* Mobile Bottom Navigation Bar (1-handed switching on small viewports) */}
+      <nav
+        aria-label="Mobilnavigasjon"
+        data-testid="mobile-bottom-nav"
+        className="md:hidden shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 text-[11px] font-semibold z-20"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveModule('inventory')}
+          className={`flex flex-col items-center justify-center gap-0.5 py-2.5 transition-colors ${
+            activeModule === 'inventory'
+              ? 'text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/30'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Boxes className="w-4 h-4" />
+          <span>Lager</span>
+        </button>
+        <button
+          type="button"
+          data-testid="mobile-tab-food"
+          onClick={() => setActiveModule('food')}
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 transition-colors ${
+            activeModule === 'food'
+              ? 'text-lime-600 dark:text-lime-400 bg-lime-50/50 dark:bg-lime-950/30'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <div className="relative">
+            <Utensils className="w-4 h-4" />
+            {foodAttentionCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[16px] text-center text-[9px] font-bold rounded-full bg-amber-600 text-white">
+                {foodAttentionCount}
+              </span>
+            )}
+          </div>
+          <span>Mat</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveModule('tasks')}
+          className={`flex flex-col items-center justify-center gap-0.5 py-2.5 transition-colors ${
+            activeModule === 'tasks'
+              ? 'text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/30'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <ListChecks className="w-4 h-4" />
+          <span>Oppgaver</span>
+        </button>
+        <button
+          type="button"
+          data-testid="mobile-tab-procurement"
+          onClick={() => setActiveModule('procurement')}
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 transition-colors ${
+            activeModule === 'procurement'
+              ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/30'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <div className="relative">
+            <ShoppingCart className="w-4 h-4" />
+            {activeProcurementCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[16px] text-center text-[9px] font-bold rounded-full bg-emerald-600 text-white">
+                {activeProcurementCount}
+              </span>
+            )}
+          </div>
+          <span>Handleliste</span>
+        </button>
+      </nav>
 
       {/* Floating Success/Error Notification Toast */}
       {toast && (
@@ -858,6 +1113,17 @@ export const App: React.FC = () => {
         onClose={() => setIsGlobalSearchOpen(false)}
         spaceId={spaceId}
         onSelectItem={handleSelectSearchResult}
+      />
+
+      {/* Reusable Item Templates / Blueprints Modal (PRP-CAP-021) */}
+      <ItemTemplatesModal
+        isOpen={isTemplatesOpen}
+        spaceId={spaceId}
+        allContainers={allContainers}
+        canWrite={canWrite}
+        onClose={() => setIsTemplatesOpen(false)}
+        onShowToast={showToast}
+        onTemplatesChanged={() => setActivityRefreshCounter((c) => c + 1)}
       />
     </div>
   );

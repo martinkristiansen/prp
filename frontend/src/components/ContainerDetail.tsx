@@ -21,6 +21,7 @@ import {
   Minus,
   ArchiveRestore,
   Wrench,
+  ShoppingCart,
 } from 'lucide-react';
 import {
   ContainerDetail as ContainerDetailType,
@@ -42,6 +43,7 @@ import { MoveContainerModal } from './MoveContainerModal';
 import { EditItemModal } from './EditItemModal';
 import { MoveItemModal } from './MoveItemModal';
 import { ContainerTasksSection } from './ContainerTasksSection';
+import { LifecycleAlertsBanner } from './LifecycleAlertsBanner';
 import {
   createContainer,
   createItem,
@@ -77,6 +79,9 @@ interface ContainerDetailProps {
   taskRefreshTrigger?: number;
   onTaskActivity?: () => void | Promise<void>;
   onNavigateToTasks?: (filter: TaskContextFilter) => void;
+  onAddToProcurement?: (item: Item) => void | Promise<void>;
+  onOpenTemplatesModal?: () => void;
+  onTemplateChanged?: () => void | Promise<void>;
 }
 
 function getContainerTypeBadge(type: ContainerType) {
@@ -261,12 +266,15 @@ const SubContainerCard: React.FC<SubContainerCardProps> = ({
       <div className="flex items-center gap-1.5 shrink-0">
         {isDragOver && dropValidation?.valid && (
           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shadow-xs">
-            Drop here
+            Plasser her
           </span>
         )}
         {isDragOver && !dropValidation?.valid && !dropValidation?.isNoOp && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-xs">
-            Invalid
+          <span
+            title={dropValidation?.reason || 'Passer ikke'}
+            className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-xs"
+          >
+            Passer ikke
           </span>
         )}
         <ArrowRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-blue-500 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all" />
@@ -294,6 +302,9 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   taskRefreshTrigger = 0,
   onTaskActivity,
   onNavigateToTasks,
+  onAddToProcurement,
+  onOpenTemplatesModal,
+  onTemplateChanged,
 }) => {
   const [isAddContainerOpen, setIsAddContainerOpen] = useState(false);
   const [isEditContainerOpen, setIsEditContainerOpen] = useState(false);
@@ -303,6 +314,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [itemSearch, setItemSearch] = useState('');
   const [showInactiveItems, setShowInactiveItems] = useState(false);
+  const [hideFoodInMixedContainer, setHideFoodInMixedContainer] = useState(false);
   const [updatingQuantityId, setUpdatingQuantityId] = useState<string | null>(null);
   const [isHeaderDragOver, setIsHeaderDragOver] = useState(false);
   const [isParentPillDragOver, setIsParentPillDragOver] = useState(false);
@@ -330,6 +342,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     setMovingItem(null);
     setIsHeaderDragOver(false);
     setIsParentPillDragOver(false);
+    setHideFoodInMixedContainer(false);
     setLinkedTaskCounts({ totalContainerTasks: 0, byAssetId: {} });
   }, [container?.id, spaceId]);
 
@@ -379,9 +392,15 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const inactiveItemsCount = allStoredItems.filter((item) =>
     isInactiveItemStatus(item.status)
   ).length;
+  const hasMixedDomains =
+    allStoredItems.some((item) => item.domain === 'FOOD') &&
+    allStoredItems.some((item) => (item.domain || 'ASSET') !== 'FOOD');
 
   const filteredItems = allStoredItems.filter((item) => {
     const isHighlighted = item.id === highlightItemId;
+    if (hideFoodInMixedContainer && !isHighlighted && item.domain === 'FOOD') {
+      return false;
+    }
     if (!showInactiveItems && !itemSearch && !isHighlighted && isInactiveItemStatus(item.status)) {
       return false;
     }
@@ -682,6 +701,17 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         </div>
       )}
 
+      {/* Container-level Proactive Lifecycle & Service Alerts (PRP-CAP-020) */}
+      <LifecycleAlertsBanner
+        spaceId={spaceId}
+        domain="ALL"
+        containerId={container.id}
+        compact
+        refreshTrigger={taskRefreshTrigger}
+        onShowToast={onShowToast}
+        onTaskCreated={onTaskActivity}
+      />
+
       {/* Stored Items Section */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col shrink-0 overflow-hidden">
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/40">
@@ -700,6 +730,20 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
           {/* Search & Inactive Lifecycle Filter */}
           {container.items && container.items.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+              {hasMixedDomains && (
+                <button
+                  type="button"
+                  onClick={() => setHideFoodInMixedContainer((prev) => !prev)}
+                  data-testid="toggle-hide-food-btn"
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors ${
+                    hideFoodInMixedContainer
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <span>{hideFoodInMixedContainer ? 'Vis matvarer' : 'Skjul matvarer'}</span>
+                </button>
+              )}
               {inactiveItemsCount > 0 && (
                 <button
                   type="button"
@@ -829,6 +873,37 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                           >
                             {item.status}
                           </span>
+                          {item.domain === 'FOOD' && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-lime-50 dark:bg-lime-950/60 text-lime-700 dark:text-lime-300 border border-lime-200 dark:border-lime-800">
+                              FOOD
+                            </span>
+                          )}
+                          {item.precision_level && item.precision_level !== 'CONFIRMED' && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              {item.precision_level === 'ESTIMATED' && item.item_metadata?.estimated_percent != null
+                                ? `~${item.item_metadata.estimated_percent}%`
+                                : item.precision_level === 'AVAILABLE_ONLY'
+                                ? 'Har på lager'
+                                : 'Ubekreftet'}
+                            </span>
+                          )}
+                          {item.item_metadata?.opened && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                              Åpnet
+                            </span>
+                          )}
+                          {(item.item_metadata?.expiry_date ||
+                            item.item_metadata?.next_service_date ||
+                            item.item_metadata?.warranty_until) && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                              <Calendar className="w-2.5 h-2.5 text-amber-500" />
+                              {item.item_metadata?.expiry_date
+                                ? `Utløp: ${item.item_metadata.expiry_date}`
+                                : item.item_metadata?.next_service_date
+                                ? `Service: ${item.item_metadata.next_service_date}`
+                                : `Garanti: ${item.item_metadata.warranty_until}`}
+                            </span>
+                          )}
                           {docLink && (
                             <a
                               href={docLink.url}
@@ -953,8 +1028,25 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                         </button>
                       </div>
 
-                      {/* Item Actions: Edit & Move */}
+                      {/* Item Actions: Add to Shopping List, Edit & Move */}
                       <div className="flex items-center gap-1.5">
+                        {onAddToProcurement && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onAddToProcurement(item);
+                            }}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            data-testid={`add-to-procurement-${item.id}`}
+                            className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:border-emerald-300 dark:hover:border-emerald-700 text-slate-700 dark:text-slate-200 transition-colors shadow-2xs"
+                            title="Legg på handleliste"
+                            aria-label={`Legg ${item.name} på handleliste`}
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          </button>
+                        )}
+
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1042,6 +1134,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         containerPath={fullContainerPath}
         containerCode={container.code}
         containerId={container.id}
+        spaceId={spaceId}
+        onOpenTemplatesModal={onOpenTemplatesModal}
       />
 
       <EditItemModal
@@ -1049,6 +1143,9 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         onClose={() => setEditingItem(null)}
         onSubmit={handleUpdateItem}
         item={editingItem}
+        spaceId={spaceId}
+        onShowToast={onShowToast}
+        onTemplateCreated={onTemplateChanged}
       />
 
       <MoveItemModal

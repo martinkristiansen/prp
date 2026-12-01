@@ -44,6 +44,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const [query, setQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
+  const [domainScope, setDomainScope] = useState<'NON_FOOD' | 'FOOD' | 'ALL'>('NON_FOOD');
   const [results, setResults] = useState<ItemSearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -60,19 +61,22 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       setQuery('');
       setSelectedTag('');
       setSelectedStatus('');
+      setDomainScope('NON_FOOD');
       setResults([]);
     }
   }, [isOpen]);
 
   // Execute search API call
   const performSearch = useCallback(
-    async (q: string, tag: string, status: string) => {
+    async (q: string, tag: string, status: string, scope: 'NON_FOOD' | 'FOOD' | 'ALL') => {
       setIsLoading(true);
       try {
         const data = await searchItems(spaceId, {
           q: q.trim() || undefined,
           tag: tag.trim() || undefined,
           status: status.trim() || undefined,
+          domain: scope === 'FOOD' ? 'FOOD' : undefined,
+          exclude_domain: scope === 'NON_FOOD' ? 'FOOD' : undefined,
         });
         setResults(data);
         setSelectedIndex(0);
@@ -95,13 +99,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     }
 
     searchTimeoutRef.current = setTimeout(() => {
-      performSearch(query, selectedTag, selectedStatus);
+      performSearch(query, selectedTag, selectedStatus, domainScope);
     }, 200);
 
     return () => {
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     };
-  }, [query, selectedTag, selectedStatus, isOpen, performSearch]);
+  }, [query, selectedTag, selectedStatus, domainScope, isOpen, performSearch]);
 
   // Keyboard navigation inside modal
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -166,6 +170,33 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
         {/* Quick Filter Badges */}
         <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto text-xs shrink-0">
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+            Domene:
+          </span>
+          {(
+            [
+              { key: 'NON_FOOD', label: 'Eiendeler & Forbruk', testId: 'search-domain-non-food' },
+              { key: 'FOOD', label: 'Kun matvarer', testId: 'search-domain-food' },
+              { key: 'ALL', label: 'Inkluder alt', testId: 'search-domain-all' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              data-testid={opt.testId}
+              onClick={() => setDomainScope(opt.key)}
+              className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors shrink-0 ${
+                domainScope === opt.key
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+
+          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
+
           <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
             Status:
           </span>

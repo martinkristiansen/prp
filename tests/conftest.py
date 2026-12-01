@@ -83,6 +83,9 @@ from app.models import (
     TaskFollowUpRule,
     TaskInstance,
     RewardLedger,
+    ShoppingTrip,
+    ProcurementItem,
+    ItemTemplate,
 )
 
 app.database.engine = test_engine

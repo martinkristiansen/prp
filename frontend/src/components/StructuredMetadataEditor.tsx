@@ -25,8 +25,20 @@ const KNOWN_STRUCTURED_KEYS = new Set([
   'doc_url',
   'doc_title',
   'warranty_until',
+  'next_service_date',
+  'expiry_date',
+  'expiry_kind',
   'dimensions_mm',
   'mass_g',
+  'restock_threshold',
+  'opened',
+  'opened_at',
+  'estimated_percent',
+  'allergens',
+  'allergens_verified',
+  'ingredient_key',
+  'food_category',
+  'perishable',
 ]);
 
 function safeParseObject(raw: string): Record<string, any> | null {
@@ -232,7 +244,7 @@ export const StructuredMetadataEditor: React.FC<StructuredMetadataEditorProps> =
                 className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1"
               >
                 <Calendar className="w-3 h-3 text-slate-400" />
-                Warranty / Service / Expiry Date
+                Warranty Until
               </label>
               <input
                 id={`${idPrefix}-warranty`}
@@ -241,6 +253,110 @@ export const StructuredMetadataEditor: React.FC<StructuredMetadataEditorProps> =
                 onChange={(e) => updateField('warranty_until', e.target.value)}
                 className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
               />
+            </div>
+          </div>
+
+          {/* Row 2b: Lifecycle Service & Expiry Dates (PRP-CAP-020 / EPIC 4) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label
+                htmlFor={`${idPrefix}-next-service`}
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1"
+              >
+                <Calendar className="w-3 h-3 text-amber-500" />
+                Next Service Date
+              </label>
+              <input
+                id={`${idPrefix}-next-service`}
+                data-testid={`${idPrefix}-next-service-date`}
+                type="date"
+                value={activeObj.next_service_date || ''}
+                onChange={(e) => updateField('next_service_date', e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor={`${idPrefix}-expiry-date`}
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1"
+              >
+                <Calendar className="w-3 h-3 text-rose-500" />
+                Expiry / Best Before Date
+              </label>
+              <input
+                id={`${idPrefix}-expiry-date`}
+                data-testid={`${idPrefix}-expiry-date`}
+                type="date"
+                value={activeObj.expiry_date || ''}
+                onChange={(e) => updateField('expiry_date', e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor={`${idPrefix}-expiry-kind`}
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
+                Expiry Type
+              </label>
+              <select
+                id={`${idPrefix}-expiry-kind`}
+                value={activeObj.expiry_kind || 'BEST_BEFORE'}
+                onChange={(e) => updateField('expiry_kind', e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
+              >
+                <option value="BEST_BEFORE">Best before (Best før)</option>
+                <option value="USE_BY">Use by (Siste forbruk)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Row 2c: Food Allergens & Opened Status */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-2">
+              <label
+                htmlFor={`${idPrefix}-allergens`}
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
+                Allergens (Comma separated)
+              </label>
+              <input
+                id={`${idPrefix}-allergens`}
+                type="text"
+                value={Array.isArray(activeObj.allergens) ? activeObj.allergens.join(', ') : ''}
+                onChange={(e) => {
+                  const list = e.target.value
+                    .split(',')
+                    .map((s) => s.trim().toLowerCase())
+                    .filter(Boolean);
+                  updateField('allergens', list.length > 0 ? list : '');
+                }}
+                placeholder="e.g. melk, egg, gluten"
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="flex flex-col justify-end gap-1 pb-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={Boolean(activeObj.allergens_verified)}
+                  onChange={(e) => updateField('allergens_verified', e.target.checked ? true : '')}
+                  className="rounded border-slate-300 text-emerald-600"
+                />
+                <span>Allergens verified</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={Boolean(activeObj.opened)}
+                  onChange={(e) => updateField('opened', e.target.checked ? true : '')}
+                  className="rounded border-slate-300 text-amber-600"
+                />
+                <span>Opened package</span>
+              </label>
             </div>
           </div>
 
@@ -282,8 +398,8 @@ export const StructuredMetadataEditor: React.FC<StructuredMetadataEditorProps> =
             </div>
           </div>
 
-          {/* Row 4: Optional Physical Dimensions & Weight (PRP-CAP-002) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* Row 4: Optional Physical Dimensions, Weight & Restock Threshold */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label
                 htmlFor={`${idPrefix}-dimensions`}
@@ -322,6 +438,31 @@ export const StructuredMetadataEditor: React.FC<StructuredMetadataEditorProps> =
                   )
                 }
                 placeholder="e.g. 550"
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor={`${idPrefix}-restock-threshold`}
+                className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1"
+              >
+                Restock Threshold
+              </label>
+              <input
+                id={`${idPrefix}-restock-threshold`}
+                data-testid={`${idPrefix}-restock-threshold`}
+                type="number"
+                min="0"
+                step="any"
+                value={activeObj.restock_threshold ?? ''}
+                onChange={(e) =>
+                  updateField(
+                    'restock_threshold',
+                    e.target.value === '' ? '' : Number(e.target.value)
+                  )
+                }
+                placeholder="e.g. 1"
                 className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:border-indigo-500"
               />
             </div>

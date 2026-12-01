@@ -16,11 +16,19 @@ export interface ContainerTree extends Container {
   children: ContainerTree[];
 }
 
+export type ItemDomain = 'ASSET' | 'CONSUMABLE' | 'FOOD';
+export type PrecisionLevel = 'CONFIRMED' | 'ESTIMATED' | 'AVAILABLE_ONLY' | 'UNCONFIRMED';
+export type WasteReason = 'EXPIRED' | 'SPOILED' | 'LEFTOVERS' | 'OTHER';
+export type AllergenState = 'UNKNOWN' | 'DECLARED_UNVERIFIED' | 'VERIFIED_CONTAINS' | 'VERIFIED_NONE';
+
 export interface Item {
   id: string;
   space_id: string;
   container_id: string;
   name: string;
+  domain?: ItemDomain;
+  template_id?: string | null;
+  precision_level?: PrecisionLevel;
   quantity: number | string;
   unit: string;
   status: string;
@@ -58,6 +66,9 @@ export interface UpdateContainerPayload {
 
 export interface CreateItemPayload {
   name: string;
+  domain?: ItemDomain;
+  template_id?: string | null;
+  precision_level?: PrecisionLevel;
   quantity?: number;
   unit?: string;
   status?: string;
@@ -73,6 +84,9 @@ export interface BatchCreateItemsResponse {
 
 export interface UpdateItemPayload {
   name?: string;
+  domain?: ItemDomain;
+  template_id?: string | null;
+  precision_level?: PrecisionLevel;
   quantity?: number;
   unit?: string;
   status?: string;
@@ -126,7 +140,10 @@ export interface TaskResourceRequirement {
   id: string;
   space_id: string;
   task_def_id: string;
-  resource_id: string;
+  resource_id?: string | null;
+  template_id?: string | null;
+  template_name?: string | null;
+  ingredient_key?: string | null;
   quantity_needed: number | string;
   is_consumable: boolean;
   resource_name?: string | null;
@@ -262,7 +279,10 @@ export interface RecurrenceRuleInputPayload {
 }
 
 export interface TaskResourceRequirementInputPayload {
-  resource_id: string;
+  resource_id?: string | null;
+  template_id?: string | null;
+  ingredient_key?: string | null;
+  unit?: string | null;
   quantity_needed: number;
   is_consumable: boolean;
 }
@@ -351,6 +371,349 @@ export interface CurrentUser {
   space_id: string;
   capabilities: string[];
 }
+
+export type ProcurementStatus =
+  | 'SUGGESTED'
+  | 'PLANNED'
+  | 'IN_CART'
+  | 'PURCHASED'
+  | 'RECEIVED'
+  | 'CANCELLED';
+
+export type ProcurementSource = 'MANUAL' | 'TASK_RESTOCK' | 'LOW_STOCK' | 'MEAL_PLAN';
+
+export interface ProcurementItem {
+  id: string;
+  space_id: string;
+  title: string;
+  status: ProcurementStatus;
+  source: ProcurementSource;
+  quantity: number | string;
+  unit: string;
+  category?: string | null;
+  linked_item_id?: string | null;
+  linked_item_name?: string | null;
+  linked_item_quantity?: number | string | null;
+  linked_item_unit?: string | null;
+  linked_item_status?: string | null;
+  preferred_container_id?: string | null;
+  preferred_container_name?: string | null;
+  preferred_container_path?: string | null;
+  source_task_instance_id?: string | null;
+  trip_id?: string | null;
+  estimated_price?: number | string | null;
+  actual_price?: number | string | null;
+  currency: string;
+  notes?: string | null;
+  purchased_at?: string | null;
+  received_at?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProcurementSummary {
+  suggested_count: number;
+  planned_count: number;
+  in_cart_count: number;
+  purchased_count: number;
+  received_count: number;
+  estimated_total: number | string;
+  currency: string;
+}
+
+export interface ProcurementListResponse {
+  items: ProcurementItem[];
+  summary: ProcurementSummary;
+}
+
+export interface ShoppingTrip {
+  id: string;
+  space_id: string;
+  store_name?: string | null;
+  total_actual_price?: number | string | null;
+  currency: string;
+  notes?: string | null;
+  completed_by?: string | null;
+  completed_at: string;
+  created_at: string;
+  item_count: number;
+}
+
+export interface CreateProcurementItemPayload {
+  title: string;
+  status?: ProcurementStatus;
+  source?: ProcurementSource;
+  quantity?: number;
+  unit?: string;
+  category?: string | null;
+  linked_item_id?: string | null;
+  preferred_container_id?: string | null;
+  estimated_price?: number | null;
+  currency?: string;
+  notes?: string | null;
+}
+
+export interface UpdateProcurementItemPayload {
+  title?: string;
+  status?: ProcurementStatus;
+  quantity?: number;
+  unit?: string;
+  category?: string | null;
+  linked_item_id?: string | null;
+  preferred_container_id?: string | null;
+  estimated_price?: number | null;
+  actual_price?: number | null;
+  currency?: string;
+  notes?: string | null;
+}
+
+export interface CompleteTripItemOverride {
+  procurement_item_id: string;
+  quantity?: number;
+  actual_price?: number | null;
+  target_container_id?: string | null;
+}
+
+export interface CompleteTripPayload {
+  item_ids?: string[];
+  store_name?: string | null;
+  total_actual_price?: number | null;
+  currency?: string;
+  notes?: string | null;
+  auto_receive?: boolean;
+  default_container_id?: string | null;
+  item_overrides?: CompleteTripItemOverride[];
+}
+
+export interface CompleteTripResponse {
+  trip: ShoppingTrip;
+  items: ProcurementItem[];
+  purchased_count: number;
+  received_count: number;
+  pending_receive_count: number;
+}
+
+export interface ReceiveProcurementItemPayload {
+  container_id?: string | null;
+  quantity?: number;
+  actual_price?: number | null;
+  currency?: string;
+}
+
+export type TemplateDomain = 'ASSET' | 'CONSUMABLE' | 'FOOD';
+
+export interface ItemTemplate {
+  id: string;
+  space_id: string;
+  name: string;
+  domain: TemplateDomain;
+  category?: string | null;
+  default_quantity: number | string;
+  default_unit: string;
+  default_tags: string[];
+  default_metadata: Record<string, any>;
+  preferred_container_id?: string | null;
+  preferred_container_name?: string | null;
+  preferred_container_path?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateItemTemplatePayload {
+  name?: string;
+  domain?: TemplateDomain;
+  category?: string | null;
+  default_quantity?: number;
+  default_unit?: string;
+  default_tags?: string[];
+  default_metadata?: Record<string, any>;
+  preferred_container_id?: string | null;
+  from_item_id?: string | null;
+}
+
+export interface UpdateItemTemplatePayload {
+  name?: string;
+  domain?: TemplateDomain;
+  category?: string | null;
+  default_quantity?: number;
+  default_unit?: string;
+  default_tags?: string[];
+  default_metadata?: Record<string, any>;
+  preferred_container_id?: string | null;
+}
+
+export interface SeedItemTemplatesResponse {
+  created_count: number;
+  skipped_count: number;
+  templates: ItemTemplate[];
+}
+
+export type LifecycleAlertType = 'EXPIRY' | 'SERVICE' | 'WARRANTY' | 'OPENED_PERISHABLE';
+export type AlertSeverity = 'OVERDUE' | 'CRITICAL' | 'UPCOMING';
+
+export interface LifecycleAlert {
+  item_id: string;
+  item_name: string;
+  domain: ItemDomain;
+  alert_type: LifecycleAlertType;
+  expiry_kind?: string | null;
+  due_date: string;
+  days_remaining: number;
+  severity: AlertSeverity;
+  container_id: string;
+  container_name: string;
+  container_path: string;
+  quantity: number | string;
+  unit: string;
+  status: string;
+  precision_level: PrecisionLevel;
+  opened: boolean;
+  linked_task_def_id?: string | null;
+  linked_task_instance_id?: string | null;
+  linked_task_title?: string | null;
+}
+
+export interface LifecycleAlertsResponse {
+  alerts: LifecycleAlert[];
+  summary: {
+    overdue_count: number;
+    critical_count: number;
+    upcoming_count: number;
+    total_count: number;
+  };
+}
+
+export interface CreateLifecycleTaskResponse {
+  created_new: boolean;
+  task_def_id: string;
+  task_instance_id?: string | null;
+  title: string;
+  status: string;
+}
+
+export interface FoodLot {
+  id: string;
+  space_id: string;
+  container_id: string;
+  container_name: string;
+  container_path: string;
+  name: string;
+  domain: ItemDomain;
+  template_id?: string | null;
+  ingredient_key: string;
+  precision_level: PrecisionLevel;
+  quantity: number | string;
+  unit: string;
+  status: string;
+  tags: string[];
+  item_metadata: Record<string, any>;
+  expiry_date?: string | null;
+  expiry_kind?: string | null;
+  days_remaining?: number | null;
+  expiry_severity?: 'OVERDUE' | 'CRITICAL' | 'UPCOMING' | 'OK' | null;
+  opened: boolean;
+  opened_at?: string | null;
+  perishable: boolean;
+  estimated_percent?: number | null;
+  food_category?: string | null;
+  allergen_state: AllergenState;
+  allergens: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FoodIngredientGroup {
+  ingredient_key: string;
+  display_name: string;
+  template_id?: string | null;
+  lot_count: number;
+  opened_count: number;
+  total_quantity?: number | string | null;
+  canonical_unit?: string | null;
+  has_mixed_units: boolean;
+  earliest_expiry?: string | null;
+  days_remaining?: number | null;
+  worst_severity?: 'OVERDUE' | 'CRITICAL' | 'UPCOMING' | 'OK' | null;
+  allergen_state: AllergenState;
+  allergens: string[];
+  precision_levels: PrecisionLevel[];
+  lots: FoodLot[];
+}
+
+export interface FoodLocationGroup {
+  container_id: string;
+  container_name: string;
+  container_path: string;
+  container_type: string;
+  item_count: number;
+  attention_count: number;
+  lots: FoodLot[];
+}
+
+export interface FoodOverview {
+  items: FoodLot[];
+  ingredient_groups: FoodIngredientGroup[];
+  locations: FoodLocationGroup[];
+  attention_items: FoodLot[];
+  summary: {
+    total_lots: number;
+    ingredient_count: number;
+    overdue_count: number;
+    critical_count: number;
+    upcoming_count: number;
+    unconfirmed_count: number;
+    opened_count: number;
+    consumed_events_30d: number;
+    waste_events_30d: number;
+  };
+}
+
+export interface FoodConsumePayload {
+  item_id?: string;
+  template_id?: string | null;
+  ingredient_key?: string;
+  quantity?: number;
+  unit?: string;
+  consume_all?: boolean;
+  notes?: string;
+}
+
+export interface FoodConsumeResponse {
+  lots_updated: Array<{
+    item_id: string;
+    item_name: string;
+    deducted_quantity: number | string;
+    unit: string;
+    remaining_quantity: number | string;
+    status: string;
+  }>;
+  remaining_requested: number | string;
+  restock_suggested: boolean;
+}
+
+export interface FoodWastePayload {
+  quantity?: number;
+  waste_all?: boolean;
+  reason: WasteReason;
+  notes?: string;
+}
+
+export interface FoodPrecisionPayload {
+  precision_level: PrecisionLevel;
+  quantity?: number;
+  unit?: string;
+  estimated_percent?: number | null;
+}
+
+export interface FoodOpenPayload {
+  opened: boolean;
+  opened_at?: string;
+  expiry_date?: string;
+}
+
+
 
 
 

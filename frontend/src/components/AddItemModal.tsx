@@ -12,8 +12,11 @@ import {
   CornerDownLeft,
   Check,
   ListPlus,
+  Layers,
+  Sparkles,
 } from 'lucide-react';
-import { CreateItemPayload } from '../types/domain';
+import { CreateItemPayload, ItemDomain, ItemTemplate, PrecisionLevel } from '../types/domain';
+import { fetchItemTemplates, seedItemTemplates } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
 
@@ -26,6 +29,8 @@ interface AddItemModalProps {
   containerPath?: string;
   containerCode?: string | null;
   containerId?: string;
+  spaceId?: string;
+  onOpenTemplatesModal?: () => void;
 }
 
 /**
@@ -78,12 +83,16 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   containerPath,
   containerCode,
   containerId,
+  spaceId,
+  onOpenTemplatesModal,
 }) => {
   const [captureMode, setCaptureMode] = useState<'single' | 'batch'>('single');
   const [name, setName] = useState('');
   const [batchText, setBatchText] = useState('');
   const [quantityInput, setQuantityInput] = useState<string>('1');
   const [unit, setUnit] = useState('pcs');
+  const [domain, setDomain] = useState<ItemDomain>('ASSET');
+  const [precisionLevel, setPrecisionLevel] = useState<PrecisionLevel>('CONFIRMED');
   const [status, setStatus] = useState('AVAILABLE');
   const [tagsInput, setTagsInput] = useState('');
   const [metadataJson, setMetadataJson] = useState('');
@@ -93,6 +102,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [sessionAddedCount, setSessionAddedCount] = useState(0);
   const [lastAddedItemName, setLastAddedItemName] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<ItemTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [isSeedingTemplates, setIsSeedingTemplates] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const batchTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -101,6 +113,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const resetAdvancedFields = useCallback(() => {
     setQuantityInput('1');
     setUnit('pcs');
+    setDomain('ASSET');
+    setPrecisionLevel('CONFIRMED');
     setStatus('AVAILABLE');
     setTagsInput('');
     setMetadataJson('');
@@ -111,6 +125,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setName('');
     setBatchText('');
     resetAdvancedFields();
+    setSelectedTemplateId('');
     setShowAdvanced(false);
     setKeepAdvanced(true);
     setError(null);
@@ -119,6 +134,64 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setLastAddedItemName(null);
     submittingRef.current = false;
   }, [resetAdvancedFields]);
+
+  useEffect(() => {
+    if (!isOpen || !spaceId) return;
+    let active = true;
+    fetchItemTemplates(spaceId)
+      .then((list) => {
+        if (active) setTemplates(list);
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, spaceId]);
+
+  const applyTemplate = (tplId: string) => {
+    setSelectedTemplateId(tplId);
+    if (!tplId) return;
+    const tpl = templates.find((t) => t.id === tplId);
+    if (!tpl) return;
+
+    setQuantityInput(String(tpl.default_quantity ?? 1));
+    setUnit(tpl.default_unit || 'pcs');
+    setDomain((tpl.domain || 'ASSET') as ItemDomain);
+    setTagsInput(Array.isArray(tpl.default_tags) ? tpl.default_tags.join(', ') : '');
+
+    const mergedMeta: Record<string, any> = {
+      ...(tpl.default_metadata || {}),
+      template_id: tpl.id,
+      template_name: tpl.name,
+    };
+    if (tpl.preferred_container_id) {
+      mergedMeta.preferred_container_id = tpl.preferred_container_id;
+    }
+    setMetadataJson(JSON.stringify(mergedMeta, null, 2));
+
+    if (captureMode === 'single' && !name.trim()) {
+      setName(tpl.name);
+      requestAnimationFrame(() => {
+        nameInputRef.current?.focus();
+        nameInputRef.current?.select();
+      });
+    }
+  };
+
+  const handleQuickSeedTemplates = async () => {
+    if (!spaceId || isSeedingTemplates) return;
+    setIsSeedingTemplates(true);
+    try {
+      const res = await seedItemTemplates(spaceId);
+      setTemplates(res.templates);
+    } catch {
+      // ignore
+    } finally {
+      setIsSeedingTemplates(false);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -289,6 +362,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     try {
       await onSubmit({
         name: trimmedName,
+        domain,
+        template_id: selectedTemplateId || null,
+        precision_level: precisionLevel,
         quantity: rawQuantity,
         unit: trimmedUnit,
         status,
@@ -470,6 +546,55 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </div>
           )}
 
+          {/* Optional 1-Click Template / Blueprint Picker (PRP-CAP-021) */}
+          {spaceId && (
+            <div
+              data-testid="template-picker-bar"
+              className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 text-xs"
+            >
+              <Layers className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+              <select
+                value={selectedTemplateId}
+                onChange={(e) => applyTemplate(e.target.value)}
+                data-testid="template-select"
+                aria-label="Velg gjenstandsmal"
+                className="flex-1 min-w-0 px-2 py-1 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+              >
+                <option value="">Bruk mal / blueprint (valgfritt)...</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.default_quantity} {t.default_unit})
+                  </option>
+                ))}
+              </select>
+              {templates.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={handleQuickSeedTemplates}
+                  disabled={isSeedingTemplates}
+                  data-testid="quick-seed-templates-btn"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold hover:bg-indigo-100 shrink-0"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{isSeedingTemplates ? '...' : 'Startmaler'}</span>
+                </button>
+              ) : (
+                onOpenTemplatesModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenTemplatesModal();
+                    }}
+                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium shrink-0"
+                  >
+                    Maler
+                  </button>
+                )
+              )}
+            </div>
+          )}
+
           {captureMode === 'single' ? (
             /* Primary Capture Field: Single Item Name */
             <div>
@@ -623,6 +748,47 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                       placeholder="pcs, kg, m..."
                       className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                     />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="quick-capture-domain"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
+                    >
+                      Domain
+                    </label>
+                    <select
+                      id="quick-capture-domain"
+                      data-testid="quick-capture-domain"
+                      value={domain}
+                      onChange={(e) => setDomain(e.target.value as ItemDomain)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="ASSET">ASSET — Eiendel / Utstyr</option>
+                      <option value="CONSUMABLE">CONSUMABLE — Forbruk</option>
+                      <option value="FOOD">FOOD — Matvare</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="quick-capture-precision"
+                      className="block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1"
+                    >
+                      Precision
+                    </label>
+                    <select
+                      id="quick-capture-precision"
+                      value={precisionLevel}
+                      onChange={(e) => setPrecisionLevel(e.target.value as PrecisionLevel)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="CONFIRMED">CONFIRMED — Bekreftet</option>
+                      <option value="ESTIMATED">ESTIMATED — Estimert</option>
+                      <option value="AVAILABLE_ONLY">AVAILABLE_ONLY — På lager</option>
+                      <option value="UNCONFIRMED">UNCONFIRMED — Ubekreftet</option>
+                    </select>
                   </div>
                 </div>
 

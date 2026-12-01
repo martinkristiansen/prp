@@ -190,12 +190,20 @@ export async function importHomeAssistant(
  */
 export async function searchItems(
   spaceId: string,
-  params: { q?: string; tag?: string; status?: string }
+  params: {
+    q?: string;
+    tag?: string;
+    status?: string;
+    domain?: string;
+    exclude_domain?: string;
+  }
 ): Promise<ItemSearchResult[]> {
   const query = new URLSearchParams();
   if (params.q) query.set('q', params.q);
   if (params.tag) query.set('tag', params.tag);
   if (params.status) query.set('status', params.status);
+  if (params.domain) query.set('domain', params.domain);
+  if (params.exclude_domain) query.set('exclude_domain', params.exclude_domain);
 
   return requestJson<ItemSearchResult[]>(
     `/api/spaces/${spaceId}/items/search?${query.toString()}`,

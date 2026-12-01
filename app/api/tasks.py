@@ -17,6 +17,7 @@ from app.database import get_db_session
 from app.models import (
     Container,
     Item,
+    ItemTemplate,
     RewardLedger,
     TaskDefinition,
     TaskFollowUpRule,
@@ -24,6 +25,8 @@ from app.models import (
     TaskResourceRequirement,
     User,
 )
+from app.services.food_service import resolve_ingredient_key
+from app.services.unit_service import convert_quantity, normalize_unit_key
 from app.schemas import (
     KCSCompletionUpdates,
     MemberRewardBalanceOut,
@@ -163,21 +166,82 @@ def _serialize_resource_req(
     req: TaskResourceRequirement,
     items_by_id: dict[uuid.UUID, Item],
     containers_by_id: dict[uuid.UUID, Container] | None = None,
+    templates_by_id: dict[uuid.UUID, ItemTemplate] | None = None,
 ) -> dict[str, Any]:
-    item = items_by_id.get(req.resource_id)
     needed = Decimal(str(req.quantity_needed)).quantize(Decimal("0.01"))
+    tpl = templates_by_id.get(req.template_id) if (req.template_id and templates_by_id) else None
+
+    # Generic template_id / ingredient_key requirement
+    if req.resource_id is None:
+        target_unit = req.unit or (tpl.default_unit if tpl else "pcs")
+        norm_key = req.ingredient_key
+        if not norm_key and tpl is not None:
+            tpl_meta = tpl.default_metadata if isinstance(tpl.default_metadata, dict) else {}
+            raw_k = tpl_meta.get("ingredient_key")
+            norm_key = (
+                raw_k.strip().lower() if isinstance(raw_k, str) and raw_k.strip() else tpl.name.strip().lower()
+            )
+        agg = Decimal("0.00")
+        norm_target_u = normalize_unit_key(target_unit)
+        for it in items_by_id.values():
+            if (it.status or "").strip().upper() in LOW_STOCK_INACTIVE_STATUSES:
+                continue
+            matches = (req.template_id is not None and it.template_id == req.template_id) or (
+                norm_key is not None
+                and it.domain == "FOOD"
+                and resolve_ingredient_key(it, templates_by_id) == norm_key
+            )
+            if not matches:
+                continue
+            qty = Decimal(str(it.quantity if it.quantity is not None else "0.00")).quantize(Decimal("0.01"))
+            if normalize_unit_key(it.unit) == norm_target_u:
+                agg += qty
+            else:
+                conv = convert_quantity(qty, it.unit, target_unit)
+                if conv is not None:
+                    agg += conv
+        agg = agg.quantize(Decimal("0.01"))
+        display_name = tpl.name if tpl else (req.ingredient_key or "Generisk ressurs")
+        is_low_stock = bool(req.is_consumable and agg < needed)
+        out = TaskResourceRequirementOut(
+            id=req.id,
+            space_id=req.space_id,
+            task_def_id=req.task_def_id,
+            resource_id=None,
+            template_id=req.template_id,
+            template_name=tpl.name if tpl else None,
+            ingredient_key=norm_key,
+            quantity_needed=needed,
+            is_consumable=req.is_consumable,
+            resource_name=display_name,
+            available_quantity=agg,
+            unit=target_unit,
+            status="AVAILABLE" if agg > Decimal("0.00") else "CONSUMED",
+            is_low_stock=is_low_stock,
+            container_id=None,
+            container_name=None,
+        )
+        return out.model_dump(mode="json")
+
+    item = items_by_id.get(req.resource_id)
     avail = (
         Decimal(str(item.quantity)).quantize(Decimal("0.01"))
         if item and item.quantity is not None
         else None
     )
+    needed_in_item_unit = needed
+    if item and req.unit and normalize_unit_key(req.unit) != normalize_unit_key(item.unit):
+        conv_n = convert_quantity(needed, req.unit, item.unit)
+        if conv_n is not None:
+            needed_in_item_unit = conv_n
+
     status_upper = (item.status or "").strip().upper() if item else ""
     is_low_stock = bool(
         req.is_consumable
         and (
             item is None
             or status_upper in LOW_STOCK_INACTIVE_STATUSES
-            or (avail is not None and avail < needed)
+            or (avail is not None and avail < needed_in_item_unit)
         )
     )
     req_container_id = item.container_id if item else None
@@ -191,11 +255,14 @@ def _serialize_resource_req(
         space_id=req.space_id,
         task_def_id=req.task_def_id,
         resource_id=req.resource_id,
+        template_id=req.template_id,
+        template_name=tpl.name if tpl else None,
+        ingredient_key=req.ingredient_key,
         quantity_needed=needed,
         is_consumable=req.is_consumable,
         resource_name=item.name if item else None,
         available_quantity=avail,
-        unit=item.unit if item else None,
+        unit=req.unit or (item.unit if item else None),
         status=item.status if item else None,
         is_low_stock=is_low_stock,
         container_id=req_container_id,
@@ -285,12 +352,16 @@ def _serialize_definition(
         items_by_id = items_by_id if items_by_id is not None else loaded_items
         containers_by_id = containers_by_id if containers_by_id is not None else loaded_containers
 
+    templates_by_id = {
+        t.id: t
+        for t in session.execute(select(ItemTemplate).where(ItemTemplate.space_id == space_id)).scalars().all()
+    }
     asset = items_by_id.get(task_def.asset_id) if task_def.asset_id else None
     container = containers_by_id.get(task_def.container_id) if task_def.container_id else None
     asset_container_id = asset.container_id if asset else None
     effective_container_id = task_def.container_id or asset_container_id
     reqs_out = [
-        _serialize_resource_req(req, items_by_id, containers_by_id)
+        _serialize_resource_req(req, items_by_id, containers_by_id, templates_by_id)
         for req in (task_def.resource_requirements or [])
     ]
     low_stock_count = sum(1 for r in reqs_out if r["is_low_stock"])
@@ -363,10 +434,14 @@ def _serialize_instance(
     out["is_chained_deadline_bonus_eligible"] = bonus_eligible
 
     if task_def:
+        templates_by_id = {
+            t.id: t
+            for t in session.execute(select(ItemTemplate).where(ItemTemplate.space_id == space_id)).scalars().all()
+        }
         asset_container_id = asset.container_id if asset else None
         effective_container_id = task_def.container_id or asset_container_id
         reqs_out = [
-            _serialize_resource_req(req, items_by_id, containers_by_id)
+            _serialize_resource_req(req, items_by_id, containers_by_id, templates_by_id)
             for req in (task_def.resource_requirements or [])
         ]
         low_stock_count = sum(1 for r in reqs_out if r["is_low_stock"])

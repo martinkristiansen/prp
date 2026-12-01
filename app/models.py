@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from sqlalchemy import String, Text, Numeric, Integer, Boolean, DateTime, ForeignKey, UniqueConstraint, CheckConstraint, Index, func, event as sa_event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -23,6 +24,13 @@ VALID_ASSIGNMENT_MODES: set[str] = {"DIRECT", "ROUND_ROBIN", "BOUNTY_POOL"}
 VALID_RECURRENCE_MODES: set[str] = {"FIXED", "FLOATING", "TRIGGER"}
 VALID_FOLLOWUP_ASSIGNMENT_MODES: set[str] = {"INHERIT_PREVIOUS", "BOUNTY_POOL", "USE_TARGET_DEFAULT"}
 VALID_INSTANCE_STATUSES: set[str] = {"SCHEDULED", "OPEN", "IN_PROGRESS", "SNOOZED", "DONE", "SKIPPED"}
+VALID_PROCUREMENT_STATUSES: set[str] = {"SUGGESTED", "PLANNED", "IN_CART", "PURCHASED", "RECEIVED", "CANCELLED"}
+ACTIVE_PROCUREMENT_STATUSES: set[str] = {"SUGGESTED", "PLANNED", "IN_CART"}
+VALID_PROCUREMENT_SOURCES: set[str] = {"MANUAL", "TASK_RESTOCK", "LOW_STOCK", "MEAL_PLAN"}
+VALID_TEMPLATE_DOMAINS: set[str] = {"ASSET", "CONSUMABLE", "FOOD"}
+VALID_ITEM_DOMAINS: set[str] = VALID_TEMPLATE_DOMAINS
+VALID_PRECISION_LEVELS: set[str] = {"CONFIRMED", "ESTIMATED", "AVAILABLE_ONLY", "UNCONFIRMED"}
+VALID_WASTE_REASONS: set[str] = {"EXPIRED", "SPOILED", "LEFTOVERS", "OTHER"}
 
 class Base(DeclarativeBase):
     pass
@@ -125,6 +133,12 @@ class Item(Base):
     __tablename__ = "items"
     __table_args__ = (
         CheckConstraint("quantity >= 0", name="ck_items_quantity_non_negative"),
+        CheckConstraint("domain IN ('ASSET', 'CONSUMABLE', 'FOOD')", name="ck_items_domain"),
+        CheckConstraint(
+            "precision_level IN ('CONFIRMED', 'ESTIMATED', 'AVAILABLE_ONLY', 'UNCONFIRMED')",
+            name="ck_items_precision_level",
+        ),
+        Index("idx_items_space_domain", "space_id", "domain"),
     )
     
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -132,7 +146,14 @@ class Item(Base):
     container_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("containers.id"), nullable=False, index=True)
     
     name: Mapped[str] = mapped_column(String(150), nullable=False)
-    quantity: Mapped[float] = mapped_column(Numeric(10, 2), default=1.00)
+    domain: Mapped[str] = mapped_column(String(20), nullable=False, default="ASSET", server_default="ASSET")
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("item_templates.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    precision_level: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="CONFIRMED", server_default="CONFIRMED"
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("1.00"))
     unit: Mapped[str] = mapped_column(String(20), default="pcs")
     status: Mapped[str] = mapped_column(String(30), default="AVAILABLE")
     
@@ -142,6 +163,8 @@ class Item(Base):
     
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+    template: Mapped["ItemTemplate | None"] = relationship("ItemTemplate", foreign_keys=[template_id])
 
     @validates("name")
     def validate_name(self, key, value):
@@ -154,8 +177,11 @@ class Item(Base):
 
     @validates("quantity")
     def validate_quantity(self, key, value):
-        if value is not None and value < 0:
-            raise ValueError("Item quantity cannot be negative")
+        if value is not None:
+            dec_val = Decimal(str(value))
+            if dec_val < 0:
+                raise ValueError("Item quantity cannot be negative")
+            return dec_val
         return value
 
     @validates("status")
@@ -166,6 +192,26 @@ class Item(Base):
                 raise ValueError(f"Invalid item status '{value}'. Allowed: {sorted(VALID_ITEM_STATUSES)}")
             return val
         return value
+
+    @validates("domain")
+    def validate_domain(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if val not in VALID_ITEM_DOMAINS:
+                raise ValueError(f"Invalid item domain '{value}'. Allowed: {sorted(VALID_ITEM_DOMAINS)}")
+            return val
+        return "ASSET"
+
+    @validates("precision_level")
+    def validate_precision_level(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if val not in VALID_PRECISION_LEVELS:
+                raise ValueError(
+                    f"Invalid item precision_level '{value}'. Allowed: {sorted(VALID_PRECISION_LEVELS)}"
+                )
+            return val
+        return "CONFIRMED"
 
 
 # ---------------------------------------------------------------------------
@@ -286,18 +332,28 @@ class TaskResourceRequirement(Base):
     __tablename__ = "task_resource_requirements"
     __table_args__ = (
         CheckConstraint("quantity_needed >= 0", name="ck_task_res_req_qty_non_negative"),
+        CheckConstraint(
+            "resource_id IS NOT NULL OR template_id IS NOT NULL OR ingredient_key IS NOT NULL",
+            name="ck_task_res_req_target_present",
+        ),
         Index("idx_task_resource_req_space", "space_id", "task_def_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     space_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spaces.id"), nullable=False, index=True)
     task_def_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("task_definitions.id", ondelete="CASCADE"), nullable=False, index=True)
-    resource_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
-    quantity_needed: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False, default=1.00)
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=True, index=True)
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("item_templates.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    ingredient_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    quantity_needed: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("1.00"))
     is_consumable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     task_definition: Mapped["TaskDefinition"] = relationship("TaskDefinition", back_populates="resource_requirements")
-    resource: Mapped["Item"] = relationship("Item", foreign_keys=[resource_id])
+    resource: Mapped["Item | None"] = relationship("Item", foreign_keys=[resource_id])
+    template: Mapped["ItemTemplate | None"] = relationship("ItemTemplate", foreign_keys=[template_id])
 
     @validates("quantity_needed")
     def validate_quantity_needed(self, key, value):
@@ -446,4 +502,253 @@ def _prevent_reward_ledger_orm_update(mapper, connection, target):
 
 @sa_event.listens_for(RewardLedger, "before_delete")
 def _prevent_reward_ledger_orm_delete(mapper, connection, target):
-    raise RuntimeError("PRP Invariant Violation: RewardLedger is append-only. DELETE is strictly forbidden.")
+    raise RuntimeError("PRP Invariant Violation: RewardLedger is append-only. DELETE is strictly forbidden.")
+
+
+# ---------------------------------------------------------------------------
+# Procurement & Restock Models (EPIC 3: PRP-CAP-005 & PRP-CAP-032)
+# ---------------------------------------------------------------------------
+
+
+class ShoppingTrip(Base):
+    __tablename__ = "shopping_trips"
+    __table_args__ = (
+        CheckConstraint(
+            "total_actual_price IS NULL OR total_actual_price >= 0",
+            name="ck_shopping_trip_total_non_negative",
+        ),
+        Index("idx_shopping_trips_space_completed", "space_id", "completed_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    space_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spaces.id"), nullable=False, index=True)
+    store_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    total_actual_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="NOK")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    items: Mapped[list["ProcurementItem"]] = relationship("ProcurementItem", back_populates="trip")
+
+    @validates("total_actual_price")
+    def validate_total_actual_price(self, key, value):
+        if value is not None:
+            dec_val = Decimal(str(value))
+            if dec_val < 0:
+                raise ValueError("total_actual_price cannot be negative")
+            return dec_val
+        return value
+
+    @validates("currency")
+    def validate_currency(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if len(val) != 3:
+                raise ValueError("currency must be a 3-letter ISO code")
+            return val
+        return "NOK"
+
+
+class ProcurementItem(Base):
+    __tablename__ = "procurement_items"
+    __table_args__ = (
+        CheckConstraint("quantity >= 0", name="ck_procurement_quantity_non_negative"),
+        CheckConstraint(
+            "estimated_price IS NULL OR estimated_price >= 0",
+            name="ck_procurement_est_price_non_negative",
+        ),
+        CheckConstraint(
+            "actual_price IS NULL OR actual_price >= 0",
+            name="ck_procurement_act_price_non_negative",
+        ),
+        CheckConstraint(
+            "status IN ('SUGGESTED', 'PLANNED', 'IN_CART', 'PURCHASED', 'RECEIVED', 'CANCELLED')",
+            name="ck_procurement_status",
+        ),
+        CheckConstraint(
+            "source IN ('MANUAL', 'TASK_RESTOCK', 'LOW_STOCK', 'MEAL_PLAN')",
+            name="ck_procurement_source",
+        ),
+        CheckConstraint(
+            "domain IS NULL OR domain IN ('ASSET', 'CONSUMABLE', 'FOOD')",
+            name="ck_procurement_domain",
+        ),
+        Index("idx_procurement_space_status", "space_id", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    space_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spaces.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(150), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PLANNED")
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="MANUAL")
+    domain: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("1.00"))
+    unit: Mapped[str] = mapped_column(String(20), nullable=False, default="pcs")
+    category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+    linked_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("item_templates.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    preferred_container_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("containers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    source_task_instance_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("task_instances.id", ondelete="SET NULL"), nullable=True
+    )
+    trip_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("shopping_trips.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    estimated_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    actual_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="NOK")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    purchased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    linked_item: Mapped["Item | None"] = relationship("Item", foreign_keys=[linked_item_id])
+    template: Mapped["ItemTemplate | None"] = relationship("ItemTemplate", foreign_keys=[template_id])
+    preferred_container: Mapped["Container | None"] = relationship("Container", foreign_keys=[preferred_container_id])
+    trip: Mapped["ShoppingTrip | None"] = relationship("ShoppingTrip", back_populates="items")
+
+    @validates("domain")
+    def validate_domain(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if val not in VALID_ITEM_DOMAINS:
+                raise ValueError(f"Invalid procurement domain '{value}'. Allowed: {sorted(VALID_ITEM_DOMAINS)}")
+            return val
+        return None
+
+    @validates("title")
+    def validate_title(self, key, value):
+        if value is not None:
+            val = value.strip()
+            if not val:
+                raise ValueError("Procurement title cannot be empty or whitespace only")
+            return val
+        return value
+
+    @validates("status")
+    def validate_status(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if val not in VALID_PROCUREMENT_STATUSES:
+                raise ValueError(f"Invalid procurement status '{value}'. Allowed: {sorted(VALID_PROCUREMENT_STATUSES)}")
+            return val
+        return value
+
+    @validates("source")
+    def validate_source(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if val not in VALID_PROCUREMENT_SOURCES:
+                raise ValueError(f"Invalid procurement source '{value}'. Allowed: {sorted(VALID_PROCUREMENT_SOURCES)}")
+            return val
+        return value
+
+    @validates("quantity")
+    def validate_quantity(self, key, value):
+        if value is not None:
+            dec_val = Decimal(str(value))
+            if dec_val < 0:
+                raise ValueError("Procurement quantity cannot be negative")
+            return dec_val
+        return value
+
+    @validates("estimated_price", "actual_price")
+    def validate_prices(self, key, value):
+        if value is not None:
+            dec_val = Decimal(str(value))
+            if dec_val < 0:
+                raise ValueError(f"{key} cannot be negative")
+            return dec_val
+        return value
+
+    @validates("currency")
+    def validate_currency(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if len(val) != 3:
+                raise ValueError("currency must be a 3-letter ISO code")
+            return val
+        return "NOK"
+
+
+# ---------------------------------------------------------------------------
+# Item Templates / Blueprints (PRP-CAP-021 — Harmonized for EPIC 4)
+# ---------------------------------------------------------------------------
+
+
+class ItemTemplate(Base):
+    __tablename__ = "item_templates"
+    __table_args__ = (
+        UniqueConstraint("space_id", "name", name="uq_space_item_template_name"),
+        CheckConstraint("default_quantity >= 0", name="ck_item_template_qty_non_negative"),
+        CheckConstraint(
+            "domain IN ('ASSET', 'CONSUMABLE', 'FOOD')",
+            name="ck_item_template_domain",
+        ),
+        Index("idx_item_templates_space_domain", "space_id", "domain"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    space_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spaces.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    domain: Mapped[str] = mapped_column(String(20), nullable=False, default="ASSET")
+    category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+    default_quantity: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("1.00"))
+    default_unit: Mapped[str] = mapped_column(String(20), nullable=False, default="pcs")
+    default_tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    default_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+    preferred_container_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("containers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    preferred_container: Mapped["Container | None"] = relationship("Container", foreign_keys=[preferred_container_id])
+
+    @validates("name")
+    def validate_name(self, key, value):
+        if value is not None:
+            val = value.strip()
+            if not val:
+                raise ValueError("Template name cannot be empty or whitespace only")
+            return val
+        return value
+
+    @validates("domain")
+    def validate_domain(self, key, value):
+        if value is not None:
+            val = value.strip().upper()
+            if val not in VALID_TEMPLATE_DOMAINS:
+                raise ValueError(f"Invalid template domain '{value}'. Allowed: {sorted(VALID_TEMPLATE_DOMAINS)}")
+            return val
+        return "ASSET"
+
+    @validates("default_quantity")
+    def validate_default_quantity(self, key, value):
+        if value is not None:
+            dec_val = Decimal(str(value))
+            if dec_val < 0:
+                raise ValueError("Template default_quantity cannot be negative")
+            return dec_val
+        return value
+

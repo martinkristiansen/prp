@@ -14,6 +14,14 @@ from app.api.auth import authorize_space_access
 containers_bp = Blueprint("containers", __name__)
 
 
+class HierarchyValidationError(ValueError):
+    """Hierarchy error carrying both human-readable message and machine-readable error_code."""
+
+    def __init__(self, message: str, error_code: str = "ERR_HIERARCHY_INVALID"):
+        super().__init__(message)
+        self.error_code = error_code
+
+
 def validate_container_hierarchy(
     session: Session,
     space_id: uuid.UUID,
@@ -24,13 +32,16 @@ def validate_container_hierarchy(
     Validates that nesting container_id under target_parent_id does not create
     a cycle, a self-parent reference, or a cross-space reference.
     Traverses parent chain up to root with cycle and depth detection.
-    Raises ValueError with client-safe message if invalid.
+    Raises HierarchyValidationError with client-safe message and error_code if invalid.
     """
     if target_parent_id is None:
         return
 
     if target_parent_id == container_id:
-        raise ValueError("A container cannot be its own parent")
+        raise HierarchyValidationError(
+            "A container cannot be its own parent",
+            error_code="ERR_SELF_CONTAINMENT",
+        )
 
     curr_id: uuid.UUID | None = target_parent_id
     visited: set[uuid.UUID] = set()
@@ -39,15 +50,24 @@ def validate_container_hierarchy(
 
     while curr_id is not None:
         if curr_id == container_id:
-            raise ValueError("Circular reference: Cannot place a container inside its own descendant")
+            raise HierarchyValidationError(
+                "Circular reference: Cannot place a container inside its own descendant",
+                error_code="ERR_CIRCULAR_CONTAINMENT",
+            )
 
         if curr_id in visited:
-            raise ValueError("Circular reference detected in container hierarchy")
+            raise HierarchyValidationError(
+                "Circular reference detected in container hierarchy",
+                error_code="ERR_CIRCULAR_CONTAINMENT",
+            )
 
         visited.add(curr_id)
         depth += 1
         if depth > max_depth:
-            raise ValueError("Container hierarchy depth exceeds maximum allowed limit (100)")
+            raise HierarchyValidationError(
+                "Container hierarchy depth exceeds maximum allowed limit (100)",
+                error_code="ERR_MAX_DEPTH_EXCEEDED",
+            )
 
         parent_row = session.execute(
             select(Container.id, Container.parent_id, Container.space_id).where(
@@ -56,10 +76,16 @@ def validate_container_hierarchy(
         ).first()
 
         if not parent_row:
-            raise ValueError("Target parent container not found in this space")
+            raise HierarchyValidationError(
+                "Target parent container not found in this space",
+                error_code="ERR_TARGET_NOT_FOUND",
+            )
 
         if parent_row.space_id != space_id:
-            raise ValueError("Target parent container not found in this space")
+            raise HierarchyValidationError(
+                "Target parent container not found in this space",
+                error_code="ERR_TARGET_NOT_FOUND",
+            )
 
         curr_id = parent_row.parent_id
 
@@ -138,7 +164,10 @@ def create_container(space_id: uuid.UUID):
             )
         ).scalar_one_or_none()
         if not parent:
-            return jsonify({"error": "Parent container not found in this space"}), 400
+            return jsonify({
+                "error": "Parent container not found in this space",
+                "error_code": "ERR_TARGET_NOT_FOUND",
+            }), 400
 
     # Fast-check for duplicate code within the space
     if payload.code is not None:
@@ -287,8 +316,10 @@ def update_container(space_id: uuid.UUID, container_id: uuid.UUID):
         if new_parent_id != old_parent_id:
             try:
                 validate_container_hierarchy(session, space_id, container.id, new_parent_id)
+            except HierarchyValidationError as e:
+                return jsonify({"error": str(e), "error_code": e.error_code}), 400
             except ValueError as e:
-                return jsonify({"error": str(e)}), 400
+                return jsonify({"error": str(e), "error_code": "ERR_HIERARCHY_INVALID"}), 400
 
             container.parent_id = new_parent_id
             is_moved = True
