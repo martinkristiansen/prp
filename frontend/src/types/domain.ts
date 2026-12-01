@@ -713,7 +713,185 @@ export interface FoodOpenPayload {
   expiry_date?: string;
 }
 
+export type IngredientStockStatus = 'AVAILABLE' | 'UNCERTAIN' | 'PARTIAL' | 'MISSING';
+export type RecipeAllergenVerification = 'VERIFIED' | 'INCOMPLETE';
+export type MealSlot = 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'OTHER';
+export type MealPlanStatus = 'PLANNED' | 'COOKED' | 'SKIPPED';
 
+export interface RecipeIngredient {
+  id: string;
+  recipe_id: string;
+  name: string;
+  ingredient_key: string;
+  template_id?: string | null;
+  quantity: number | string;
+  unit: string;
+  is_optional: boolean;
+  substitute_note?: string | null;
+  sort_order: number;
+  scaled_quantity: number | string;
+  available_quantity: number | string;
+  missing_quantity: number | string;
+  stock_status: IngredientStockStatus;
+  has_expiring_lot: boolean;
+  allergen_state: AllergenState;
+  allergens: string[];
+}
 
+export interface Recipe {
+  id: string;
+  space_id: string;
+  title: string;
+  summary?: string | null;
+  category?: string | null;
+  base_servings: number;
+  target_servings: number;
+  prep_minutes: number;
+  steps: string[];
+  tags: string[];
+  equipment_notes: string[];
+  experience_notes: string[];
+  knowledge_status: 'DRAFT' | 'VERIFIED';
+  linked_task_def_id?: string | null;
+  linked_task_title?: string | null;
+  times_cooked: number;
+  last_cooked_at?: string | null;
+  is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+  ingredients: RecipeIngredient[];
+  can_cook_now: boolean;
+  missing_required_count: number;
+  uncertain_required_count: number;
+  available_required_count: number;
+  coverage_ratio: number;
+  expiring_lots_used_count: number;
+  expiring_lot_names: string[];
+  allergen_verification_state: RecipeAllergenVerification;
+  known_allergens: string[];
+}
 
+export interface RecipeIngredientInput {
+  name: string;
+  ingredient_key?: string | null;
+  template_id?: string | null;
+  quantity: number;
+  unit: string;
+  is_optional?: boolean;
+  substitute_note?: string | null;
+  sort_order?: number;
+}
+
+export interface CreateRecipePayload {
+  title: string;
+  summary?: string | null;
+  category?: string | null;
+  base_servings?: number;
+  prep_minutes?: number;
+  steps?: string[];
+  tags?: string[];
+  equipment_notes?: string[];
+  experience_notes?: string[];
+  knowledge_status?: 'DRAFT' | 'VERIFIED';
+  linked_task_def_id?: string | null;
+  ingredients?: RecipeIngredientInput[];
+}
+
+export interface UpdateRecipePayload {
+  title?: string;
+  summary?: string | null;
+  category?: string | null;
+  base_servings?: number;
+  prep_minutes?: number;
+  steps?: string[];
+  tags?: string[];
+  equipment_notes?: string[];
+  experience_notes?: string[];
+  knowledge_status?: 'DRAFT' | 'VERIFIED';
+  linked_task_def_id?: string | null;
+  is_archived?: boolean;
+  ingredients?: RecipeIngredientInput[];
+}
+
+export interface ShopMissingResponse {
+  created_count: number;
+  updated_count: number;
+  skipped_count: number;
+  items: ProcurementItem[];
+}
+
+export interface RecipeCookOverride {
+  ingredient_id?: string;
+  ingredient_key?: string;
+  quantity: number;
+  unit?: string;
+  skip?: boolean;
+}
+
+export interface CookRecipePayload {
+  servings?: number;
+  overrides?: RecipeCookOverride[];
+  meal_plan_entry_id?: string;
+  new_experience_note?: string;
+  mark_verified?: boolean;
+  create_leftover?: boolean;
+  leftover_name?: string;
+  leftover_quantity?: number;
+  leftover_unit?: string;
+  leftover_container_id?: string;
+  leftover_expiry_days?: number;
+}
+
+export interface CookRecipeResponse {
+  recipe: Recipe;
+  lot_changes: FoodConsumeResponse['lots_updated'];
+  leftover_item?: Item | null;
+  meal_plan_entry_id?: string | null;
+}
+
+export interface CreateRecipeTaskResponse {
+  created_definition: boolean;
+  created_instance: boolean;
+  task_definition_id: string;
+  task_instance_id: string;
+  task_title: string;
+}
+
+export interface MealPlanEntry {
+  id: string;
+  space_id: string;
+  planned_date: string;
+  meal_slot: MealSlot;
+  recipe_id?: string | null;
+  custom_title?: string | null;
+  servings: number;
+  status: MealPlanStatus;
+  notes?: string | null;
+  cooked_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  recipe_title?: string | null;
+  prep_minutes?: number | null;
+  can_cook_now: boolean;
+  missing_required_count: number;
+}
+
+export interface CreateMealPlanEntryPayload {
+  planned_date: string;
+  meal_slot?: MealSlot;
+  recipe_id?: string | null;
+  custom_title?: string | null;
+  servings?: number;
+  notes?: string | null;
+}
+
+export interface UpdateMealPlanEntryPayload {
+  planned_date?: string;
+  meal_slot?: MealSlot;
+  recipe_id?: string | null;
+  custom_title?: string | null;
+  servings?: number;
+  status?: MealPlanStatus;
+  notes?: string | null;
+}
 

@@ -548,7 +548,11 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
                           {sug.title}
                         </span>
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 font-medium">
-                          {sug.source === 'TASK_RESTOCK' ? 'Fra oppgaveforbruk' : 'Lav beholdning'}
+                          {sug.source === 'TASK_RESTOCK'
+                            ? 'Fra oppgaveforbruk'
+                            : sug.source === 'MEAL_PLAN'
+                            ? 'Fra oppskrift / måltidsplan'
+                            : 'Lav beholdning'}
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -678,6 +682,14 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
                               <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                                 {item.quantity} {item.unit}
                               </span>
+                              {item.source === 'MEAL_PLAN' && (
+                                <span
+                                  data-testid={`procurement-source-mealplan-${item.id}`}
+                                  className="text-[11px] px-2 py-0.5 rounded-full bg-lime-50 dark:bg-lime-950/50 text-lime-700 dark:text-lime-300 font-medium"
+                                >
+                                  Fra oppskrift / måltidsplan
+                                </span>
+                              )}
                               {item.category && (
                                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium">
                                   {item.category}

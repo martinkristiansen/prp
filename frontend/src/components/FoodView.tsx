@@ -4,9 +4,12 @@ import {
   Calendar,
   Check,
   ChefHat,
+  Clock,
   Edit3,
   Layers,
+  ListChecks,
   MapPin,
+  Minus,
   PackageCheck,
   Plus,
   RefreshCw,
@@ -27,7 +30,9 @@ import {
   FoodOverview,
   Item,
   ItemTemplate,
+  MealPlanEntry,
   PrecisionLevel,
+  Recipe,
   UpdateItemPayload,
 } from '../types/domain';
 import { createItem, updateItem } from '../api/containers';
@@ -38,9 +43,24 @@ import {
   markFoodOpened,
   updateFoodPrecision,
 } from '../api/food';
+import {
+  createMealPlanEntry,
+  createRecipe,
+  createTaskFromRecipe,
+  fetchMealPlanEntries,
+  fetchRecipe,
+  fetchRecipes,
+  seedStarterRecipes,
+  shopMissingForMealPlan,
+  shopMissingForRecipe,
+  updateMealPlanEntry,
+} from '../api/recipes';
 import { fetchItemTemplates } from '../api/templates';
 import { EditItemModal } from './EditItemModal';
 import { FoodWasteModal } from './FoodWasteModal';
+import { RecipeModal } from './RecipeModal';
+import { CookRecipeModal } from './CookRecipeModal';
+import { MealPlanEntryModal } from './MealPlanEntryModal';
 
 interface FoodViewProps {
   spaceId: string;
@@ -56,8 +76,11 @@ interface FoodViewProps {
   onRefreshTree?: () => void | Promise<void>;
 }
 
+type FoodSubTab = 'inventory' | 'recipes' | 'mealplan';
 type FoodViewMode = 'ingredients' | 'locations' | 'lots';
 type LotFilter = 'ALL' | 'OPENED' | 'EXPIRING' | 'UNCONFIRMED';
+
+const COMMON_ALLERGEN_FILTERS = ['melk', 'egg', 'gluten', 'nøtter'] as const;
 
 function getPrecisionBadge(lot: Pick<FoodLot, 'precision_level' | 'quantity' | 'unit' | 'estimated_percent'>) {
   switch (lot.precision_level) {
@@ -176,11 +199,35 @@ export const FoodView: React.FC<FoodViewProps> = ({
 }) => {
   const [overview, setOverview] = useState<FoodOverview | null>(null);
   const [foodTemplates, setFoodTemplates] = useState<ItemTemplate[]>([]);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [mealPlanEntries, setMealPlanEntries] = useState<MealPlanEntry[]>([]);
+  const [subTab, setSubTab] = useState<FoodSubTab>('inventory');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(false);
+  const [isSeedingRecipes, setIsSeedingRecipes] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<FoodViewMode>('ingredients');
   const [lotFilter, setLotFilter] = useState<LotFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Recipes & Meal Plan filters / state (EPIC 5)
+  const [recipeSearch, setRecipeSearch] = useState<string>('');
+  const [recipeMaxPrep, setRecipeMaxPrep] = useState<string>('');
+  const [excludedAllergens, setExcludedAllergens] = useState<string[]>([]);
+  const [recipeServingsById, setRecipeServingsById] = useState<Record<string, number>>({});
+  const [quickRecipeTitle, setQuickRecipeTitle] = useState<string>('');
+  const [isQuickRecipeSubmitting, setIsQuickRecipeSubmitting] = useState<boolean>(false);
+  const [busyRecipeId, setBusyRecipeId] = useState<string | null>(null);
+  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+  const [isRecipeModalOpen, setIsRecipeModalOpen] = useState<boolean>(false);
+  const [recipeModalInitialTitle, setRecipeModalInitialTitle] = useState<string>('');
+  const [cookingRecipe, setCookingRecipe] = useState<Recipe | null>(null);
+  const [cookingMealPlanEntryId, setCookingMealPlanEntryId] = useState<string | null>(null);
+  const [editingMealEntry, setEditingMealEntry] = useState<MealPlanEntry | null>(null);
+  const [mealPlanDate, setMealPlanDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [mealPlanRecipeId, setMealPlanRecipeId] = useState<string>('');
+  const [mealPlanCustomTitle, setMealPlanCustomTitle] = useState<string>('');
+  const [mealPlanServings, setMealPlanServings] = useState<string>('4');
+  const [isMealPlanSubmitting, setIsMealPlanSubmitting] = useState<boolean>(false);
 
   // Quick Capture State (UX-1)
   const [quickName, setQuickName] = useState<string>('');
@@ -214,22 +261,210 @@ export const FoodView: React.FC<FoodViewProps> = ({
     if (!spaceId.trim()) return;
     setIsLoading(true);
     try {
-      const [ov, tpls] = await Promise.all([
+      const [ov, tpls, recList, mealList] = await Promise.all([
         fetchFoodOverview(spaceId),
         fetchItemTemplates(spaceId, { domain: 'FOOD' }).catch(() => []),
+        fetchRecipes(spaceId, {
+          q: recipeSearch.trim() || undefined,
+          maxPrepMinutes: recipeMaxPrep ? Number(recipeMaxPrep) : undefined,
+          excludeAllergens: excludedAllergens.length > 0 ? excludedAllergens : undefined,
+          sort: 'suggested',
+        }).catch(() => []),
+        fetchMealPlanEntries(spaceId).catch(() => []),
       ]);
       setOverview(ov);
       setFoodTemplates(tpls);
+      setRecipes(recList);
+      setMealPlanEntries(mealList);
     } catch (err: any) {
       onShowToast(err.message || 'Kunne ikke hente matbeholdning', 'error');
     } finally {
       setIsLoading(false);
     }
-  }, [spaceId, onShowToast]);
+  }, [spaceId, onShowToast, recipeSearch, recipeMaxPrep, excludedAllergens]);
 
   useEffect(() => {
     void loadFoodData();
   }, [loadFoodData, refreshTrigger]);
+
+  const handleToggleAllergenFilter = (alg: string) => {
+    setExcludedAllergens((prev) =>
+      prev.includes(alg) ? prev.filter((a) => a !== alg) : [...prev, alg]
+    );
+  };
+
+  const handleQuickCreateRecipe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = quickRecipeTitle.trim();
+    if (!canWrite || !cleaned || isQuickRecipeSubmitting) return;
+    setIsQuickRecipeSubmitting(true);
+    try {
+      await createRecipe(spaceId, { title: cleaned });
+      setQuickRecipeTitle('');
+      onShowToast(`Opprettet oppskrift "${cleaned}".`, 'success');
+      await loadFoodData();
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke opprette oppskrift', 'error');
+    } finally {
+      setIsQuickRecipeSubmitting(false);
+    }
+  };
+
+  const handleSeedRecipes = async () => {
+    if (!canWrite || isSeedingRecipes) return;
+    setIsSeedingRecipes(true);
+    try {
+      const res = await seedStarterRecipes(spaceId);
+      onShowToast(
+        res.created_count > 0
+          ? `La inn ${res.created_count} norske startoppskrifter.`
+          : 'Alle norske startoppskrifter finnes allerede.',
+        'success'
+      );
+      await onRefreshTree?.();
+      await loadFoodData();
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke legge inn startoppskrifter', 'error');
+    } finally {
+      setIsSeedingRecipes(false);
+    }
+  };
+
+  const handleRecipeServingsStep = async (recipe: Recipe, delta: number) => {
+    const curr = recipeServingsById[recipe.id] || recipe.target_servings || recipe.base_servings;
+    const next = Math.max(1, Math.min(50, curr + delta));
+    if (next === curr) return;
+    setRecipeServingsById((prev) => ({ ...prev, [recipe.id]: next }));
+    try {
+      const updated = await fetchRecipe(spaceId, recipe.id, next);
+      setRecipes((prev) => prev.map((r) => (r.id === recipe.id ? updated : r)));
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  const handleShopMissingRecipe = async (recipe: Recipe) => {
+    if (!canWrite || busyRecipeId) return;
+    setBusyRecipeId(recipe.id);
+    try {
+      const servings = recipeServingsById[recipe.id] || recipe.target_servings;
+      const res = await shopMissingForRecipe(spaceId, recipe.id, { servings });
+      const total = res.created_count + res.updated_count;
+      onShowToast(
+        total > 0
+          ? `La ${res.created_count} ny(e) og oppdaterte ${res.updated_count} vare(r) på handlelisten.`
+          : 'Ingen manglende varer å legge på handlelisten (allerede på lager eller handleliste).',
+        'success'
+      );
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke legge til på handleliste', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
+  const handleCreateTaskFromRecipe = async (recipe: Recipe) => {
+    if (!canWrite || busyRecipeId) return;
+    setBusyRecipeId(recipe.id);
+    try {
+      const servings = recipeServingsById[recipe.id] || recipe.target_servings;
+      const res = await createTaskFromRecipe(spaceId, recipe.id, { servings });
+      onShowToast(`Klar i Oppgaver & KCS: "${res.task_title}".`, 'success');
+      await loadFoodData();
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke opprette oppgave', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
+  const handleQuickPlanRecipe = async (recipe: Recipe) => {
+    if (!canWrite || busyRecipeId) return;
+    setBusyRecipeId(recipe.id);
+    try {
+      const servings = recipeServingsById[recipe.id] || recipe.target_servings;
+      await createMealPlanEntry(spaceId, {
+        planned_date: mealPlanDate || new Date().toISOString().slice(0, 10),
+        meal_slot: 'DINNER',
+        recipe_id: recipe.id,
+        servings,
+      });
+      onShowToast(`La til "${recipe.title}" i måltidsplanen.`, 'success');
+      await loadFoodData();
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke planlegge måltid', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
+  const handleQuickCreateMealPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canWrite || isMealPlanSubmitting) return;
+    if (!mealPlanRecipeId && !mealPlanCustomTitle.trim()) {
+      onShowToast('Velg en oppskrift eller skriv inn et måltid.', 'error');
+      return;
+    }
+    setIsMealPlanSubmitting(true);
+    try {
+      await createMealPlanEntry(spaceId, {
+        planned_date: mealPlanDate || new Date().toISOString().slice(0, 10),
+        meal_slot: 'DINNER',
+        recipe_id: mealPlanRecipeId || null,
+        custom_title: mealPlanRecipeId ? null : mealPlanCustomTitle.trim(),
+        servings: Math.max(1, Math.min(50, Number(mealPlanServings) || 4)),
+      });
+      setMealPlanCustomTitle('');
+      onShowToast('La til måltid i planen.', 'success');
+      await loadFoodData();
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke legge til i måltidsplan', 'error');
+    } finally {
+      setIsMealPlanSubmitting(false);
+    }
+  };
+
+  const handleShopMissingMealPlan = async () => {
+    if (!canWrite || isLoading) return;
+    try {
+      const res = await shopMissingForMealPlan(spaceId, {});
+      const total = res.created_count + res.updated_count;
+      onShowToast(
+        total > 0
+          ? `Måltidsplan → Handleliste: ${res.created_count} nye, ${res.updated_count} oppdatert.`
+          : 'Alt for planlagte måltider finnes allerede på lager eller handleliste.',
+        'success'
+      );
+      await onFoodActivity?.();
+    } catch (err: any) {
+      onShowToast(err.message || 'Kunne ikke oppdatere handlelisten', 'error');
+    }
+  };
+
+  const handleOpenCookForMealEntry = async (entry: MealPlanEntry) => {
+    if (!entry.recipe_id) {
+      try {
+        await updateMealPlanEntry(spaceId, entry.id, { status: 'COOKED' });
+        onShowToast('Markerte måltidet som laget.', 'success');
+        await loadFoodData();
+        await onFoodActivity?.();
+      } catch (err: any) {
+        onShowToast(err.message || 'Kunne ikke oppdatere måltid', 'error');
+      }
+      return;
+    }
+    const found =
+      recipes.find((r) => r.id === entry.recipe_id) ||
+      (await fetchRecipe(spaceId, entry.recipe_id, entry.servings));
+    setCookingMealPlanEntryId(entry.id);
+    setCookingRecipe(found);
+  };
 
   // Preferred kitchen containers ordered nicely
   const kitchenContainers = useMemo(() => {
@@ -697,7 +932,49 @@ export const FoodView: React.FC<FoodViewProps> = ({
           </div>
         </div>
 
-        {/* Summary Counters */}
+        {/* Sub-view Switcher (EPIC 5 — Beholdning / Oppskrifter / Måltidsplan) */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <button
+            type="button"
+            data-testid="food-subtab-inventory"
+            onClick={() => setSubTab('inventory')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+              subTab === 'inventory'
+                ? 'bg-lime-600 text-white border-lime-600 shadow-2xs'
+                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            Beholdning ({overview?.summary.total_lots ?? 0})
+          </button>
+          <button
+            type="button"
+            data-testid="food-subtab-recipes"
+            onClick={() => setSubTab('recipes')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+              subTab === 'recipes'
+                ? 'bg-lime-600 text-white border-lime-600 shadow-2xs'
+                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            Oppskrifter ({recipes.length})
+          </button>
+          <button
+            type="button"
+            data-testid="food-subtab-mealplan"
+            onClick={() => setSubTab('mealplan')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+              subTab === 'mealplan'
+                ? 'bg-lime-600 text-white border-lime-600 shadow-2xs'
+                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            Måltidsplan ({mealPlanEntries.filter((e) => e.status === 'PLANNED').length})
+          </button>
+        </div>
+
+        {/* Summary Counters (Inventory) */}
+        {subTab === 'inventory' && (
+          <>
         {overview && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
             <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
@@ -975,10 +1252,554 @@ export const FoodView: React.FC<FoodViewProps> = ({
             />
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* Main Scroll Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        {subTab === 'recipes' && (
+          <div data-testid="food-recipes-panel" className="space-y-4">
+            {/* P1 Quick Capture & Seed */}
+            {canWrite && (
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <form onSubmit={handleQuickCreateRecipe} className="flex flex-wrap gap-2">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <ChefHat className="w-4 h-4 text-lime-600 dark:text-lime-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={quickRecipeTitle}
+                      onChange={(e) => setQuickRecipeTitle(e.target.value)}
+                      data-testid="recipe-quick-capture-input"
+                      placeholder="Hurtigoppskrift: Skriv rett (f.eks. Tomatsuppe) og trykk Enter..."
+                      className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30 focus:border-lime-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRecipe(null);
+                      setRecipeModalInitialTitle(quickRecipeTitle.trim());
+                      setIsRecipeModalOpen(true);
+                    }}
+                    data-testid="recipe-open-create-modal-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />
+                    <span>+ Detaljer</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!quickRecipeTitle.trim() || isQuickRecipeSubmitting}
+                    data-testid="recipe-quick-submit-btn"
+                    className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold rounded-xl bg-lime-600 hover:bg-lime-700 disabled:opacity-50 text-white"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Legg til</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSeedingRecipes}
+                    onClick={() => void handleSeedRecipes()}
+                    data-testid="seed-recipes-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-lime-300 dark:border-lime-800 bg-lime-50 dark:bg-lime-950/40 text-lime-800 dark:text-lime-300 hover:bg-lime-100 dark:hover:bg-lime-900/50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{isSeedingRecipes ? 'Legger inn...' : 'Legg inn norske startoppskrifter'}</span>
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Suggestion Filter Bar + Hard Allergen Safety Filters */}
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={recipeSearch}
+                    onChange={(e) => setRecipeSearch(e.target.value)}
+                    data-testid="recipe-search-input"
+                    placeholder="Søk i oppskrifter eller ingredienser..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <select
+                  aria-label="Maks tilberedningstid"
+                  value={recipeMaxPrep}
+                  onChange={(e) => setRecipeMaxPrep(e.target.value)}
+                  data-testid="recipe-max-prep-select"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                >
+                  <option value="">Alle tider</option>
+                  <option value="20">Rask (≤ 20 min)</option>
+                  <option value="30">Hverdag (≤ 30 min)</option>
+                  <option value="45">≤ 45 min</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                  Ekskluder allergener:
+                </span>
+                {COMMON_ALLERGEN_FILTERS.map((alg) => {
+                  const active = excludedAllergens.includes(alg);
+                  return (
+                    <button
+                      key={alg}
+                      type="button"
+                      onClick={() => handleToggleAllergenFilter(alg)}
+                      data-testid={`recipe-allergen-filter-${alg}`}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                        active
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      Uten {alg}
+                    </button>
+                  );
+                })}
+                {excludedAllergens.length > 0 && (
+                  <span
+                    data-testid="recipe-allergen-safety-notice"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-orange-700 dark:text-orange-300 ml-1"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Viser kun oppskrifter med verifisert allergeninnhold
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Recipe Cards */}
+            {recipes.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-2.5 text-xs">
+                <ChefHat className="w-10 h-10 mx-auto text-lime-500 stroke-1" />
+                <div className="font-bold text-sm text-slate-800 dark:text-slate-100">
+                  {excludedAllergens.length > 0
+                    ? 'Ingen oppskrifter med verifisert allergeninnhold passer filteret'
+                    : 'Ingen oppskrifter funnet'}
+                </div>
+                <p className="text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                  Registrer en ny oppskrift med navn + Enter, eller legg inn norske startoppskrifter for å matche direkte mot matbeholdningen din.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {recipes.map((recipe) => {
+                  const isBusy = busyRecipeId === recipe.id;
+                  const activeServings = recipeServingsById[recipe.id] || recipe.target_servings;
+                  return (
+                    <div
+                      key={recipe.id}
+                      data-testid={`recipe-card-${recipe.id}`}
+                      onDoubleClick={() => {
+                        if (canWrite) {
+                          setEditingRecipe(recipe);
+                          setIsRecipeModalOpen(true);
+                        }
+                      }}
+                      className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-lime-400 dark:hover:border-lime-700 transition-all space-y-3 cursor-pointer"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {recipe.title}
+                            </h3>
+                            {recipe.category && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {recipe.category}
+                              </span>
+                            )}
+                            <span
+                              data-testid={`recipe-availability-${recipe.id}`}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                recipe.ingredients.length === 0
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                  : recipe.can_cook_now
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                  : recipe.missing_required_count === 0 && recipe.uncertain_required_count > 0
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                              }`}
+                            >
+                              {recipe.ingredients.length === 0
+                                ? 'Mangler ingrediensliste'
+                                : recipe.can_cook_now
+                                ? 'Kan lages nå'
+                                : recipe.missing_required_count === 0 && recipe.uncertain_required_count > 0
+                                ? `Sjekk beholdning (${recipe.uncertain_required_count})`
+                                : `Mangler ${recipe.missing_required_count} vare(r)`}
+                            </span>
+                            {recipe.expiring_lots_used_count > 0 && (
+                              <span
+                                data-testid={`recipe-expiring-rescue-${recipe.id}`}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800"
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />
+                                Redder {recipe.expiring_lots_used_count} utløpsvare(r)
+                              </span>
+                            )}
+                            {recipe.allergen_verification_state === 'VERIFIED' ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                <ShieldCheck className="w-2.5 h-2.5" />
+                                {recipe.known_allergens.length > 0
+                                  ? `Allergener: ${recipe.known_allergens.join(', ')}`
+                                  : 'Verifisert uten allergener'}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                <ShieldAlert className="w-2.5 h-2.5" />
+                                Ukjent allergeninnhold
+                              </span>
+                            )}
+                          </div>
+                          {recipe.summary && (
+                            <p className="text-xs text-slate-600 dark:text-slate-400">{recipe.summary}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {recipe.prep_minutes} min
+                            </span>
+                            <span>Laget {recipe.times_cooked} ganger</span>
+                            <span className="hidden md:inline text-slate-400">
+                              Dobbeltklikk for å redigere
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Servings Stepper + Edit Button */}
+                        <div
+                          className="flex items-center gap-1.5 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => void handleRecipeServingsStep(recipe, -1)}
+                              data-testid={`recipe-servings-dec-${recipe.id}`}
+                              aria-label="Færre porsjoner"
+                              className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-l-lg"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span
+                              data-testid={`recipe-servings-val-${recipe.id}`}
+                              className="px-2 font-bold text-slate-800 dark:text-slate-100"
+                            >
+                              {activeServings} porsj.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRecipeServingsStep(recipe, 1)}
+                              data-testid={`recipe-servings-inc-${recipe.id}`}
+                              aria-label="Flere porsjoner"
+                              className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-r-lg"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          {canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRecipe(recipe);
+                                setIsRecipeModalOpen(true);
+                              }}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              data-testid={`recipe-edit-btn-${recipe.id}`}
+                              aria-label={`Edit ${recipe.title}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Ingredients Coverage Pills */}
+                      {recipe.ingredients.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {recipe.ingredients.map((ing) => {
+                            const statusCls =
+                              ing.stock_status === 'AVAILABLE'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                : ing.stock_status === 'UNCERTAIN'
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                : ing.stock_status === 'PARTIAL'
+                                ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-800'
+                                : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+                            return (
+                              <span
+                                key={ing.id}
+                                className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${statusCls}`}
+                                title={`Behøver ${ing.scaled_quantity} ${ing.unit} · Bekreftet ${ing.available_quantity} ${ing.unit}`}
+                              >
+                                {ing.name}: {ing.scaled_quantity} {ing.unit}
+                                {ing.is_optional ? ' (valgfri)' : ''}
+                                {ing.stock_status === 'PARTIAL'
+                                  ? ` (mangler ${ing.missing_quantity})`
+                                  : ing.stock_status === 'UNCERTAIN'
+                                  ? ' (sjekk)'
+                                  : ing.stock_status === 'MISSING'
+                                  ? ' (mangler)'
+                                  : ''}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {recipe.experience_notes.length > 0 && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 px-2.5 py-1.5 rounded-lg border border-slate-200/70 dark:border-slate-700/70">
+                          <strong>Erfaringer:</strong> {recipe.experience_notes.join(' · ')}
+                        </div>
+                      )}
+
+                      {/* Actions Footer */}
+                      {canWrite && (
+                        <div
+                          className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setCookingMealPlanEntryId(null);
+                              setCookingRecipe(recipe);
+                            }}
+                            data-testid={`recipe-cook-btn-${recipe.id}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                          >
+                            <ChefHat className="w-3.5 h-3.5" />
+                            <span>Lag mat nå</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleShopMissingRecipe(recipe)}
+                            data-testid={`recipe-shop-missing-btn-${recipe.id}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5" />
+                            <span>+ Handleliste (manglende)</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleQuickPlanRecipe(recipe)}
+                            data-testid={`recipe-plan-btn-${recipe.id}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-lime-600" />
+                            <span>+ Måltidsplan</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleCreateTaskFromRecipe(recipe)}
+                            data-testid={`recipe-create-task-btn-${recipe.id}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+                          >
+                            <ListChecks className="w-3.5 h-3.5" />
+                            <span>{recipe.linked_task_def_id ? 'Åpne/opprett oppgave' : 'Oppgave'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === 'mealplan' && (
+          <div data-testid="food-mealplan-panel" className="space-y-4">
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Planlagte måltider
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Måltidsplanen påvirker ikke beholdningen før du trykker «Lag nå».
+                  </p>
+                </div>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => void handleShopMissingMealPlan()}
+                    data-testid="mealplan-shop-missing-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    <span>Send manglende til handlelisten</span>
+                  </button>
+                )}
+              </div>
+
+              {canWrite && (
+                <form onSubmit={handleQuickCreateMealPlan} className="grid grid-cols-12 gap-2">
+                  <div className="col-span-6 sm:col-span-3">
+                    <input
+                      type="date"
+                      value={mealPlanDate}
+                      onChange={(e) => setMealPlanDate(e.target.value)}
+                      data-testid="mealplan-quick-date-input"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-3">
+                    <select
+                      aria-label="Velg oppskrift"
+                      value={mealPlanRecipeId}
+                      onChange={(e) => setMealPlanRecipeId(e.target.value)}
+                      data-testid="mealplan-quick-recipe-select"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">Fri tekst / egen rett...</option>
+                      {recipes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-span-7 sm:col-span-3">
+                    <input
+                      type="text"
+                      disabled={Boolean(mealPlanRecipeId)}
+                      value={mealPlanCustomTitle}
+                      onChange={(e) => setMealPlanCustomTitle(e.target.value)}
+                      data-testid="mealplan-quick-title-input"
+                      placeholder={mealPlanRecipeId ? 'Oppskrift valgt' : 'Eller skriv middag...'}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={mealPlanServings}
+                      onChange={(e) => setMealPlanServings(e.target.value)}
+                      className="w-full px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-center"
+                      title="Porsjoner"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={isMealPlanSubmitting}
+                      data-testid="mealplan-quick-submit-btn"
+                      className="w-full h-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-lime-600 hover:bg-lime-700 text-white font-semibold"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Planlegg</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {mealPlanEntries.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                Ingen planlagte måltider ennå. Legg til fra Oppskrifter eller rett ovenfor.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {mealPlanEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    data-testid={`mealplan-entry-${entry.id}`}
+                    onDoubleClick={() => {
+                      if (canWrite) setEditingMealEntry(entry);
+                    }}
+                    className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-lime-400 dark:hover:border-lime-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {entry.planned_date}
+                        </span>
+                        <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
+                          {entry.recipe_title || entry.custom_title}
+                        </span>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {entry.servings} porsj.
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            entry.status === 'COOKED'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : entry.status === 'SKIPPED'
+                              ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                              : 'bg-lime-50 dark:bg-lime-950/50 text-lime-700 dark:text-lime-300 border-lime-200 dark:border-lime-800'
+                          }`}
+                        >
+                          {entry.status === 'COOKED'
+                            ? 'Laget'
+                            : entry.status === 'SKIPPED'
+                            ? 'Hoppet over'
+                            : 'Planlagt'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {entry.recipe_id
+                          ? entry.can_cook_now
+                            ? 'Ingredienser klare i beholdningen'
+                            : `Mangler ${entry.missing_required_count} vare(r)`
+                          : 'Egendefinert måltid'}
+                        {entry.notes ? ` · ${entry.notes}` : ''}
+                        <span className="hidden md:inline text-slate-400 ml-2">
+                          · Dobbeltklikk for å redigere
+                        </span>
+                      </div>
+                    </div>
+
+                    {canWrite && (
+                      <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {entry.status === 'PLANNED' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenCookForMealEntry(entry)}
+                            data-testid={`mealplan-cook-btn-${entry.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
+                          >
+                            <ChefHat className="w-3 h-3" />
+                            <span>Lag nå</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingMealEntry(entry)}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          data-testid={`mealplan-edit-btn-${entry.id}`}
+                          aria-label={`Edit ${entry.recipe_title || entry.custom_title || 'meal'}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === 'inventory' && (
+          <>
         {/* Attention Panel: Expiring Soon, Opened & Unconfirmed */}
         {overview && overview.attention_items.length > 0 && (
           <div
@@ -1187,6 +2008,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* Modals (UX-2 / UX-3 parity) */}
@@ -1205,6 +2028,55 @@ export const FoodView: React.FC<FoodViewProps> = ({
         lot={wasteLot}
         spaceId={spaceId}
         onClose={() => setWasteLot(null)}
+        onSuccess={async () => {
+          await loadFoodData();
+          await onFoodActivity?.();
+        }}
+        onShowToast={onShowToast}
+      />
+
+      <RecipeModal
+        isOpen={isRecipeModalOpen}
+        spaceId={spaceId}
+        recipe={editingRecipe}
+        initialTitle={recipeModalInitialTitle}
+        foodTemplates={foodTemplates}
+        onClose={() => {
+          setIsRecipeModalOpen(false);
+          setEditingRecipe(null);
+          setRecipeModalInitialTitle('');
+        }}
+        onSuccess={async () => {
+          await loadFoodData();
+          await onFoodActivity?.();
+        }}
+        onShowToast={onShowToast}
+      />
+
+      <CookRecipeModal
+        isOpen={Boolean(cookingRecipe)}
+        spaceId={spaceId}
+        recipe={cookingRecipe}
+        initialServings={cookingRecipe ? recipeServingsById[cookingRecipe.id] : undefined}
+        mealPlanEntryId={cookingMealPlanEntryId}
+        containers={kitchenContainers}
+        onClose={() => {
+          setCookingRecipe(null);
+          setCookingMealPlanEntryId(null);
+        }}
+        onSuccess={async () => {
+          await loadFoodData();
+          await onFoodActivity?.();
+        }}
+        onShowToast={onShowToast}
+      />
+
+      <MealPlanEntryModal
+        isOpen={Boolean(editingMealEntry)}
+        spaceId={spaceId}
+        entry={editingMealEntry}
+        recipes={recipes}
+        onClose={() => setEditingMealEntry(null)}
         onSuccess={async () => {
           await loadFoodData();
           await onFoodActivity?.();
