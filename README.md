@@ -2,9 +2,9 @@
 
 PRP is a self-hosted, modular resource management application for individuals, households and shared spaces. It helps users understand what they have, where it is, what needs to be done and how to do it — without requiring a complete inventory before the application becomes useful.
 
-The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into task management, reusable operational knowledge and resource-aware workflows.
+The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into **task and knowledge management**, **procurement and restock**, **food inventory and shelf-life tracking**, and **proactive lifecycle alerts** across four primary modules (`Inventory`, `Tasks & KCS`, `Shopping / Procurement`, and `Food & Shelf Life`).
 
-**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-11-30. Production deployment and real-world usage validation remain separate acceptance gates.
+**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-01 (`166` automated backend regression tests). Production deployment and real-world usage validation remain separate acceptance gates.
 
 ![PRP inventory dashboard](screenshots/01_initial_dashboard.png)
 
@@ -13,10 +13,12 @@ The project began with **Find My Stuff**, an inventory and location-management M
 ### Inventory — Find My Stuff
 
 - Nested containers representing rooms, shelves, boxes and other storage locations.
+- Domain classification (`ASSET`, `CONSUMABLE`, `FOOD`) keeping everyday groceries out of default asset search and container views unless explicitly included.
 - Quick Capture with name-only registration, sensible defaults and optional advanced properties.
+- Reusable item templates (`ItemTemplate`) with one-click apply, save-from-item and starter catalogs.
 - Batch Paste for registering multiple items in one operation.
 - Global search, location paths and navigation to matching resources.
-- Drag-and-drop movement of items and containers, with circular hierarchy protection.
+- Drag-and-drop movement and guided placement (`Plasser i` / `Vis alt`) of items and containers, with compatibility filtering, machine-readable validation error codes and circular hierarchy protection.
 - Structured metadata, category icons, quantities, lifecycle status and documentation links.
 - Global and context-scoped activity history.
 
@@ -26,12 +28,26 @@ The project began with **Find My Stuff**, an inventory and location-management M
 - KCS-inspired knowledge: checklists, pitfalls, equipment requirements and draft/verified status.
 - Fixed, floating and triggered recurrence; snooze and skip workflows.
 - Task chaining with delayed follow-up tasks and cycle validation.
-- Resource requirements linked to inventory, including automatic consumable deductions on completion.
+- Resource requirements linked to specific inventory items or generic ingredients/templates (`template_id` / `ingredient_key` + `unit`), with automatic unit-normalized FEFO (*First Expired, First Out*) consumable deductions on completion.
 - Direct assignment, round-robin distribution, bounty pools and an append-only reward ledger.
 - Optional household and laundry task catalog.
 
+### Procurement & Restock
+
+- Mobile-first shopping list (`ShoppingTrip`, `ProcurementItem`) with one-field Quick Capture, offline local queue/retry and one-click trip completion.
+- Idempotent automatic restock suggestions when task consumption or stock updates bring quantity to zero or below `restock_threshold` (aggregated across active lots for food).
+- Atomic receipt into linked items, preferred containers or separate food expiry lots.
+
+### Food Inventory & Lifecycle
+
+- Dedicated **Food & Shelf Life** module reusing core `Container` and `Item` storage without creating a parallel inventory silo.
+- Four stock precision levels (`CONFIRMED`, `ESTIMATED`, `AVAILABLE_ONLY`, `UNCONFIRMED`) for low-friction maintenance.
+- Multi-lot FEFO consumption, opened-package tracking, kitchen location bootstrap and explicit food waste logging (`FOOD_WASTED` with waste reason, distinct from normal consumption).
+- Hard allergen safety invariant: missing or unverified allergen metadata always resolves to `UNKNOWN`, never safe.
+
 ### Shared context & integrations
 
+- Shared proactive lifecycle alerts (`expiry_date`, `warranty_until`, `next_service_date`) across assets, consumables and food, with idempotent one-click follow-up task creation.
 - Bidirectional navigation between inventory and tasks, including location-specific tasks and low-stock resource warnings.
 - Shared identity, activity feed and rewards panel across modules.
 - Space-scoped authorization and role-based access control.
@@ -50,29 +66,41 @@ See [Product Vision & Principles](docs/PRODUCT_VISION_AND_PRINCIPLES.md) for the
 
 ## Architecture
 
-PRP is a modular monolith with a React single-page application, a Flask REST API and a relational database. Inventory and tasks share the same resource context, identity boundary and domain-event history.
+PRP is a modular monolith with a React single-page application, a Flask REST API and a relational database. Inventory, tasks, procurement, food shelf life and lifecycle alerts share the same resource context, transactional service layer, identity boundary and domain-event history.
 
 ```mermaid
 flowchart TD
-    U[Browser / React SPA] --> A[Flask REST API]
-    A --> B[Authentication and space-scoped authorization]
-    B --> I[Inventory]
-    B --> T[Tasks and knowledge]
-    B --> H[Home Assistant import]
-    T -->|Resource requirements and consumption| I
-    H --> I
-    I --> D[(Relational database)]
+    U["Browser / React SPA"] --> A["Flask REST API"]
+    A --> B["Authentication and space-scoped authorization"]
+    B --> I["Inventory & item templates"]
+    B --> T["Tasks and knowledge"]
+    B --> P["Procurement and restock"]
+    B --> F["Food and shelf life"]
+    B --> L["Lifecycle alerts"]
+    B --> H["Home Assistant import"]
+    I --> S["Shared transactional inventory and unit services"]
+    T -->|"FEFO requirements and deductions"| S
+    P -->|"Trip receipt and restock triggers"| S
+    F -->|"FEFO consumption, waste and precision"| S
+    H --> S
+    L -->|"Read dates and create tasks"| T
+    S --> D[("Relational database")]
     T --> D
-    I --> E[Domain event log]
+    P --> D
+    L --> D
+    S --> E["Domain event log"]
     T --> E
-    T --> R[Reward ledger]
+    P --> E
+    F --> E
+    L --> E
+    T --> R["Reward ledger"]
     E --> D
     R --> D
 ```
 
-The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `Event` and `RewardLedger`.
+The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `ItemTemplate`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
 
-A `Space` defines the shared resource and authorization context. Containers represent locations; items represent physical resources. Task definitions describe reusable work and may reference containers, assets and consumables. Task instances represent concrete executions. Events and reward entries provide append-only history alongside the current relational state.
+A `Space` defines the shared resource and authorization context. Containers represent locations; items represent physical resources classified by domain (`ASSET`, `CONSUMABLE`, `FOOD`). Shared transactional services (`inventory_service` and `unit_service`) normalize units and keep stock updates, lot splits and restock triggers consistent across modules. Task definitions describe reusable work and can reference containers, assets or generic ingredients/templates resolved at runtime with FEFO. Task instances represent concrete executions. Events and reward entries provide append-only history alongside the current relational state.
 
 ### Technology stack
 
@@ -142,11 +170,12 @@ Development authentication binds requests to a local development user. Keep this
 1. Create a container representing a room or storage location.
 2. Register an item using Quick Capture, then add details if needed.
 3. Find the item using global search or move it to another container.
-4. Create a task associated with that location or asset.
+4. Create a task associated with that location, asset or generic resource/ingredient.
 5. Add a checklist or inventory resource requirement and complete a task instance.
 6. Inspect the activity feed and reward balance, where applicable.
+7. Queue needed items on the shopping list and complete a trip in one click, or track food expiry lots, FEFO consumption and proactive lifecycle alerts in the Food & Shelf Life view.
 
-The optional household task catalog can be seeded through the application's More menu or, after database bootstrap, from the repository root with the Python environment activated:
+The optional household task catalog, starter item/food templates and kitchen locations can be seeded directly from the UI (`More` menu / Food module). The task catalog can also be seeded after database bootstrap from the repository root with the Python environment activated:
 
 ```bash
 python scripts/seed_tasks.py
@@ -235,14 +264,14 @@ The production entrypoint waits for PostgreSQL, applies `alembic upgrade head`, 
 ├── .github/workflows/ci.yml  # Automated checks
 ├── app/
 │   ├── api/                  # REST endpoints and authorization
-│   ├── services/             # Task, event and import logic
+│   ├── services/             # Inventory, unit, task, procurement, food, lifecycle, template and import logic
 │   ├── models.py             # SQLAlchemy domain models
 │   ├── schemas.py            # Pydantic payload validation
 │   ├── database.py           # Database setup and bootstrap
 │   └── database_safety.py    # Database safety checks
 ├── frontend/src/
 │   ├── api/                  # HTTP clients
-│   ├── components/           # Inventory, tasks and shared UI
+│   ├── components/           # Inventory, tasks, procurement, food and shared UI
 │   ├── types/                # Frontend domain types
 │   ├── utils/                # UI and hierarchy helpers
 │   └── App.tsx               # Application coordination
@@ -268,8 +297,12 @@ Start with the product principles and architecture rules before changing the dom
 | [`app/__init__.py`](app/__init__.py) | Application factory, middleware and blueprint registration |
 | [`app/models.py`](app/models.py) | Domain relationships and persistence |
 | [`app/api/auth.py`](app/api/auth.py) | Identity and authorization boundaries |
-| [`app/api/items.py`](app/api/items.py) | Inventory operations and capture workflow |
-| [`app/services/task_service.py`](app/services/task_service.py) | Task execution, recurrence, chaining and rewards |
+| [`app/api/items.py`](app/api/items.py) | Inventory operations, domain search filtering and capture workflow |
+| [`app/services/inventory_service.py`](app/services/inventory_service.py) | Shared transactional item mutations, placement checks and unit-aware stock updates |
+| [`app/services/task_service.py`](app/services/task_service.py) | Task execution, generic FEFO resource deduction, recurrence, chaining and rewards |
+| [`app/services/procurement_service.py`](app/services/procurement_service.py) | Shopping trips, receipt routing and idempotent restock suggestions |
+| [`app/services/food_service.py`](app/services/food_service.py) | Ingredient grouping, FEFO consumption, precision levels, waste and allergen safety |
+| [`app/services/lifecycle_service.py`](app/services/lifecycle_service.py) | Shared expiry, warranty and service alerts with one-click task creation |
 | [`app/services/ha_importer.py`](app/services/ha_importer.py) | Home Assistant import logic |
 | [`frontend/src/App.tsx`](frontend/src/App.tsx) | Shared frontend state and cross-module navigation |
 | [`tests/`](tests/) | Regression, authorization and workflow expectations |
@@ -280,6 +313,7 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 
 - Enforce Space isolation and server-side authorization for domain operations.
 - Preserve append-only event and reward history; record domain state changes through events.
+- Enforce the food allergen and domain safety invariant: missing or unverified allergen metadata must resolve to `UNKNOWN` (never safe), and `FOOD` items remain excluded from default general asset views and search unless explicitly included.
 - Preserve one-field Quick Capture and progressive disclosure of advanced properties.
 - Maintain consistent explicit edit and double-click edit affordances, keyboard behavior and submission guards.
 - Add or update regression tests for affected behavior, and use Alembic for production schema evolution.
@@ -289,6 +323,7 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 | Document | Purpose |
 | --- | --- |
 | [Product Vision & Principles](docs/PRODUCT_VISION_AND_PRINCIPLES.md) | Product direction and design principles |
+| [Extended Product Vision: Food & Economy](docs/EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) | Cross-domain product vision across Assets, Tasks, Food and Economy |
 | [Future Capability Backlog](docs/FUTURE_CAPABILITY_BACKLOG.md) | Delivered capabilities, priorities, discovery scenarios and acceptance gates |
 | [Task system specification](docs/spesifikasjon_og_backlog_task_system.md) | Task, KCS, recurrence, chaining and reward design |
 | [ADR-0001: Defer general integration framework](docs/adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md) | Integration architecture decision |
@@ -298,7 +333,7 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 | [Release baseline v0.1.0-rc.1](docs/RELEASE_BASELINE_v0.1.0-rc.1.md) | Historical reference baseline |
 | [Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) | Deployment, configuration and operations |
 
-Future capabilities include improved physical containment and fit modeling, reusable container templates, image/document uploads, purchase and receipt capture, and broader integrations. These are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
+Future capabilities include recipes and rule-based meal planning (EPIC 5), personal resource economy foundations — commitments, asset TCO and acquisition planning (EPIC 6), private event visibility in shared spaces, staged slot and containment modeling (`ADR-0002`), image/document uploads, receipt/CSV observation staging, and broader integrations (`ADR-0001`). These are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
 
 The current backlog is the primary reference for capability status; historical release documents describe earlier baselines. A successful build or test suite does not replace household dogfooding, multi-user validation or operational acceptance.
 
