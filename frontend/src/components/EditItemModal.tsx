@@ -4,6 +4,7 @@ import { Item, ItemDomain, PrecisionLevel, UpdateItemPayload } from '../types/do
 import { createItemTemplate } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
+import { useI18n } from '../i18n/I18nContext';
 
 interface EditItemModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
   onShowToast,
   onTemplateCreated,
 }) => {
+  const { locale, t } = useI18n();
   const [name, setName] = useState('');
   const [domain, setDomain] = useState<ItemDomain>('ASSET');
   const [precisionLevel, setPrecisionLevel] = useState<PrecisionLevel>('CONFIRMED');
@@ -158,7 +160,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           <div className="flex items-center gap-2">
             <Edit3 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
             <h3 id="edit-item-title" className="font-semibold text-slate-800 dark:text-slate-100">
-              Edit Item Properties
+              {locale === 'no' ? 'Rediger gjenstand' : 'Edit Item Properties'}
             </h3>
           </div>
           <button
@@ -355,15 +357,15 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
                 disabled={isSubmitting}
                 className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
-                Cancel
+                {t.common.cancel}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow-xs transition-colors disabled:opacity-60"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-sm transition-colors disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
-                {isSubmitting ? 'Saving...' : 'Save Changes'}
+                {isSubmitting ? t.common.loading : t.common.save}
               </button>
             </div>
           </div>

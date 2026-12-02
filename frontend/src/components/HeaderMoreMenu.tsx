@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Home, Layers, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
+import { FolderPlus, Globe, Home, Layers, MoreVertical, RefreshCw, Sparkles } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 interface HeaderMoreMenuProps {
   canImportHA: boolean;
@@ -7,6 +8,7 @@ interface HeaderMoreMenuProps {
   isRefreshing: boolean;
   isSeeding: boolean;
   onRefreshAll: () => void | Promise<void>;
+  onOpenCreateSpace?: () => void;
   onOpenHAImport: () => void;
   onSeedCatalog: () => void | Promise<void>;
   onOpenItemTemplates?: () => void;
@@ -18,10 +20,12 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
   isRefreshing,
   isSeeding,
   onRefreshAll,
+  onOpenCreateSpace,
   onOpenHAImport,
   onSeedCatalog,
   onOpenItemTemplates,
 }) => {
+  const { locale, setLocale, t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -57,8 +61,8 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
         data-testid="header-more-menu-toggle"
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        aria-label="Mer-meny"
-        title="Mer"
+        aria-label={t.nav.more}
+        title={t.nav.more}
         className={`p-1.5 rounded-lg border transition-colors ${
           isOpen
             ? 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
@@ -71,10 +75,78 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
       {isOpen && (
         <div
           role="menu"
-          aria-label="Flere handlinger"
+          aria-label={t.moreMenu.title}
           data-testid="header-more-menu"
-          className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-50"
+          className="absolute right-0 mt-1.5 w-68 min-w-[17rem] rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-50"
         >
+          {/* Language Switcher (NO / EN) */}
+          <div className="px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <Globe className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              <span>{t.moreMenu.languageLabel}</span>
+            </div>
+            <div
+              data-testid="locale-toggle"
+              className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+            >
+              <button
+                type="button"
+                data-testid="locale-btn-no"
+                onClick={() => setLocale('no')}
+                className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
+                  locale === 'no'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                NO
+              </button>
+              <button
+                type="button"
+                data-testid="locale-btn-en"
+                onClick={() => setLocale('en')}
+                className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
+                  locale === 'en'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+
+          <div
+            role="separator"
+            className="my-1 border-t border-slate-100 dark:border-slate-800"
+          />
+
+          {onOpenCreateSpace && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="more-menu-new-space"
+              disabled={!canSeedCatalog}
+              title={!canSeedCatalog ? t.moreMenu.requiresWrite : t.moreMenu.newEmptySpaceDesc}
+              onClick={() => {
+                if (!canSeedCatalog) return;
+                setIsOpen(false);
+                onOpenCreateSpace();
+              }}
+              className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            >
+              <FolderPlus className="w-4 h-4 mt-0.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {t.moreMenu.newEmptySpace}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.moreMenu.newEmptySpaceDesc}
+                </div>
+              </div>
+            </button>
+          )}
+
           <button
             type="button"
             role="menuitem"
@@ -93,10 +165,10 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
             />
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                Oppdater data
+                {t.moreMenu.refreshData}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Lager, oppgaver, poeng og aktivitet
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {t.moreMenu.refreshDataDesc}
               </div>
             </div>
           </button>
@@ -111,25 +183,21 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
             role="menuitem"
             data-testid="more-menu-import-ha"
             disabled={!canImportHA}
-            title={
-              !canImportHA
-                ? 'Krever OWNER-tilgang (space:import)'
-                : 'Importer områder og enheter fra Home Assistant'
-            }
+            title={!canImportHA ? t.moreMenu.requiresOwner : t.moreMenu.importHADesc}
             onClick={() => {
               if (!canImportHA) return;
               setIsOpen(false);
               onOpenHAImport();
             }}
-            className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-sky-50/80 dark:hover:bg-sky-950/50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
             <Home className="w-4 h-4 mt-0.5 text-sky-600 dark:text-sky-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                Import HA
+                {t.moreMenu.importHA}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Home Assistant områder og enheter
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {t.moreMenu.importHADesc}
               </div>
             </div>
           </button>
@@ -139,25 +207,21 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
             role="menuitem"
             data-testid="more-menu-seed-catalog"
             disabled={!canSeedCatalog || isSeeding}
-            title={
-              !canSeedCatalog
-                ? 'Krever skrivetilgang (space:write)'
-                : 'Legg inn standard husarbeid- og klesvaskmaler'
-            }
+            title={!canSeedCatalog ? t.moreMenu.requiresWrite : t.moreMenu.seedCatalogDesc}
             onClick={() => {
               if (!canSeedCatalog || isSeeding) return;
               setIsOpen(false);
               void onSeedCatalog();
             }}
-            className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
             <Sparkles className="w-4 h-4 mt-0.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                {isSeeding ? 'Seeder katalog...' : 'Seed standardkatalog'}
+                {isSeeding ? t.moreMenu.seedingCatalog : t.moreMenu.seedCatalog}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Husarbeid-, KCS- og kjedemaler
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {t.moreMenu.seedCatalogDesc}
               </div>
             </div>
           </button>
@@ -171,15 +235,15 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
                 setIsOpen(false);
                 onOpenItemTemplates();
               }}
-              className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-indigo-50/80 dark:hover:bg-indigo-950/50 transition-colors"
+              className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
             >
-              <Layers className="w-4 h-4 mt-0.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <Layers className="w-4 h-4 mt-0.5 text-blue-600 dark:text-blue-400 shrink-0" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  Gjenstandsmaler
+                  {t.moreMenu.itemTemplates}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Blueprints for rask registrering
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.moreMenu.itemTemplatesDesc}
                 </div>
               </div>
             </button>

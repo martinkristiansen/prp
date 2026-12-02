@@ -61,6 +61,9 @@ import { FoodWasteModal } from './FoodWasteModal';
 import { RecipeModal } from './RecipeModal';
 import { CookRecipeModal } from './CookRecipeModal';
 import { MealPlanEntryModal } from './MealPlanEntryModal';
+import { ModuleHeader } from './ui/ModuleHeader';
+import { SegmentedTabs } from './ui/SegmentedTabs';
+import { useI18n } from '../i18n/I18nContext';
 
 interface FoodViewProps {
   spaceId: string;
@@ -139,15 +142,24 @@ function getExpiryBadge(lot: Pick<FoodLot, 'expiry_date' | 'days_remaining' | 'e
   };
 }
 
-function renderAllergenBadge(state: AllergenState, allergens: string[]) {
+function renderAllergenBadge(
+  state: AllergenState,
+  allergens: string[],
+  labels: {
+    unknownAllergens: string;
+    verifiedNoneAllergens: string;
+    declaredUnverifiedAllergens: string;
+    verifiedContainsAllergens: string;
+  }
+) {
   if (state === 'VERIFIED_CONTAINS') {
     return (
       <span
         data-testid="allergen-badge-verified-contains"
-        className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800"
+        className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800"
       >
-        <AlertTriangle className="w-2.5 h-2.5" />
-        Allergener: {allergens.join(', ')}
+        <AlertTriangle className="w-3 h-3" />
+        {labels.verifiedContainsAllergens}: {allergens.join(', ')}
       </span>
     );
   }
@@ -155,10 +167,10 @@ function renderAllergenBadge(state: AllergenState, allergens: string[]) {
     return (
       <span
         data-testid="allergen-badge-unverified"
-        className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+        className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
       >
-        <ShieldAlert className="w-2.5 h-2.5" />
-        Allergener (uverifisert): {allergens.join(', ')}
+        <ShieldAlert className="w-3 h-3" />
+        {labels.declaredUnverifiedAllergens}: {allergens.join(', ')}
       </span>
     );
   }
@@ -166,20 +178,20 @@ function renderAllergenBadge(state: AllergenState, allergens: string[]) {
     return (
       <span
         data-testid="allergen-badge-verified-none"
-        className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+        className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
       >
-        <ShieldCheck className="w-2.5 h-2.5" />
-        Bekreftet uten kjente allergener
+        <ShieldCheck className="w-3 h-3" />
+        {labels.verifiedNoneAllergens}
       </span>
     );
   }
   return (
     <span
       data-testid="allergen-badge-unknown"
-      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+      className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700"
     >
-      <ShieldAlert className="w-2.5 h-2.5 text-slate-400" />
-      Ukjent allergeninnhold
+      <ShieldAlert className="w-3 h-3 text-slate-400" />
+      {labels.unknownAllergens}
     </span>
   );
 }
@@ -197,6 +209,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
   onOpenTemplatesModal,
   onRefreshTree,
 }) => {
+  const { t } = useI18n();
   const [overview, setOverview] = useState<FoodOverview | null>(null);
   const [foodTemplates, setFoodTemplates] = useState<ItemTemplate[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -771,22 +784,22 @@ export const FoodView: React.FC<FoodViewProps> = ({
             )}
             {expBadge && (
               <span
-                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${expBadge.cls}`}
+                className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${expBadge.cls}`}
               >
-                <Calendar className="w-2.5 h-2.5" />
+                <Calendar className="w-3 h-3" />
                 {expBadge.text}
               </span>
             )}
-            {renderAllergenBadge(lot.allergen_state, lot.allergens)}
+            {renderAllergenBadge(lot.allergen_state, lot.allergens, t.food)}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-lime-600 dark:text-lime-400" />
+              <MapPin className="w-3 h-3 text-slate-400" />
               {lot.container_path}
             </span>
             <span className="text-slate-400 dark:text-slate-500 hidden md:inline">
-              Dobbeltklikk for å redigere
+              {t.common.doubleClickToEdit}
             </span>
           </div>
         </div>
@@ -801,7 +814,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 disabled={isBusy}
                 onChange={(e) => void handlePrecisionChange(lot, e.target.value as PrecisionLevel)}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className="px-2 py-1 text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                className="px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
               >
                 <option value="CONFIRMED">Bekreftet</option>
                 <option value="ESTIMATED">Estimert (%)</option>
@@ -814,13 +827,13 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 disabled={isBusy}
                 onClick={() => void handleToggleOpened(lot)}
                 data-testid={`food-open-btn-${lot.id}`}
-                className={`px-2 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors ${
                   lot.opened
-                    ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800'
-                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                {lot.opened ? 'Åpnet' : 'Åpne'}
+                {lot.opened ? t.food.openedBtn : t.food.openBtn}
               </button>
 
               <button
@@ -828,11 +841,11 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 disabled={isBusy}
                 onClick={() => void handleConsumeEntireLot(lot)}
                 data-testid={`food-consume-lot-btn-${lot.id}`}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
-                title="Marker hele lotten som brukt opp"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+                title={t.food.usedBtn}
               >
-                <Check className="w-3 h-3" />
-                Brukt
+                <Check className="w-3.5 h-3.5" />
+                {t.food.usedBtn}
               </button>
 
               <button
@@ -840,11 +853,11 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 disabled={isBusy}
                 onClick={() => setWasteLot(lot)}
                 data-testid={`food-waste-btn-${lot.id}`}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60"
-                title="Registrer matsvinn"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-700 dark:hover:text-rose-300 transition-colors"
+                title={t.food.wasteBtn}
               >
-                <Trash2 className="w-3 h-3" />
-                Matsvinn
+                <Trash2 className="w-3.5 h-3.5" />
+                {t.food.wasteBtn}
               </button>
             </>
           )}
@@ -854,8 +867,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
               type="button"
               onClick={() => void onAddToProcurement(lot as unknown as Item)}
               data-testid={`food-add-procurement-${lot.id}`}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400"
-              title="Legg på handleliste"
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+              title={t.inventory.addToShoppingList}
             >
               <ShoppingCart className="w-3.5 h-3.5" />
             </button>
@@ -868,10 +881,10 @@ export const FoodView: React.FC<FoodViewProps> = ({
               onDoubleClick={(e) => e.stopPropagation()}
               data-testid={`food-edit-btn-${lot.id}`}
               aria-label={`Edit ${lot.name}`}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
             >
-              <Edit3 className="w-3 h-3" />
-              <span>Edit</span>
+              <Edit3 className="w-3.5 h-3.5 text-slate-500" />
+              <span>{t.common.edit}</span>
             </button>
           )}
         </div>
@@ -885,92 +898,70 @@ export const FoodView: React.FC<FoodViewProps> = ({
 
   return (
     <div data-testid="food-view" className="h-full flex flex-col overflow-hidden">
-      {/* Header + Quick Capture (UX-1) */}
-      <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-3.5 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Utensils className="w-5 h-5 text-lime-600 dark:text-lime-400" />
-              Mat &amp; Holdbarhet
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Multi-lot FEFO-beholdning, fleksible presisjonsnivåer, holdbarhetsvarsler og matsvinn
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
+      <ModuleHeader
+        icon={<Utensils className="w-4 h-4" />}
+        title={t.food.title}
+        subtitle={t.food.subtitle}
+        rightSlot={
+          <>
             {canWrite && !hasKitchenContainers && (
               <button
                 type="button"
                 disabled={isBootstrapping}
                 onClick={handleBootstrapKitchen}
                 data-testid="bootstrap-kitchen-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-lime-600 hover:bg-lime-700 disabled:opacity-50 text-white shadow-2xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white transition-colors"
               >
                 <ChefHat className="w-3.5 h-3.5" />
-                <span>{isBootstrapping ? 'Klargjør...' : 'Klargjør kjøkken + matmaler'}</span>
+                <span>{isBootstrapping ? t.common.loading : t.food.bootstrapKitchen}</span>
               </button>
             )}
             {onOpenTemplatesModal && (
               <button
                 type="button"
                 onClick={onOpenTemplatesModal}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
               >
-                <Layers className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Matmaler</span>
+                <Layers className="w-3.5 h-3.5 text-slate-500" />
+                <span>{t.food.templatesBtn}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => void loadFoodData()}
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Oppdater matbeholdning"
+              title={t.common.refresh}
             >
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
-          </div>
-        </div>
-
-        {/* Sub-view Switcher (EPIC 5 — Beholdning / Oppskrifter / Måltidsplan) */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <button
-            type="button"
-            data-testid="food-subtab-inventory"
-            onClick={() => setSubTab('inventory')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-              subTab === 'inventory'
-                ? 'bg-lime-600 text-white border-lime-600 shadow-2xs'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            Beholdning ({overview?.summary.total_lots ?? 0})
-          </button>
-          <button
-            type="button"
-            data-testid="food-subtab-recipes"
-            onClick={() => setSubTab('recipes')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-              subTab === 'recipes'
-                ? 'bg-lime-600 text-white border-lime-600 shadow-2xs'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            Oppskrifter ({recipes.length})
-          </button>
-          <button
-            type="button"
-            data-testid="food-subtab-mealplan"
-            onClick={() => setSubTab('mealplan')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-              subTab === 'mealplan'
-                ? 'bg-lime-600 text-white border-lime-600 shadow-2xs'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            Måltidsplan ({mealPlanEntries.filter((e) => e.status === 'PLANNED').length})
-          </button>
-        </div>
+          </>
+        }
+      >
+        {/* Unified Sub-view Switcher */}
+        <SegmentedTabs
+          activeId={subTab}
+          onChange={setSubTab}
+          items={[
+            {
+              id: 'inventory',
+              label: t.food.subTabs.inventory,
+              count: overview?.summary.total_lots ?? 0,
+              testId: 'food-subtab-inventory',
+            },
+            {
+              id: 'recipes',
+              label: t.food.subTabs.recipes,
+              count: recipes.length,
+              testId: 'food-subtab-recipes',
+            },
+            {
+              id: 'mealplan',
+              label: t.food.subTabs.mealplan,
+              count: mealPlanEntries.filter((e) => e.status === 'PLANNED').length,
+              testId: 'food-subtab-mealplan',
+            },
+          ]}
+        />
 
         {/* Summary Counters (Inventory) */}
         {subTab === 'inventory' && (
@@ -1022,8 +1013,8 @@ export const FoodView: React.FC<FoodViewProps> = ({
                   value={quickName}
                   onChange={(e) => setQuickName(e.target.value)}
                   data-testid="food-quick-capture-input"
-                  placeholder="Hurtigregistrering: Skriv matvare (f.eks. Melk) og trykk Enter..."
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-lime-500/30 focus:border-lime-500"
+                  placeholder={t.food.quickPlaceholder}
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
                 />
               </div>
 
@@ -1035,7 +1026,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
               >
                 {kitchenContainers.length === 0 ? (
-                  <option value="">Ingen plassering</option>
+                  <option value="">{t.inventory.noContainerSelected}</option>
                 ) : (
                   kitchenContainers.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1047,13 +1038,13 @@ export const FoodView: React.FC<FoodViewProps> = ({
 
               {foodTemplates.length > 0 && (
                 <select
-                  aria-label="Matmal"
+                  aria-label={t.food.templatesBtn}
                   data-testid="food-quick-template-select"
                   value={quickTemplateId}
                   onChange={(e) => applyFoodTemplate(e.target.value)}
                   className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
                 >
-                  <option value="">Velg matmal (valgfri)...</option>
+                  <option value="">{t.food.templatesBtn}...</option>
                   {foodTemplates.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
                       {tpl.name} ({tpl.default_quantity} {tpl.default_unit})
@@ -1068,18 +1059,18 @@ export const FoodView: React.FC<FoodViewProps> = ({
                 data-testid="food-quick-details-toggle"
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />
-                <span>+ Detaljer</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                <span>{t.common.details}</span>
               </button>
 
               <button
                 type="submit"
                 disabled={!quickName.trim() || isQuickSubmitting}
                 data-testid="food-quick-submit-btn"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-lime-600 hover:bg-lime-700 disabled:opacity-50 text-white shadow-xs"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white shadow-sm"
               >
                 <Plus className="w-4 h-4" />
-                <span>Legg til</span>
+                <span>{t.common.add}</span>
               </button>
             </div>
 
@@ -1202,44 +1193,27 @@ export const FoodView: React.FC<FoodViewProps> = ({
 
         {/* View Mode Switcher + Search */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="food-view-mode-ingredients"
-              onClick={() => setViewMode('ingredients')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                viewMode === 'ingredients'
-                  ? 'bg-lime-600 text-white shadow-2xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Ingredienser (Multi-lot)
-            </button>
-            <button
-              type="button"
-              data-testid="food-view-mode-locations"
-              onClick={() => setViewMode('locations')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                viewMode === 'locations'
-                  ? 'bg-lime-600 text-white shadow-2xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Plasseringer
-            </button>
-            <button
-              type="button"
-              data-testid="food-view-mode-lots"
-              onClick={() => setViewMode('lots')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                viewMode === 'lots'
-                  ? 'bg-lime-600 text-white shadow-2xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              Alle lotter (FEFO)
-            </button>
-          </div>
+          <SegmentedTabs
+            activeId={viewMode}
+            onChange={setViewMode}
+            items={[
+              {
+                id: 'ingredients',
+                label: t.food.viewModes.ingredients,
+                testId: 'food-view-mode-ingredients',
+              },
+              {
+                id: 'locations',
+                label: t.food.viewModes.locations,
+                testId: 'food-view-mode-locations',
+              },
+              {
+                id: 'lots',
+                label: t.food.viewModes.lots,
+                testId: 'food-view-mode-lots',
+              },
+            ]}
+          />
 
           <div className="relative w-full sm:w-64">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1247,14 +1221,14 @@ export const FoodView: React.FC<FoodViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Søk i matbeholdning..."
+              placeholder={t.common.searchPlaceholder}
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
             />
           </div>
         </div>
           </>
         )}
-      </div>
+      </ModuleHeader>
 
       {/* Main Scroll Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
@@ -1883,7 +1857,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
                             Tidligste: {expBadge.text}
                           </span>
                         )}
-                        {renderAllergenBadge(group.allergen_state, group.allergens)}
+                        {renderAllergenBadge(group.allergen_state, group.allergens, t.food)}
                       </div>
                     </div>
 

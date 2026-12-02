@@ -36,6 +36,9 @@ import {
 import { buildContainerBreadcrumb } from '../utils/hierarchy';
 import { ProcurementItemModal } from './ProcurementItemModal';
 import { CompleteTripModal } from './CompleteTripModal';
+import { ModuleHeader } from './ui/ModuleHeader';
+import { SegmentedTabs } from './ui/SegmentedTabs';
+import { useI18n } from '../i18n/I18nContext';
 
 interface QueuedStatusMutation {
   itemId: string;
@@ -98,6 +101,7 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
   onProcurementActivity,
   onSummaryChange,
 }) => {
+  const { locale, t } = useI18n();
   const [items, setItems] = useState<ProcurementItem[]>([]);
   const [summary, setSummary] = useState<ProcurementSummary>({
     suggested_count: 0,
@@ -380,135 +384,109 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
       data-testid="procurement-view"
       className="h-full flex flex-col bg-slate-50/70 dark:bg-slate-950 overflow-hidden"
     >
-      {/* Top Quick Capture & Filter Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-4 space-y-3 shrink-0">
-        <div className="max-w-4xl mx-auto space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <ShoppingCart className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Handleliste &amp; Restock
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Planlagt, krysset av og mottatt — felles anskaffelsesløp på tvers av domener
-                </p>
-              </div>
-            </div>
+      <ModuleHeader
+        icon={<ShoppingCart className="w-4 h-4" />}
+        title={t.procurement.title}
+        subtitle={t.procurement.subtitle}
+        maxWidthClass="max-w-4xl"
+        rightSlot={
+          pendingQueue.length > 0 ? (
+            <button
+              type="button"
+              onClick={flushPendingQueue}
+              disabled={isSyncingQueue}
+              data-testid="procurement-sync-queue-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition-colors"
+            >
+              <WifiOff className="w-3.5 h-3.5" />
+              <span>
+                {locale === 'no' ? 'Venter på synk' : 'Pending sync'} ({pendingQueue.length})
+              </span>
+              <RefreshCw className={`w-3 h-3 ${isSyncingQueue ? 'animate-spin' : ''}`} />
+            </button>
+          ) : undefined
+        }
+      >
+        {/* UX-1 Quick Capture Bar */}
+        {canWrite && (
+          <form onSubmit={handleQuickAdd} className="flex items-center gap-2">
+            <input
+              ref={quickInputRef}
+              type="text"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              data-testid="procurement-quick-input"
+              placeholder={t.procurement.quickPlaceholder}
+              className="flex-1 min-h-[42px] px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={isCreatingQuick || !quickTitle.trim()}
+              data-testid="procurement-quick-submit"
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-40 transition-colors shadow-sm shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">{t.common.add}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setIsItemModalOpen(true);
+              }}
+              data-testid="procurement-open-details-btn"
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{t.common.details}</span>
+            </button>
+          </form>
+        )}
 
-            {pendingQueue.length > 0 && (
-              <button
-                type="button"
-                onClick={flushPendingQueue}
-                disabled={isSyncingQueue}
-                data-testid="procurement-sync-queue-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition-colors"
-              >
-                <WifiOff className="w-3.5 h-3.5" />
-                <span>Venter på synkronisering ({pendingQueue.length})</span>
-                <RefreshCw className={`w-3 h-3 ${isSyncingQueue ? 'animate-spin' : ''}`} />
-              </button>
-            )}
-          </div>
+        {/* Unified Segmented Tabs + Category Filter */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <SegmentedTabs
+            activeId={activeTab}
+            onChange={setActiveTab}
+            items={[
+              {
+                id: 'active',
+                label: t.procurement.tabs.active,
+                count: summary.planned_count + summary.in_cart_count,
+                testId: 'procurement-tab-active',
+              },
+              {
+                id: 'purchased',
+                label: t.procurement.tabs.purchased,
+                count: summary.purchased_count,
+                testId: 'procurement-tab-purchased',
+              },
+              {
+                id: 'history',
+                label: t.procurement.tabs.history,
+                count: summary.received_count,
+                testId: 'procurement-tab-history',
+              },
+            ]}
+          />
 
-          {/* UX-1 Quick Capture Bar */}
-          {canWrite && (
-            <form onSubmit={handleQuickAdd} className="flex items-center gap-2">
-              <input
-                ref={quickInputRef}
-                type="text"
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                data-testid="procurement-quick-input"
-                placeholder="Legg til på handlelisten (f.eks. Melk) og trykk Enter..."
-                className="flex-1 min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-              />
-              <button
-                type="submit"
-                disabled={isCreatingQuick || !quickTitle.trim()}
-                data-testid="procurement-quick-submit"
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-40 transition-colors shadow-xs shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Legg til</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingItem(null);
-                  setIsItemModalOpen(true);
-                }}
-                data-testid="procurement-open-details-btn"
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors shrink-0"
-                title="Opprett med mengde, pris og plassering"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>+ Detaljer</span>
-              </button>
-            </form>
+          {categories.length > 0 && activeTab === 'active' && (
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label={t.procurement.allCategories}
+              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+            >
+              <option value="">{t.procurement.allCategories}</option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           )}
-
-          {/* Tabs + Category Filter */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
-              <button
-                type="button"
-                onClick={() => setActiveTab('active')}
-                data-testid="procurement-tab-active"
-                className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
-                  activeTab === 'active'
-                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Aktiv ({summary.planned_count + summary.in_cart_count})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('purchased')}
-                data-testid="procurement-tab-purchased"
-                className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
-                  activeTab === 'purchased'
-                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Kjøpt ({summary.purchased_count})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('history')}
-                data-testid="procurement-tab-history"
-                className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
-                  activeTab === 'history'
-                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Historikk ({summary.received_count})
-              </button>
-            </div>
-
-            {categories.length > 0 && activeTab === 'active' && (
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                aria-label="Filtrer etter kategori"
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-              >
-                <option value="">Alle kategorier</option>
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
         </div>
-      </div>
+      </ModuleHeader>
 
       {/* Main Scrollable Content */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 pb-24">
@@ -604,28 +582,28 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
           {activeTab === 'active' && (
             <section className="space-y-2">
               <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  Trykk på varen for å krysse av i butikk · Dobbeltklikk for å redigere
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {t.procurement.tapHint}
                 </span>
                 {Number(summary.estimated_total) > 0 && (
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Estimert total: {summary.estimated_total} {summary.currency}
+                    {t.procurement.estimatedTotal}: {summary.estimated_total} {summary.currency}
                   </span>
                 )}
               </div>
 
               {isLoading && activeShoppingItems.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                  Laster handleliste...
+                  {t.common.loading}
                 </div>
               ) : activeShoppingItems.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center space-y-1.5">
                   <ShoppingCart className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                    Handlelisten er tom
+                    {t.procurement.emptyList}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Skriv inn en vare øverst og trykk Enter, eller legg til varer rett fra Lager &amp; Bokser.
+                    {t.procurement.emptyListHint}
                   </p>
                 </div>
               ) : (
@@ -723,12 +701,12 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
                             }}
                             onDoubleClick={(e) => e.stopPropagation()}
                             data-testid={`procurement-edit-${item.id}`}
-                            aria-label={`Rediger ${item.title}`}
-                            title="Rediger vare"
+                            aria-label={`${t.common.edit} ${item.title}`}
+                            title={t.common.doubleClickToEdit}
                             className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0 transition-colors"
                           >
                             <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                            <span className="hidden sm:inline">Rediger</span>
+                            <span className="hidden sm:inline">{t.common.edit}</span>
                           </button>
                         )}
                       </div>
@@ -895,23 +873,23 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
               </button>
               {showRecentTrips && (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
-                  {trips.map((t) => (
+                  {trips.map((trip) => (
                     <div
-                      key={t.id}
+                      key={trip.id}
                       className="px-4 py-2.5 flex items-center justify-between text-xs"
                     >
                       <div>
                         <span className="font-semibold text-slate-800 dark:text-slate-100">
-                          {t.store_name || 'Handletur'}
+                          {trip.store_name || (locale === 'no' ? 'Handletur' : 'Shopping trip')}
                         </span>
                         <span className="text-slate-500 dark:text-slate-400 ml-2">
-                          {t.item_count} {t.item_count === 1 ? 'vare' : 'varer'} ·{' '}
-                          {new Date(t.completed_at).toLocaleDateString()}
+                          {trip.item_count} ·{' '}
+                          {new Date(trip.completed_at).toLocaleDateString()}
                         </span>
                       </div>
-                      {t.total_actual_price !== null && t.total_actual_price !== undefined && (
+                      {trip.total_actual_price !== null && trip.total_actual_price !== undefined && (
                         <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                          {t.total_actual_price} {t.currency}
+                          {trip.total_actual_price} {trip.currency}
                         </span>
                       )}
                     </div>
@@ -947,7 +925,7 @@ export const ProcurementView: React.FC<ProcurementViewProps> = ({
               className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-md transition-colors"
             >
               <PackageCheck className="w-4 h-4" />
-              <span>Fullfør handletur</span>
+              <span>{t.procurement.completeTrip}</span>
             </button>
           </div>
         </div>

@@ -12,6 +12,7 @@ import {
   createTaskFromLifecycleAlert,
   fetchLifecycleAlerts,
 } from '../api/lifecycle';
+import { useI18n } from '../i18n/I18nContext';
 
 interface LifecycleAlertsBannerProps {
   spaceId: string;
@@ -75,6 +76,7 @@ export const LifecycleAlertsBanner: React.FC<LifecycleAlertsBannerProps> = ({
   onTaskCreated,
   onSelectItem,
 }) => {
+  const { t } = useI18n();
   const [alerts, setAlerts] = useState<LifecycleAlert[]>([]);
   const [creatingItemId, setCreatingItemId] = useState<string | null>(null);
 
@@ -137,7 +139,7 @@ export const LifecycleAlertsBanner: React.FC<LifecycleAlertsBannerProps> = ({
         <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
           <CalendarClock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <span>
-            Proaktive livssyklus-, garanti- og servicevarsler ({alerts.length})
+            {t.alerts.bannerTitle} ({alerts.length})
           </span>
         </div>
       </div>
@@ -192,11 +194,11 @@ export const LifecycleAlertsBanner: React.FC<LifecycleAlertsBannerProps> = ({
                     disabled={isBusy}
                     onClick={() => void handleCreateTask(alert)}
                     data-testid={`create-lifecycle-task-${alert.item_id}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white shadow-2xs transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white shadow-sm transition-colors"
                   >
                     <Wrench className="w-3 h-3" />
                     <Plus className="w-3 h-3 -ml-0.5" />
-                    <span>{isBusy ? 'Oppretter...' : 'Opprett vedlikeholdsoppgave'}</span>
+                    <span>{isBusy ? t.common.loading : t.alerts.createTask}</span>
                   </button>
                 )}
               </div>

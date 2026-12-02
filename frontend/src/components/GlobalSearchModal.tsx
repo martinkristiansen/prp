@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ItemSearchResult } from '../types/domain';
 import { searchItems } from '../api/containers';
+import { useI18n } from '../i18n/I18nContext';
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
@@ -41,6 +42,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   spaceId,
   onSelectItem,
 }) => {
+  const { locale, formatItemStatus } = useI18n();
   const [query, setQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
@@ -149,7 +151,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           <input
             ref={inputRef}
             type="text"
-            placeholder="Search items by name, metadata, or tags... (Esc to close)"
+            placeholder={
+              locale === 'no'
+                ? 'Søk etter gjenstander, metadata eller tagger... (Esc for å lukke)'
+                : 'Search items by name, metadata, or tags... (Esc to close)'
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="flex-1 text-sm bg-transparent border-none focus:outline-none text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
@@ -274,13 +280,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       <span className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
                         {item.name}
                       </span>
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getStatusBadge(
-                          item.status
-                        )}`}
-                      >
-                        {item.status}
-                      </span>
+                      {item.status && item.status.toUpperCase() !== 'AVAILABLE' && (
+                        <span
+                          className={`text-xs font-medium px-2 py-0.5 rounded-full border ${getStatusBadge(
+                            item.status
+                          )}`}
+                        >
+                          {formatItemStatus(item.status)}
+                        </span>
+                      )}
                       <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                         ({item.quantity} {item.unit})
                       </span>

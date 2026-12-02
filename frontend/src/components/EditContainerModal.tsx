@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Save, Edit3, AlertCircle } from 'lucide-react';
 import { Container, ContainerType, UpdateContainerPayload } from '../types/domain';
 import { buildContainerBreadcrumb, getDescendantIds } from '../utils/hierarchy';
+import { useI18n } from '../i18n/I18nContext';
 
 interface EditContainerModalProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
   container,
   allContainers,
 }) => {
+  const { locale, t } = useI18n();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [containerType, setContainerType] = useState<ContainerType>('CONTAINER');
@@ -112,7 +114,7 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
           <div className="flex items-center gap-2">
             <Edit3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <h3 id="edit-container-title" className="font-semibold text-slate-800 dark:text-slate-100">
-              Edit Container
+              {locale === 'no' ? 'Rediger plassering' : 'Edit Container'}
             </h3>
           </div>
           <button
@@ -255,15 +257,15 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               disabled={isSubmitting}
               className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              Cancel
+              {t.common.cancel}
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-xs transition-colors disabled:opacity-60"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-sm transition-colors disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
-              {isSubmitting ? 'Saving...' : 'Save Changes'}
+              {isSubmitting ? t.common.loading : t.common.save}
             </button>
           </div>
         </form>
