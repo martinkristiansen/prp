@@ -332,6 +332,47 @@ def _ensure_dev_sqlite_columns(engine) -> None:
                 conn.execute(text(stmt))
             conn.commit()
 
+    # Rebuild task_resource_requirements on SQLite if legacy table still has NOT NULL on resource_id
+    insp = inspect(engine)
+    if engine.dialect.name == "sqlite" and "task_resource_requirements" in set(insp.get_table_names()):
+        trr_col_map = {c["name"]: c for c in insp.get_columns("task_resource_requirements")}
+        if trr_col_map.get("resource_id") and trr_col_map["resource_id"].get("nullable") is False:
+            with engine.connect() as conn:
+                conn.execute(text("PRAGMA foreign_keys=OFF"))
+                conn.execute(text("DROP TABLE IF EXISTS task_resource_requirements__new"))
+                conn.execute(text("""
+                    CREATE TABLE task_resource_requirements__new (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        space_id TEXT NOT NULL REFERENCES spaces(id),
+                        task_def_id TEXT NOT NULL REFERENCES task_definitions(id) ON DELETE CASCADE,
+                        resource_id TEXT NULL REFERENCES items(id) ON DELETE CASCADE,
+                        template_id TEXT NULL REFERENCES item_templates(id) ON DELETE CASCADE,
+                        ingredient_key VARCHAR(100) NULL,
+                        unit VARCHAR(20) NULL,
+                        quantity_needed NUMERIC(10, 2) NOT NULL DEFAULT 1.00,
+                        is_consumable BOOLEAN NOT NULL DEFAULT 1,
+                        CONSTRAINT ck_task_res_req_qty_non_negative CHECK (quantity_needed >= 0),
+                        CONSTRAINT ck_task_res_req_target_present CHECK (
+                            resource_id IS NOT NULL OR template_id IS NOT NULL OR ingredient_key IS NOT NULL
+                        )
+                    )
+                """))
+                conn.execute(text("""
+                    INSERT INTO task_resource_requirements__new
+                    (id, space_id, task_def_id, resource_id, template_id, ingredient_key, unit, quantity_needed, is_consumable)
+                    SELECT id, space_id, task_def_id, resource_id, template_id, ingredient_key, unit, quantity_needed, is_consumable
+                    FROM task_resource_requirements
+                """))
+                conn.execute(text("DROP TABLE task_resource_requirements"))
+                conn.execute(text("ALTER TABLE task_resource_requirements__new RENAME TO task_resource_requirements"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_task_resource_requirements_space_id ON task_resource_requirements (space_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_task_resource_requirements_task_def_id ON task_resource_requirements (task_def_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_task_resource_requirements_resource_id ON task_resource_requirements (resource_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_task_resource_requirements_template_id ON task_resource_requirements (template_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_task_resource_req_space ON task_resource_requirements (space_id, task_def_id)"))
+                conn.execute(text("PRAGMA foreign_keys=ON"))
+                conn.commit()
+
 
 def bootstrap_database(
     engine,
