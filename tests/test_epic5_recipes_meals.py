@@ -680,3 +680,132 @@ def test_epic5_space_isolation_and_viewer_rbac(
         ).status_code
         == 404
     )
+
+
+def test_dev_sqlite_bootstrap_upgrades_legacy_db_preserving_data(tmp_path):
+    """
+    Verifies that bootstrap_database upgrades a pre-EPIC-3 SQLite DB (e.g. legacy prp_dev.db
+    with NOT NULL task_resource_requirements.resource_id and missing newer tables/columns)
+    to support EPIC 3-5 without losing existing rewards, items, or task requirements.
+    """
+    from app.database import bootstrap_database
+
+    db_file = tmp_path / "legacy_prp_dev.db"
+    db_url = f"sqlite:///{db_file.as_posix()}"
+
+    # Build a legacy schema stamped at 004_task_system / 003_data_integrity style
+    cfg = Config(os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")), "alembic.ini"))
+    cfg.set_main_option(
+        "script_location",
+        os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")), "migrations"),
+    )
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(cfg, "004_task_system")
+
+    eng = create_engine(db_url)
+    sid = str(uuid.uuid4())
+    rid = str(uuid.uuid4())
+    uid = str(uuid.uuid4())
+    cid = str(uuid.uuid4())
+    iid = str(uuid.uuid4())
+    tdid = str(uuid.uuid4())
+    trrid = str(uuid.uuid4())
+    rlid = str(uuid.uuid4())
+
+    from sqlalchemy import text
+
+    with eng.connect() as conn:
+        conn.execute(text("INSERT INTO spaces (id, name) VALUES (:id, :name)"), {"id": sid, "name": "Dogfood"})
+        conn.execute(
+            text("INSERT INTO roles (id, space_id, name) VALUES (:id, :sid, 'OWNER')"),
+            {"id": rid, "sid": sid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO users (id, space_id, role_id, subject_id, email) "
+                "VALUES (:id, :sid, :rid, 'dev-owner', 'dev@prp.local')"
+            ),
+            {"id": uid, "sid": sid, "rid": rid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO containers (id, space_id, name, container_type) "
+                "VALUES (:id, :sid, 'Bod', 'LOCATION')"
+            ),
+            {"id": cid, "sid": sid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO items (id, space_id, container_id, name, quantity, unit, status, tags, metadata) "
+                "VALUES (:id, :sid, :cid, 'Drill', 1, 'pcs', 'AVAILABLE', '[]', '{}')"
+            ),
+            {"id": iid, "sid": sid, "cid": cid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO task_definitions (id, space_id, title, estimated_minutes, difficulty_weight, "
+                "base_points, knowledge_status, knowledge_content, default_assignment_mode, is_archived) "
+                "VALUES (:id, :sid, 'Vedlikehold', 15, 1, 10, 'DRAFT', '{}', 'BOUNTY_POOL', 0)"
+            ),
+            {"id": tdid, "sid": sid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO task_resource_requirements (id, space_id, task_def_id, resource_id, quantity_needed, is_consumable) "
+                "VALUES (:id, :sid, :tdid, :rid, 1, 1)"
+            ),
+            {"id": trrid, "sid": sid, "tdid": tdid, "rid": iid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO reward_ledger (id, space_id, member_id, points_delta, reason) "
+                "VALUES (:id, :sid, :uid, 171, 'Dogfooding')"
+            ),
+            {"id": rlid, "sid": sid, "uid": uid},
+        )
+        conn.commit()
+
+    # Confirm resource_id starts as NOT NULL
+    pre_trr = {c["name"]: c for c in inspect(eng).get_columns("task_resource_requirements")}
+    assert pre_trr["resource_id"]["nullable"] is False
+
+    # Run dev bootstrap_database on this legacy DB
+    bootstrap_database(eng, is_production=False, space_id=uuid.UUID(sid))
+
+    insp_after = inspect(eng)
+    assert {"recipes", "recipe_ingredients", "meal_plan_entries", "procurement_items", "item_templates"}.issubset(
+        set(insp_after.get_table_names())
+    )
+    post_items = {c["name"] for c in insp_after.get_columns("items")}
+    assert {"domain", "template_id", "precision_level"}.issubset(post_items)
+
+    post_trr = {c["name"]: c for c in insp_after.get_columns("task_resource_requirements")}
+    assert post_trr["resource_id"]["nullable"] is True
+    assert {"template_id", "ingredient_key", "unit"}.issubset(post_trr.keys())
+
+    # Existing dogfooding data intact
+    with eng.connect() as conn:
+        pts = conn.execute(
+            text("SELECT SUM(points_delta) FROM reward_ledger WHERE space_id = :sid"), {"sid": sid}
+        ).scalar_one()
+        assert pts == 171
+        item_name = conn.execute(
+            text("SELECT name FROM items WHERE id = :id"), {"id": iid}
+        ).scalar_one()
+        assert item_name == "Drill"
+        req_count = conn.execute(
+            text("SELECT COUNT(*) FROM task_resource_requirements WHERE id = :id"), {"id": trrid}
+        ).scalar_one()
+        assert req_count == 1
+        # Verify inserting a generic ingredient requirement (resource_id=NULL) now succeeds
+        conn.execute(
+            text(
+                "INSERT INTO task_resource_requirements "
+                "(id, space_id, task_def_id, resource_id, ingredient_key, unit, quantity_needed, is_consumable) "
+                "VALUES (:id, :sid, :tdid, NULL, 'melk', 'dl', 5.00, 1)"
+            ),
+            {"id": str(uuid.uuid4()), "sid": sid, "tdid": tdid},
+        )
+        conn.commit()
+    eng.dispose()
+
