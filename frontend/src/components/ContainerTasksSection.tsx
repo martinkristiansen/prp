@@ -39,6 +39,7 @@ import {
 import { searchItems } from '../api/containers';
 import { TaskCompletionModal } from './TaskCompletionModal';
 import { TaskDefinitionModal } from './TaskDefinitionModal';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ContainerTasksSectionProps {
   spaceId: string;
@@ -68,6 +69,7 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
   onNavigateToTasks,
   onLinkedTaskCountsChange,
 }) => {
+  const { locale, t } = useI18n();
   const [readyInstances, setReadyInstances] = useState<TaskInstance[]>([]);
   const [scheduledInstances, setScheduledInstances] = useState<TaskInstance[]>([]);
   const [definitions, setDefinitions] = useState<TaskDefinition[]>([]);
@@ -283,29 +285,31 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
       <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/40">
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="flex items-center gap-2">
-            <Wrench className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-              Vedlikehold &amp; Oppgaver (KCS)
+            <Wrench className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+              {locale === 'no' ? 'Vedlikehold & Oppgaver' : 'Maintenance & Tasks'}
             </h2>
           </div>
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-            {visibleDefinitions.length} mal(er) • {totalVisibleActive} aktiv(e)
-          </span>
+          {(visibleDefinitions.length > 0 || totalVisibleActive > 0) && (
+            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              {visibleDefinitions.length} · {totalVisibleActive}
+            </span>
+          )}
 
           {/* Scope switcher when an item is selected */}
           {selectedItem && (
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
               <button
                 type="button"
                 data-testid="container-tasks-scope-item"
                 onClick={() => setScopeMode('item')}
                 className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
                   scopeMode === 'item'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                Kun «{selectedItem.name}»
+                {selectedItem.name}
               </button>
               <button
                 type="button"
@@ -313,11 +317,11 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
                 onClick={() => setScopeMode('container')}
                 className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
                   scopeMode === 'container'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                Hele «{container.name}»
+                {container.name}
               </button>
             </div>
           )}
@@ -328,10 +332,10 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
             type="button"
             onClick={openCreateModal}
             data-testid="container-add-task-btn"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Ny oppgave</span>
+            <span>{locale === 'no' ? 'Ny oppgave' : 'New Task'}</span>
           </button>
 
           {onNavigateToTasks && (
@@ -341,7 +345,7 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
               data-testid="container-open-tasks-btn"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
             >
-              <span>Åpne i Oppgaver &amp; KCS</span>
+              <span>{t.today.openTasks}</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           )}
@@ -351,22 +355,23 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
       {/* Section Content */}
       <div className="p-4 space-y-4">
         {isLoading && definitions.length === 0 ? (
-          <div className="space-y-2 animate-pulse" aria-label="Laster tilknyttede oppgaver">
-            <div className="h-12 rounded-lg bg-slate-100 dark:bg-slate-800" />
-            <div className="h-12 rounded-lg bg-slate-100 dark:bg-slate-800" />
+          <div className="space-y-2 animate-pulse" aria-label={t.common.loading}>
+            <div className="h-10 rounded-lg bg-slate-100 dark:bg-slate-800" />
           </div>
         ) : visibleDefinitions.length === 0 && totalVisibleActive === 0 ? (
-          <div className="text-center py-6 px-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1.5">
-            <ListChecks className="w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" />
-            <p className="font-medium text-slate-700 dark:text-slate-300">
-              {isItemScoped && selectedItem
-                ? `Ingen vedlikeholdsoppgaver knyttet til «${selectedItem.name}» ennå.`
-                : `Ingen oppgaver eller KCS-maler knyttet til «${container.name}» ennå.`}
-            </p>
-            <p>
-              Trykk <strong>+ Ny oppgave</strong> for å opprette en vedlikeholdssjekkliste direkte for{' '}
-              {isItemScoped && selectedItem ? 'denne gjenstanden' : 'dette området'}.
-            </p>
+          <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-lg bg-slate-50/70 dark:bg-slate-800/30 text-xs text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-2">
+              <ListChecks className="w-4 h-4 text-slate-400 shrink-0" />
+              <span>
+                {isItemScoped && selectedItem
+                  ? locale === 'no'
+                    ? `Ingen oppgaver knyttet til «${selectedItem.name}» ennå.`
+                    : `No tasks linked to "${selectedItem.name}" yet.`
+                  : locale === 'no'
+                  ? `Ingen oppgaver knyttet til «${container.name}» ennå.`
+                  : `No tasks linked to "${container.name}" yet.`}
+              </span>
+            </span>
           </div>
         ) : (
           <div className="space-y-4">

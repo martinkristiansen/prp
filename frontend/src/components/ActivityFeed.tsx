@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ActivityEvent, Container, Item } from '../types/domain';
 import { fetchEvents } from '../api/containers';
+import { useI18n } from '../i18n/I18nContext';
 
 export type ActivityScope = 'root' | 'container' | 'item';
 
@@ -328,6 +329,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   allContainers,
   refreshTrigger,
 }) => {
+  const { locale, t, formatEventLabel } = useI18n();
   // Scope automatically tracks selection, but user can also manually toggle between 'root', 'container', and 'item'
   const [scope, setScope] = useState<ActivityScope>('root');
   const [events, setEvents] = useState<ActivityEvent[]>([]);
@@ -830,7 +832,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   return (
     <aside
       data-testid="activity-feed-panel"
-      aria-label="Activity Feed"
+      aria-label={t.activity.title}
       className="w-80 lg:w-96 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors"
     >
       {/* Header & Scope Switcher */}
@@ -839,9 +841,9 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-              Activity Feed
+              {t.activity.title}
             </span>
-            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+            <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
               {total}
             </span>
           </div>
@@ -849,19 +851,19 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
           <button
             type="button"
             onClick={loadEvents}
-            title="Refresh activity feed"
-            aria-label="Refresh activity feed"
+            title={t.common.refresh}
+            aria-label={t.common.refresh}
             className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
-        {/* Hierarchical Scope Selector Tabs: Root -> Container (+ sub-items) -> Item */}
+        {/* Hierarchical Scope Selector Tabs */}
         <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-[11px] font-medium"
+          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 text-xs font-medium"
           role="tablist"
-          aria-label="Activity feed scope"
+          aria-label={t.activity.title}
         >
           <button
             type="button"
@@ -874,13 +876,12 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             }}
             className={`flex items-center justify-center gap-1 py-1 px-2 rounded-md transition-all truncate ${
               scope === 'root'
-                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs font-semibold'
+                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm font-semibold'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
-            title="View all activity from root level across the space"
           >
             <Globe className="w-3 h-3 shrink-0" />
-            <span className="truncate">Root (All)</span>
+            <span className="truncate">{t.activity.scopeSpace}</span>
           </button>
 
           <button
@@ -899,17 +900,12 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
               !selectedContainer
                 ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-slate-600'
                 : scope === 'container'
-                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs font-semibold'
+                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm font-semibold'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
-            title={
-              selectedContainer
-                ? `View activity for "${selectedContainer.name}" and all nested sub-containers & items`
-                : 'Select a container to filter by container subtree'
-            }
           >
             <Layers className="w-3 h-3 shrink-0" />
-            <span className="truncate">Container</span>
+            <span className="truncate">{t.activity.scopeContainer}</span>
           </button>
 
           <button
@@ -928,40 +924,34 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
               !selectedItem
                 ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-slate-600'
                 : scope === 'item'
-                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs font-semibold'
+                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm font-semibold'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
-            title={
-              selectedItem
-                ? `View activity for item "${selectedItem.name}"`
-                : 'Click an item row to view its specific activity'
-            }
           >
             <Package className="w-3 h-3 shrink-0" />
-            <span className="truncate">Item</span>
+            <span className="truncate">{t.activity.scopeItem}</span>
           </button>
         </div>
 
         {/* Active Scope Banner */}
         <div
           data-testid="activity-scope-banner"
-          className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2 text-[11px]"
+          className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2 text-xs"
         >
           {scope === 'root' && (
             <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 truncate">
               <Globe className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-              <span className="truncate">
-                Showing: <strong className="text-slate-800 dark:text-slate-100">All Space Activity</strong> (Root &amp; down)
+              <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                {t.activity.scopeSpace}
               </span>
             </div>
           )}
 
           {scope === 'container' && selectedContainer && (
             <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 truncate">
-              <Box className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span className="truncate">
-                Container &amp; sub-items:{' '}
-                <strong className="text-slate-800 dark:text-slate-100">{selectedContainer.name}</strong>
+              <Box className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+              <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                {selectedContainer.name}
               </span>
             </div>
           )}
@@ -970,15 +960,14 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             <>
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 truncate">
                 <Package className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                <span className="truncate">
-                  Item:{' '}
-                  <strong className="text-slate-800 dark:text-slate-100">{selectedItem.name}</strong>
+                <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                  {selectedItem.name}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={onClearSelectedItem}
-                title="Clear item selection and return to container activity"
+                title={t.common.close}
                 className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5 rounded shrink-0"
               >
                 <X className="w-3 h-3" />
@@ -991,7 +980,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
       {/* Events List */}
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
         {isLoading && events.length === 0 ? (
-          <div className="p-4 space-y-3 animate-pulse" role="status" aria-label="Loading activity">
+          <div className="p-4 space-y-3 animate-pulse" role="status" aria-label={t.common.loading}>
             {[...Array(5)].map((_, idx) => (
               <div key={idx} className="h-14 bg-slate-100 dark:bg-slate-800 rounded-lg" />
             ))}
@@ -1001,11 +990,12 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
         ) : events.length === 0 ? (
           <div className="p-8 text-center text-slate-400 dark:text-slate-500 space-y-2">
             <Activity className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-700 stroke-1" />
-            <p className="text-xs">No activity recorded for this scope yet.</p>
+            <p className="text-xs">{t.activity.empty}</p>
           </div>
         ) : (
           events.map((ev) => {
             const visuals = getEventVisuals(ev.event_type);
+            const localizedLabel = formatEventLabel(ev.event_type) || visuals.label;
             const targetCid =
               ev.payload?.container_id || ev.payload?.new_container_id || null;
 
@@ -1026,18 +1016,20 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${visuals.badgeBg}`}
+                    className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${visuals.badgeBg}`}
                   >
                     {visuals.icon}
-                    {visuals.label}
+                    {localizedLabel}
                   </span>
 
                   <span
-                    className="inline-flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0"
+                    className="inline-flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500 shrink-0"
                     title={parseUtcDate(ev.timestamp).toLocaleString()}
                   >
-                    <Clock className="w-2.5 h-2.5" />
-                    {formatEventTimestamp(ev.timestamp)}
+                    <Clock className="w-3 h-3" />
+                    {formatEventTimestamp(ev.timestamp) === 'Just now'
+                      ? t.activity.justNow
+                      : formatEventTimestamp(ev.timestamp)}
                   </span>
                 </div>
 
@@ -1058,10 +1050,10 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-white dark:hover:bg-slate-800"
           >
             <ChevronLeft className="w-3 h-3" />
-            Prev
+            {locale === 'no' ? 'Forrige' : 'Prev'}
           </button>
-          <span className="text-[11px] font-medium">
-            Page {page} of {totalPages}
+          <span className="text-xs font-medium">
+            {page} / {totalPages}
           </span>
           <button
             type="button"
@@ -1069,7 +1061,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-white dark:hover:bg-slate-800"
           >
-            Next
+            {locale === 'no' ? 'Neste' : 'Next'}
             <ChevronRight className="w-3 h-3" />
           </button>
         </div>

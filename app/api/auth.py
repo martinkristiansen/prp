@@ -67,6 +67,12 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
                     stmt = stmt.order_by((User.space_id == space_id).desc())
                 user = session.execute(stmt).scalars().first()
                 if user:
+                    if space_id is not None and user.space_id != space_id and user.subject_id:
+                        member_in_target = session.execute(
+                            select(User).where(User.space_id == space_id, User.subject_id == user.subject_id)
+                        ).scalar_one_or_none()
+                        if member_in_target:
+                            return member_in_target
                     return user
             except ValueError:
                 pass
@@ -102,6 +108,31 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
             if not dev_user:
                 dev_user = session.execute(
                     select(User).join(Role).where(User.space_id == space_id, Role.name == "OWNER")
+                ).scalars().first()
+            if dev_user:
+                return dev_user
+        else:
+            default_sid_str = os.getenv("DEFAULT_SPACE_ID", "11111111-1111-1111-1111-111111111111")
+            try:
+                default_sid = uuid.UUID(default_sid_str)
+            except ValueError:
+                default_sid = None
+            dev_user = None
+            if default_sid is not None:
+                dev_user = (
+                    session.execute(
+                        select(User).where(User.space_id == default_sid, User.subject_id == "dev-owner")
+                    ).scalar_one_or_none()
+                    or session.execute(
+                        select(User).where(User.space_id == default_sid, User.email == "dev@prp.local")
+                    ).scalar_one_or_none()
+                    or session.execute(
+                        select(User).join(Role).where(User.space_id == default_sid, Role.name == "OWNER")
+                    ).scalars().first()
+                )
+            if not dev_user:
+                dev_user = session.execute(
+                    select(User).where(User.subject_id == "dev-owner")
                 ).scalars().first()
             if dev_user:
                 return dev_user
@@ -144,6 +175,12 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
                 if space_id is not None:
                     stmt = stmt.order_by((User.space_id == space_id).desc())
                 user = session.execute(stmt).scalars().first()
+                if user and space_id is not None and user.space_id != space_id and user.subject_id:
+                    member_in_target = session.execute(
+                        select(User).where(User.space_id == space_id, User.subject_id == user.subject_id)
+                    ).scalar_one_or_none()
+                    if member_in_target:
+                        user = member_in_target
             except ValueError:
                 pass
 
@@ -175,6 +212,12 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
                 if space_id is not None:
                     stmt = stmt.order_by((User.space_id == space_id).desc())
                 user = session.execute(stmt).scalars().first()
+                if user and space_id is not None and user.space_id != space_id and user.subject_id:
+                    member_in_target = session.execute(
+                        select(User).where(User.space_id == space_id, User.subject_id == user.subject_id)
+                    ).scalar_one_or_none()
+                    if member_in_target:
+                        user = member_in_target
             except ValueError:
                 pass
 

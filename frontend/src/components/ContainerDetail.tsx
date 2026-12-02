@@ -9,7 +9,6 @@ import {
   Package,
   QrCode,
   Tag,
-  Info,
   Calendar,
   Layers,
   ArrowRight,
@@ -22,6 +21,7 @@ import {
   ArchiveRestore,
   Wrench,
   ShoppingCart,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ContainerDetail as ContainerDetailType,
@@ -44,6 +44,8 @@ import { EditItemModal } from './EditItemModal';
 import { MoveItemModal } from './MoveItemModal';
 import { ContainerTasksSection } from './ContainerTasksSection';
 import { LifecycleAlertsBanner } from './LifecycleAlertsBanner';
+import { OnboardingWelcomeCard } from './OnboardingWelcomeCard';
+import { useI18n } from '../i18n/I18nContext';
 import {
   createContainer,
   createItem,
@@ -82,6 +84,11 @@ interface ContainerDetailProps {
   onAddToProcurement?: (item: Item) => void | Promise<void>;
   onOpenTemplatesModal?: () => void;
   onTemplateChanged?: () => void | Promise<void>;
+  canWrite?: boolean;
+  onCreateFirstLocation?: (payload: CreateContainerPayload) => Promise<void>;
+  onSeedKitchen?: () => Promise<void>;
+  onSeedRecipes?: () => Promise<void>;
+  onSeedTasks?: () => Promise<void>;
 }
 
 function getContainerTypeBadge(type: ContainerType) {
@@ -146,6 +153,7 @@ const SubContainerCard: React.FC<SubContainerCardProps> = ({
   onDragEndEntity,
   onDropMove,
 }) => {
+  const { t, formatContainerType } = useI18n();
   const [isDragOver, setIsDragOver] = useState(false);
   const childBadge = getContainerTypeBadge(child.container_type);
   const isSelfBeingDragged = activeDrag?.type === 'container' && activeDrag.id === child.id;
@@ -257,24 +265,24 @@ const SubContainerCard: React.FC<SubContainerCardProps> = ({
           <p className="text-sm font-medium text-slate-800 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
             {child.name}
           </p>
-          <p className="text-xs text-slate-400 dark:text-slate-500 font-mono">
-            {child.code || child.container_type}
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {child.code || formatContainerType(child.container_type)}
           </p>
         </div>
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
         {isDragOver && dropValidation?.valid && (
-          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shadow-xs">
-            Plasser her
+          <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shadow-sm">
+            {t.inventory.placeHere}
           </span>
         )}
         {isDragOver && !dropValidation?.valid && !dropValidation?.isNoOp && (
           <span
-            title={dropValidation?.reason || 'Passer ikke'}
-            className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-xs"
+            title={dropValidation?.reason || t.inventory.doesNotFit}
+            className="text-xs font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white shadow-sm"
           >
-            Passer ikke
+            {t.inventory.doesNotFit}
           </span>
         )}
         <ArrowRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-blue-500 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all" />
@@ -305,7 +313,13 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   onAddToProcurement,
   onOpenTemplatesModal,
   onTemplateChanged,
+  canWrite = true,
+  onCreateFirstLocation,
+  onSeedKitchen,
+  onSeedRecipes,
+  onSeedTasks,
 }) => {
+  const { t, formatContainerType, formatItemStatus } = useI18n();
   const [isAddContainerOpen, setIsAddContainerOpen] = useState(false);
   const [isEditContainerOpen, setIsEditContainerOpen] = useState(false);
   const [isMoveContainerOpen, setIsMoveContainerOpen] = useState(false);
@@ -313,6 +327,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [editingItem, setEditingItem] = useState<Item | null>(null);
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [itemSearch, setItemSearch] = useState('');
+  const [quickItemName, setQuickItemName] = useState('');
+  const [isQuickItemSaving, setIsQuickItemSaving] = useState(false);
   const [showInactiveItems, setShowInactiveItems] = useState(false);
   const [hideFoodInMixedContainer, setHideFoodInMixedContainer] = useState(false);
   const [updatingQuantityId, setUpdatingQuantityId] = useState<string | null>(null);
@@ -324,6 +340,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   }>({ totalContainerTasks: 0, byAssetId: {} });
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const tasksSectionRef = useRef<HTMLDivElement | null>(null);
+  const quickItemInputRef = useRef<HTMLInputElement | null>(null);
+  const quickSubmitRef = useRef(false);
 
   const handleLinkedTaskCountsChange = useCallback(
     (counts: { totalContainerTasks: number; byAssetId: Record<string, number> }) => {
@@ -356,9 +374,24 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     }
   }, [highlightItemId, container]);
 
+const SUMMARY_METADATA_KEYS = ['brand', 'model', 'serial_number', 'dimensions', 'weight'] as const;
+
+function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
+  if (!meta || typeof meta !== 'object') return [];
+  const out: string[] = [];
+  for (const key of SUMMARY_METADATA_KEYS) {
+    const val = meta[key];
+    if (val !== undefined && val !== null && String(val).trim()) {
+      out.push(String(val).trim());
+    }
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
   if (isLoading && !container) {
     return (
-      <div className="p-8 space-y-6 animate-pulse" role="status" aria-label="Loading container details">
+      <div className="p-8 space-y-6 animate-pulse" role="status" aria-label={t.common.loading}>
         <div className="h-10 bg-slate-200 dark:bg-slate-800 rounded-lg w-1/3" />
         <div className="h-24 bg-slate-200 dark:bg-slate-800 rounded-xl w-full" />
         <div className="h-64 bg-slate-200 dark:bg-slate-800 rounded-xl w-full" />
@@ -367,14 +400,30 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   }
 
   if (!container) {
+    if (allContainers.length === 0 && onCreateFirstLocation) {
+      return (
+        <div className="h-full overflow-y-auto px-4 sm:px-6 py-4">
+          <OnboardingWelcomeCard
+            canWrite={canWrite}
+            onCreateFirstLocation={onCreateFirstLocation}
+            onSeedKitchen={onSeedKitchen}
+            onSeedRecipes={onSeedRecipes}
+            onSeedTasks={onSeedTasks}
+          />
+        </div>
+      );
+    }
+
     return (
       <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400 dark:text-slate-500">
         <div className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-900 flex items-center justify-center mb-4 text-slate-300 dark:text-slate-700">
           <Layers className="w-8 h-8" />
         </div>
-        <h3 className="text-base font-semibold text-slate-700 dark:text-slate-300 mb-1">No Container Selected</h3>
+        <h3 className="text-base font-semibold text-slate-700 dark:text-slate-300 mb-1">
+          {t.inventory.noContainerSelected}
+        </h3>
         <p className="text-sm max-w-sm text-slate-500 dark:text-slate-400">
-          Select a container or location from the tree on the left to view its stored items, sub-containers, and details.
+          {t.inventory.noContainerSelectedDesc}
         </p>
       </div>
     );
@@ -436,8 +485,33 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
 
   const handleCreateItem = async (payload: CreateItemPayload) => {
     await createItem(spaceId, container.id, payload);
-    onShowToast?.(`Item "${payload.name}" added successfully.`, 'success');
+    onShowToast?.(`${t.inventory.quickCaptureAdded}: "${payload.name}"`, 'success');
     onRefresh(container.id);
+  };
+
+  const handleInlineQuickCapture = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = quickItemName.trim();
+    if (!cleaned || !canWrite || quickSubmitRef.current) return;
+    quickSubmitRef.current = true;
+    setIsQuickItemSaving(true);
+    try {
+      await createItem(spaceId, container.id, {
+        name: cleaned,
+        quantity: 1,
+        unit: 'pcs',
+        status: 'AVAILABLE',
+      });
+      setQuickItemName('');
+      onShowToast?.(`${t.inventory.quickCaptureAdded}: "${cleaned}"`, 'success');
+      await onRefresh(container.id);
+      requestAnimationFrame(() => quickItemInputRef.current?.focus());
+    } catch (err: any) {
+      onShowToast?.(err.message || 'Could not add item', 'error');
+    } finally {
+      quickSubmitRef.current = false;
+      setIsQuickItemSaving(false);
+    }
   };
 
   const handleCreateItemsBatch = async (items: CreateItemPayload[]) => {
@@ -538,7 +612,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                 className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${badge.bg}`}
               >
                 {badge.icon}
-                {badge.label}
+                {formatContainerType(container.container_type)}
               </span>
 
               {container.code && (
@@ -580,10 +654,11 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                       : 'text-slate-500 dark:text-slate-400 border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70'
                   }`}
                 >
-                  in <span className="text-slate-700 dark:text-slate-200 font-semibold">{parentBreadcrumb}</span>
+                  {t.inventory.inParent}{' '}
+                  <span className="text-slate-700 dark:text-slate-200 font-semibold">{parentBreadcrumb}</span>
                   {isParentPillDragOver && parentPillDropValidation?.valid && (
-                    <span className="text-[10px] bg-blue-600 text-white font-bold px-1 rounded ml-1">
-                      Drop to move to parent
+                    <span className="text-xs bg-blue-600 text-white font-bold px-1 rounded ml-1">
+                      {t.inventory.placeHere}
                     </span>
                   )}
                 </span>
@@ -595,11 +670,12 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                   data-testid="container-tasks-summary-pill"
                   onClick={() => tasksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   onDoubleClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
-                  title="Hopp til vedlikehold og oppgaver for dette området"
+                  className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
                 >
                   <Wrench className="w-3 h-3" />
-                  <span>{linkedTaskCounts.totalContainerTasks} oppgave(r)</span>
+                  <span>
+                    {linkedTaskCounts.totalContainerTasks} {t.inventory.tasksCount}
+                  </span>
                 </button>
               )}
             </div>
@@ -609,8 +685,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                 {container.name}
               </h1>
               {isHeaderDragOver && headerDropValidation?.valid && (
-                <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-600 text-white shadow-xs">
-                  Drop to move inside {container.name}
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-600 text-white shadow-sm">
+                  {t.inventory.dropToMoveHere} {container.name}
                 </span>
               )}
             </div>
@@ -620,40 +696,38 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => setIsEditContainerOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors shadow-2xs"
-              title="Edit container details or hierarchy"
-              aria-label="Edit container"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+              title={t.inventory.editContainerTitle}
+              aria-label={t.common.edit}
             >
               <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span>Edit</span>
+              <span>{t.common.edit}</span>
             </button>
 
             <button
               onClick={() => setIsMoveContainerOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors shadow-2xs"
-              title="Move container to another parent or root"
-              aria-label="Move container"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+              title={t.inventory.moveContainerTitle}
+              aria-label={t.common.move}
             >
               <FolderInput className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span>Move</span>
+              <span>{t.common.move}</span>
             </button>
 
             <button
               onClick={() => setIsAddContainerOpen(true)}
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-              title="Add a sub-container inside this container"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Sub-container</span>
+              <span>{t.inventory.addSubContainer}</span>
             </button>
 
             <button
               onClick={() => setIsAddItemOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors"
-              title="Store a new item in this container"
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Item</span>
+              <span>{t.inventory.addItem}</span>
             </button>
           </div>
         </div>
@@ -661,13 +735,13 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         {/* Description & Timestamp */}
         <div className="pt-4 flex flex-col sm:flex-row gap-4 sm:items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            {container.description || 'No description provided.'}
+            {container.description || t.common.noDescription}
           </p>
 
-          <div className="flex items-center gap-4 shrink-0 text-slate-400 dark:text-slate-500 font-mono text-[11px]">
+          <div className="flex items-center gap-4 shrink-0 text-slate-400 dark:text-slate-500 text-xs">
             <span className="flex items-center gap-1">
               <Calendar className="w-3.5 h-3.5" />
-              Updated {new Date(container.updated_at).toLocaleDateString()}
+              {t.common.updated} {new Date(container.updated_at).toLocaleDateString()}
             </span>
           </div>
         </div>
@@ -677,9 +751,9 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
       {container.children && container.children.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-2">
               <Layers className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-              Sub-containers ({container.children.length})
+              {t.inventory.subContainers} ({container.children.length})
             </h2>
           </div>
 
@@ -713,84 +787,123 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
       />
 
       {/* Stored Items Section */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col shrink-0 overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/40">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Package className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                Stored Items ({container.items?.length || 0})
-              </h2>
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col shrink-0 overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 space-y-3 bg-slate-50/50 dark:bg-slate-800/40">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                <h2 className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                  {t.inventory.storedItems} ({container.items?.length || 0})
+                </h2>
+              </div>
+              <span className="text-xs text-slate-400 dark:text-slate-500 hidden md:inline">
+                {t.common.doubleClickToEdit}
+              </span>
             </div>
-            <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline">
-              Double-click item to edit &bull; Click to view activity
-            </span>
+
+            {/* Search & Inactive Lifecycle Filter */}
+            {container.items && container.items.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+                {hasMixedDomains && (
+                  <button
+                    type="button"
+                    onClick={() => setHideFoodInMixedContainer((prev) => !prev)}
+                    data-testid="toggle-hide-food-btn"
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors ${
+                      hideFoodInMixedContainer
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <span>{hideFoodInMixedContainer ? t.inventory.showFood : t.inventory.hideFood}</span>
+                  </button>
+                )}
+                {inactiveItemsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInactiveItems((prev) => !prev)}
+                    data-testid="toggle-inactive-items-btn"
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors ${
+                      showInactiveItems
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <ArchiveRestore className="w-3.5 h-3.5" />
+                    <span>
+                      {showInactiveItems ? t.inventory.hideInactive : t.inventory.showInactive} ({inactiveItemsCount})
+                    </span>
+                  </button>
+                )}
+
+                <input
+                  type="text"
+                  placeholder={t.inventory.filterItemsPlaceholder}
+                  value={itemSearch}
+                  onChange={(e) => setItemSearch(e.target.value)}
+                  aria-label={t.inventory.filterItemsPlaceholder}
+                  className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 w-full sm:w-56"
+                />
+              </div>
+            )}
           </div>
 
-          {/* Search & Inactive Lifecycle Filter */}
-          {container.items && container.items.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-              {hasMixedDomains && (
-                <button
-                  type="button"
-                  onClick={() => setHideFoodInMixedContainer((prev) => !prev)}
-                  data-testid="toggle-hide-food-btn"
-                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors ${
-                    hideFoodInMixedContainer
-                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  <span>{hideFoodInMixedContainer ? 'Vis matvarer' : 'Skjul matvarer'}</span>
-                </button>
-              )}
-              {inactiveItemsCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowInactiveItems((prev) => !prev)}
-                  data-testid="toggle-inactive-items-btn"
-                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors ${
-                    showInactiveItems
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  <ArchiveRestore className="w-3.5 h-3.5" />
-                  <span>
-                    {showInactiveItems ? 'Hide' : 'Show'} Consumed/Archived ({inactiveItemsCount})
-                  </span>
-                </button>
-              )}
-
+          {/* Inline UX-1 Quick Capture Bar */}
+          {canWrite && (
+            <form
+              onSubmit={handleInlineQuickCapture}
+              data-testid="inventory-quick-capture-form"
+              className="flex flex-wrap items-center gap-2"
+            >
               <input
+                ref={quickItemInputRef}
                 type="text"
-                placeholder="Filter items by name, status, tag..."
-                value={itemSearch}
-                onChange={(e) => setItemSearch(e.target.value)}
-                aria-label="Filter items"
-                className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 w-full sm:w-64"
+                value={quickItemName}
+                onChange={(e) => setQuickItemName(e.target.value)}
+                data-testid="inventory-quick-input"
+                placeholder={t.inventory.quickCapturePlaceholder}
+                className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
               />
-            </div>
+              <button
+                type="button"
+                onClick={() => setIsAddItemOpen(true)}
+                data-testid="inventory-open-details-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                <span>{t.common.details}</span>
+              </button>
+              <button
+                type="submit"
+                disabled={!quickItemName.trim() || isQuickItemSaving}
+                data-testid="inventory-quick-submit"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t.common.add}</span>
+              </button>
+            </form>
           )}
         </div>
 
         {/* Items List */}
         <div className="max-h-[460px] overflow-y-auto">
           {!container.items || container.items.length === 0 ? (
-            <div className="p-12 text-center text-slate-400 dark:text-slate-500 space-y-3">
-              <Package className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700 stroke-1" />
-              <p className="text-sm text-slate-500 dark:text-slate-400">This container is currently empty.</p>
+            <div className="p-10 text-center text-slate-400 dark:text-slate-500 space-y-3">
+              <Package className="w-9 h-9 mx-auto text-slate-300 dark:text-slate-700 stroke-1" />
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t.inventory.emptyContainer}</p>
               <button
                 onClick={() => setIsAddItemOpen(true)}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 rounded-lg transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add First Item
+                {t.inventory.addFirstItem}
               </button>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="p-8 text-center text-slate-400 dark:text-slate-500 text-sm">
-              No items match &quot;{itemSearch}&quot;.
+              {t.inventory.noItemsMatch} &quot;{itemSearch}&quot;.
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -863,23 +976,26 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
 
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-slate-800 dark:text-slate-100">
+                          <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
                             {item.name}
                           </span>
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getStatusBadge(
-                              item.status
-                            )}`}
-                          >
-                            {item.status}
-                          </span>
+                          {/* Exception-only status badge: hide default AVAILABLE */}
+                          {item.status && item.status.toUpperCase() !== 'AVAILABLE' && (
+                            <span
+                              className={`text-xs font-medium px-2 py-0.5 rounded-full border ${getStatusBadge(
+                                item.status
+                              )}`}
+                            >
+                              {formatItemStatus(item.status)}
+                            </span>
+                          )}
                           {item.domain === 'FOOD' && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-lime-50 dark:bg-lime-950/60 text-lime-700 dark:text-lime-300 border border-lime-200 dark:border-lime-800">
-                              FOOD
+                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              {t.nav.foodShort}
                             </span>
                           )}
                           {item.precision_level && item.precision_level !== 'CONFIRMED' && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                               {item.precision_level === 'ESTIMATED' && item.item_metadata?.estimated_percent != null
                                 ? `~${item.item_metadata.estimated_percent}%`
                                 : item.precision_level === 'AVAILABLE_ONLY'
@@ -888,20 +1004,18 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                             </span>
                           )}
                           {item.item_metadata?.opened && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                              Åpnet
+                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              {t.food.openedBtn}
                             </span>
                           )}
                           {(item.item_metadata?.expiry_date ||
                             item.item_metadata?.next_service_date ||
                             item.item_metadata?.warranty_until) && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                              <Calendar className="w-2.5 h-2.5 text-amber-500" />
-                              {item.item_metadata?.expiry_date
-                                ? `Utløp: ${item.item_metadata.expiry_date}`
-                                : item.item_metadata?.next_service_date
-                                ? `Service: ${item.item_metadata.next_service_date}`
-                                : `Garanti: ${item.item_metadata.warranty_until}`}
+                            <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              <Calendar className="w-3 h-3 text-slate-400" />
+                              {item.item_metadata?.expiry_date ||
+                                item.item_metadata?.next_service_date ||
+                                item.item_metadata?.warranty_until}
                             </span>
                           )}
                           {docLink && (
@@ -912,11 +1026,11 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => e.stopPropagation()}
                               data-testid={`item-doc-link-${item.id}`}
-                              title={`Open ${docLink.label}: ${docLink.url}`}
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                              title={`${docLink.label}: ${docLink.url}`}
+                              className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors"
                             >
                               <span>{docLink.label}</span>
-                              <ExternalLink className="w-2.5 h-2.5" />
+                              <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
                           {(linkedTaskCounts.byAssetId[item.id] || 0) > 0 && (
@@ -932,55 +1046,55 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                               }}
                               onDoubleClick={(e) => e.stopPropagation()}
                               data-testid={`item-task-badge-${item.id}`}
-                              title="Se vedlikeholdsoppgaver og KCS for denne gjenstanden"
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+                              className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                             >
-                              <Wrench className="w-2.5 h-2.5" />
-                              <span>{linkedTaskCounts.byAssetId[item.id]} oppgave(r)</span>
+                              <Wrench className="w-3 h-3" />
+                              <span>
+                                {linkedTaskCounts.byAssetId[item.id]} {t.inventory.tasksCount}
+                              </span>
                             </button>
                           )}
                           {isSelected && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                              Selected
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/70 text-blue-700 dark:text-blue-300">
+                              {t.inventory.selectedBadge}
                             </span>
                           )}
                           {isHighlighted && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-600 text-white animate-pulse">
-                              Selected Result
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-600 text-white">
+                              {t.inventory.selectedResultBadge}
                             </span>
                           )}
                         </div>
 
-                        {/* Tags */}
-                        {item.tags && item.tags.length > 0 && (
-                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                            {item.tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                              >
-                                <Tag className="w-2.5 h-2.5 opacity-60" />
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Metadata Key-Values */}
-                        {item.item_metadata && Object.keys(item.item_metadata).length > 0 && (
-                          <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400 font-mono pt-0.5">
-                            <Info className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" />
-                            {Object.entries(item.item_metadata).map(([k, v]) => (
-                              <span key={k} className="bg-slate-50 dark:bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-slate-700">
-                                {k}: <span className="text-slate-700 dark:text-slate-200 font-semibold">{String(v)}</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        {/* Clean summary line: human-readable metadata + tags */}
+                        {(() => {
+                          const summaryVals = getSummaryMetadataValues(item.item_metadata);
+                          const hasTags = item.tags && item.tags.length > 0;
+                          if (summaryVals.length === 0 && !hasTags) return null;
+                          return (
+                            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 dark:text-slate-400 pt-0.5">
+                              {summaryVals.map((val, idx) => (
+                                <span key={idx} className="text-slate-600 dark:text-slate-300">
+                                  {val}
+                                </span>
+                              ))}
+                              {hasTags &&
+                                item.tags.slice(0, 4).map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                                  >
+                                    <Tag className="w-3 h-3 opacity-60" />
+                                    {tag}
+                                  </span>
+                                ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
-                    {/* Quantity Stepper & Item Action Buttons (PRP-CAP-014) */}
+                    {/* Quantity Stepper & Item Action Buttons (UX-2 preserved) */}
                     <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                       <div className="flex items-center gap-1.5 sm:mr-2">
                         <button
@@ -992,7 +1106,6 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
                           data-testid={`qty-decrement-${item.id}`}
-                          title="Decrease quantity by 1"
                           aria-label={`Decrease ${item.name} quantity`}
                           className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors"
                         >
@@ -1002,7 +1115,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                         <div className="text-right min-w-[3.2rem] px-1">
                           <span
                             data-testid={`item-qty-value-${item.id}`}
-                            className="text-base font-bold text-slate-900 dark:text-slate-100"
+                            className="text-sm font-bold text-slate-900 dark:text-slate-100"
                           >
                             {item.quantity}
                           </span>
@@ -1020,7 +1133,6 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
                           data-testid={`qty-increment-${item.id}`}
-                          title="Increase quantity by 1"
                           aria-label={`Increase ${item.name} quantity`}
                           className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors"
                         >
@@ -1028,7 +1140,6 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                         </button>
                       </div>
 
-                      {/* Item Actions: Add to Shopping List, Edit & Move */}
                       <div className="flex items-center gap-1.5">
                         {onAddToProcurement && (
                           <button
@@ -1039,11 +1150,11 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                             }}
                             onDoubleClick={(e) => e.stopPropagation()}
                             data-testid={`add-to-procurement-${item.id}`}
-                            className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:border-emerald-300 dark:hover:border-emerald-700 text-slate-700 dark:text-slate-200 transition-colors shadow-2xs"
-                            title="Legg på handleliste"
-                            aria-label={`Legg ${item.name} på handleliste`}
+                            className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                            title={t.inventory.addToShoppingList}
+                            aria-label={`${t.inventory.addToShoppingList}: ${item.name}`}
                           >
-                            <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <ShoppingCart className="w-3.5 h-3.5" />
                           </button>
                         )}
 
@@ -1053,12 +1164,12 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                             setEditingItem(item);
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
-                          className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors shadow-2xs"
-                          title="Edit item properties"
+                          className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                          title={t.common.doubleClickToEdit}
                           aria-label={`Edit ${item.name}`}
                         >
                           <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                          <span>Edit</span>
+                          <span>{t.common.edit}</span>
                         </button>
 
                         <button
@@ -1067,12 +1178,12 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
                             setMovingItem(item);
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
-                          className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors shadow-2xs"
-                          title="Move item to another container"
+                          className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                          title={t.inventory.moveItem}
                           aria-label={`Move ${item.name}`}
                         >
-                          <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-                          <span>Move</span>
+                          <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                          <span>{t.common.move}</span>
                         </button>
                       </div>
                     </div>

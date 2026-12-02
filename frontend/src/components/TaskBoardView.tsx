@@ -55,6 +55,9 @@ import { fetchContainers, searchItems } from '../api/containers';
 import { TaskCompletionModal } from './TaskCompletionModal';
 import { TaskDefinitionModal } from './TaskDefinitionModal';
 import { LifecycleAlertsBanner } from './LifecycleAlertsBanner';
+import { ModuleHeader } from './ui/ModuleHeader';
+import { SegmentedTabs } from './ui/SegmentedTabs';
+import { useI18n } from '../i18n/I18nContext';
 
 interface TaskBoardViewProps {
   spaceId: string;
@@ -111,6 +114,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   onShowToast,
   onTaskActivity,
 }) => {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<BoardTab>('ready_now');
   const [quickTitle, setQuickTitle] = useState<string>('');
   const [isQuickSaving, setIsQuickSaving] = useState<boolean>(false);
@@ -518,39 +522,30 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
     <div className="h-full flex flex-col overflow-hidden">
       {/* Main Task & KCS Workspace */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Quick Capture Bar & Tabs */}
-        <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <ListChecks className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                Oppgavetavle, KCS & Kjeder
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Hurtigregistrering, kjedede husarbeidsprosesser og gjenbrukbar kunnskapsbase
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={loadAll}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                title="Oppdater oppgaver"
-              >
-                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-
+        <ModuleHeader
+          icon={<ListChecks className="w-4 h-4" />}
+          title={t.tasks.title}
+          subtitle={t.tasks.subtitle}
+          rightSlot={
+            <button
+              type="button"
+              onClick={loadAll}
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title={t.common.refresh}
+            >
+              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+          }
+        >
           {contextFilter && (
             <div
               data-testid="task-context-filter-banner"
-              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-800 dark:text-indigo-200"
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-xs text-blue-800 dark:text-blue-200"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <Filter className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <Filter className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span className="truncate">
-                  Filtrert på lagerkontekst: <strong>{contextFilter.label}</strong>
+                  <strong>{contextFilter.label}</strong>
                 </span>
               </div>
               {onClearContextFilter && (
@@ -558,10 +553,10 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                   type="button"
                   onClick={onClearContextFilter}
                   data-testid="clear-task-context-filter"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 font-semibold shrink-0 transition-colors"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 font-semibold shrink-0 transition-colors"
                 >
                   <X className="w-3 h-3" />
-                  <span>Vis alle oppgaver</span>
+                  <span>{t.common.all}</span>
                 </button>
               )}
             </div>
@@ -570,13 +565,13 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
           {/* Quick Capture Bar */}
           <form onSubmit={handleQuickCapture} className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
-              <Zap className="w-4 h-4 text-amber-500 absolute left-3 top-2.5" />
+              <Zap className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="Hurtiglogg: Skriv oppgavetittel og trykk Enter for umiddelbar registrering (DRAFT)..."
-                aria-label="Hurtigregistrering av oppgave"
+                placeholder={t.tasks.quickPlaceholder}
+                aria-label={t.tasks.quickPlaceholder}
                 className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
               />
             </div>
@@ -584,65 +579,52 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
               type="button"
               onClick={() => openCreateWithDetails(quickTitle.trim())}
               data-testid="quick-task-details-btn"
-              title="Opprett oppgave med sjekkliste, gjentakelse og utstyrskobling"
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />
-              + Detaljer
+              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+              {t.common.details}
             </button>
             <button
               type="submit"
               disabled={!quickTitle.trim() || isQuickSaving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white shadow-xs transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white shadow-sm transition-colors"
             >
               <Plus className="w-4 h-4" />
-              Legg til
+              {t.common.add}
             </button>
           </form>
 
-          {/* Navigation Tabs */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('ready_now')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                activeTab === 'ready_now'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Klar nå ({readyInstances.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('scheduled_waiting')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                activeTab === 'scheduled_waiting'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <Hourglass className="w-3.5 h-3.5" />
-              Pågår / Venter ({scheduledInstances.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('definitions')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                activeTab === 'definitions'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Kunnskapsbase & Maler ({definitions.length})
-            </button>
-            <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline ml-auto">
-              Dobbeltklikk på en oppgave for å redigere detaljer og sjekkliste
+          {/* Unified Navigation Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <SegmentedTabs
+              activeId={activeTab}
+              onChange={setActiveTab}
+              items={[
+                {
+                  id: 'ready_now',
+                  label: t.tasks.tabs.readyNow,
+                  count: readyInstances.length,
+                  icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: 'scheduled_waiting',
+                  label: t.tasks.tabs.scheduledWaiting,
+                  count: scheduledInstances.length,
+                  icon: <Hourglass className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: 'definitions',
+                  label: t.tasks.tabs.definitions,
+                  count: definitions.length,
+                  icon: <BookOpen className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
+            <span className="text-xs text-slate-400 dark:text-slate-500 hidden md:inline">
+              {t.tasks.doubleClickHint}
             </span>
           </div>
-        </div>
+        </ModuleHeader>
 
         {/* Tab Content Area */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
@@ -667,13 +649,11 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                   <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
                   <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                     {contextFilter
-                      ? `Ingen åpne oppgaver for «${contextFilter.label}» akkurat nå`
-                      : 'Ingen åpne oppgaver akkurat nå!'}
+                      ? `${t.tasks.emptyReady} (${contextFilter.label})`
+                      : t.tasks.emptyReady}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    {contextFilter
-                      ? 'Prøv «Pågår / Venter» eller «Kunnskapsbase & Maler», opprett med «+ Detaljer», eller fjern kontekstfilteret.'
-                      : 'Bruk hurtigloggen over, eller åpne Mer-menyen (⋯) øverst til høyre → «Seed standardkatalog» for å legge inn husarbeid- og klesvaskmalene.'}
+                    {t.tasks.emptyReadyHint}
                   </p>
                   {contextFilter && onClearContextFilter && (
                     <button
@@ -709,33 +689,33 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                         <div className="space-y-1.5">
                           <div className="flex items-center flex-wrap gap-1.5">
                             {inst.category && (
-                              <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                              <span className="px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                 {inst.category}
                               </span>
                             )}
                             {isBounty ? (
-                              <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                Åpen Tavle (Bounty)
+                              <span className="px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {t.tasks.openBounty}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                <UserCheck className="w-3 h-3" />
-                                {inst.assigned_to_email || 'Tildelt'}
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                <UserCheck className="w-3 h-3 text-slate-400" />
+                                {inst.assigned_to_email || 'Assigned'}
                               </span>
                             )}
                             {inst.status === 'SNOOZED' && (
-                              <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                                Utsatt
+                              <span className="px-2 py-0.5 text-xs font-medium rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                                {t.tasks.snoozed}
                               </span>
                             )}
                             {inst.is_chained_deadline_bonus_eligible && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
                                 <GitBranch className="w-3 h-3" />
-                                Tidskritisk kjede (+20% bonus)
+                                {t.tasks.chainedBonus}
                               </span>
                             )}
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
-                              <Award className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                              <Award className="w-3 h-3 text-amber-500" />
                               {inst.base_points ?? 10} p
                             </span>
                             {renderLocationPill(inst)}
@@ -746,29 +726,29 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                             {inst.task_title}
                           </h3>
 
-                          <div className="flex items-center flex-wrap gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="flex items-center flex-wrap gap-3 text-xs text-slate-500 dark:text-slate-400">
                             <span className="inline-flex items-center gap-1">
                               <Clock className="w-3 h-3" />~{inst.estimated_minutes ?? 10} min
                             </span>
-                            {dueText && <span className="font-medium text-indigo-600 dark:text-indigo-400">{dueText}</span>}
-                            {stepCount > 0 && <span>{stepCount} sjekkliste-steg</span>}
+                            {dueText && <span className="font-medium text-blue-600 dark:text-blue-400">{dueText}</span>}
+                            {stepCount > 0 && <span>{stepCount} steg</span>}
                             {pitfallCount > 0 && (
                               <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
                                 <AlertTriangle className="w-3 h-3" />
-                                {pitfallCount} fallgruve(r)
+                                {pitfallCount}
                               </span>
                             )}
                             {inst.resource_requirements.length > 0 && (
-                              <span>{inst.resource_requirements.length} forbruksvare(r)</span>
+                              <span>{inst.resource_requirements.length} res.</span>
                             )}
                             {inst.parent_task_title && (
-                              <span>Etter: {inst.parent_task_title}</span>
+                              <span>→ {inst.parent_task_title}</span>
                             )}
                           </div>
                           {renderLowStockChips(inst)}
                         </div>
 
-                        {/* Actions */}
+                        {/* Actions (UX-2 preserved) */}
                         <div
                           className="flex items-center flex-wrap gap-1.5 shrink-0"
                           onDoubleClick={(e) => e.stopPropagation()}
@@ -776,26 +756,26 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => openEditForDefinitionId(inst.task_def_id)}
-                            title="Rediger oppgavemal og sjekkliste"
+                            title={t.common.doubleClickToEdit}
                             data-testid={`edit-task-btn-${inst.id}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
                           >
                             <Edit3 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                            <span>Rediger</span>
+                            <span>{t.common.edit}</span>
                           </button>
                           {isBounty && (
                             <button
                               type="button"
                               onClick={() => handleClaim(inst)}
-                              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors"
+                              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
                             >
-                              Ta oppgaven
+                              {t.tasks.claimBtn}
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => handleSnooze(inst, 120)}
-                            title="Utsett 2 timer"
+                            title={t.tasks.snoozeBtn}
                             className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                           >
                             +2t
@@ -803,19 +783,18 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSkip(inst)}
-                            title="Hopp over (0 poeng)"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-700 dark:hover:text-rose-300 transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                           >
                             <FastForward className="w-3.5 h-3.5" />
-                            Hopp over
+                            {t.tasks.skipBtn}
                           </button>
                           <button
                             type="button"
                             onClick={() => setCompletingInstance(inst)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Fullfør
+                            {t.tasks.completeBtn}
                           </button>
                         </div>
                       </div>

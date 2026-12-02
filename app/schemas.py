@@ -2066,6 +2066,22 @@ class MealPlanShopMissingRequest(BaseModel):
         return clean_iso_date_str(v, field_name="date") if v is not None else None
 
 
+class CreateSpaceSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _val_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Space name cannot be empty")
+        if len(cleaned) > 100:
+            raise ValueError("Space name cannot exceed 100 characters")
+        return cleaned
+
+
 # Rebuild self-referencing models after all schema definitions
 ContainerTreeOut.model_rebuild()
 ContainerDetailOut.model_rebuild()

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Plus, Box } from 'lucide-react';
 import { ContainerType, CreateContainerPayload } from '../types/domain';
+import { useI18n } from '../i18n/I18nContext';
 
 interface AddContainerModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
   parentId = null,
   parentName = null,
 }) => {
+  const { locale, t } = useI18n();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [containerType, setContainerType] = useState<ContainerType>('CONTAINER');
@@ -69,7 +71,13 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
           <div className="flex items-center gap-2">
             <Box className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <h3 className="font-semibold text-slate-800 dark:text-slate-100">
-              {parentName ? `Add Sub-container to "${parentName}"` : 'New Container'}
+              {parentName
+                ? locale === 'no'
+                  ? `Ny underboks i «${parentName}»`
+                  : `Add Sub-container to "${parentName}"`
+                : locale === 'no'
+                ? 'Ny plassering / boks'
+                : 'New Container'}
             </h3>
           </div>
           <button
@@ -151,15 +159,19 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
               disabled={isSubmitting}
               className="px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              Cancel
+              {t.common.cancel}
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-xs transition-colors disabled:opacity-60"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-sm transition-colors disabled:opacity-60"
             >
               <Plus className="w-4 h-4" />
-              {isSubmitting ? 'Creating...' : 'Create Container'}
+              {isSubmitting
+                ? t.common.loading
+                : locale === 'no'
+                ? 'Opprett'
+                : 'Create Container'}
             </button>
           </div>
         </form>

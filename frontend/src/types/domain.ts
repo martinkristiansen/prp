@@ -895,3 +895,13 @@ export interface UpdateMealPlanEntryPayload {
   notes?: string | null;
 }
 
+export interface SpaceSummary {
+  id: string;
+  name: string;
+  role: string;
+  container_count: number;
+  item_count: number;
+  is_empty: boolean;
+  created_at?: string | null;
+}
+

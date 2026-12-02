@@ -19,6 +19,7 @@ import { CreateItemPayload, ItemDomain, ItemTemplate, PrecisionLevel } from '../
 import { fetchItemTemplates, seedItemTemplates } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
+import { useI18n } from '../i18n/I18nContext';
 
 interface AddItemModalProps {
   isOpen: boolean;
@@ -86,6 +87,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   spaceId,
   onOpenTemplatesModal,
 }) => {
+  const { locale, t } = useI18n();
   const [captureMode, setCaptureMode] = useState<'single' | 'batch'>('single');
   const [name, setName] = useState('');
   const [batchText, setBatchText] = useState('');
@@ -427,9 +429,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Package className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <Package className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
             <h3 id="add-item-modal-title" className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-              Add Item to &quot;{containerName}&quot;
+              {locale === 'no'
+                ? `Ny gjenstand i «${containerName}»`
+                : `Add Item to "${containerName}"`}
             </h3>
           </div>
 
@@ -445,11 +449,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 data-testid="capture-mode-single"
                 className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                   captureMode === 'single'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                Single
+                {locale === 'no' ? 'Enkeltvis' : 'Single'}
               </button>
               <button
                 type="button"
@@ -460,12 +464,12 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 data-testid="capture-mode-batch"
                 className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1 transition-colors ${
                   captureMode === 'batch'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 <ListPlus className="w-3.5 h-3.5" />
-                Batch Paste
+                {locale === 'no' ? 'Lim inn liste' : 'Batch Paste'}
               </button>
             </div>
 
@@ -871,7 +875,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               data-testid="cancel-add-item-btn"
               className="px-3.5 py-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              {sessionAddedCount > 0 ? 'Done' : 'Cancel'}
+              {sessionAddedCount > 0 ? (locale === 'no' ? 'Ferdig' : 'Done') : t.common.cancel}
             </button>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -881,11 +885,17 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                   onClick={() => void submitItem(true)}
                   disabled={isSubmitting}
                   data-testid="save-and-add-another-btn"
-                  title="Save item and stay in this form to register the next item (Ctrl+Enter)"
-                  className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-semibold rounded-lg transition-colors disabled:opacity-60"
+                  title="Ctrl+Enter"
+                  className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-semibold rounded-lg transition-colors disabled:opacity-60"
                 >
                   <CornerDownLeft className="w-3.5 h-3.5" />
-                  <span>{isSubmitting ? 'Saving...' : 'Save & Add Another'}</span>
+                  <span>
+                    {isSubmitting
+                      ? t.common.loading
+                      : locale === 'no'
+                      ? 'Lagre & legg til neste'
+                      : 'Save & Add Another'}
+                  </span>
                 </button>
               )}
 
@@ -893,8 +903,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 type="submit"
                 disabled={isSubmitting}
                 data-testid="save-and-close-btn"
-                title="Save and close dialog"
-                className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs sm:text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow-xs transition-colors disabled:opacity-60"
+                className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs sm:text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm transition-colors disabled:opacity-60"
               >
                 {sessionAddedCount > 0 ? (
                   <Check className="w-4 h-4" />
@@ -903,9 +912,11 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 )}
                 <span>
                   {isSubmitting
-                    ? 'Saving...'
+                    ? t.common.loading
                     : captureMode === 'batch'
-                    ? `Add ${parsedBatchLines.length} Item${parsedBatchLines.length === 1 ? '' : 's'}`
+                    ? `${t.common.add} (${parsedBatchLines.length})`
+                    : locale === 'no'
+                    ? 'Lagre & lukk'
                     : 'Save & Close'}
                 </span>
               </button>
