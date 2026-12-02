@@ -287,7 +287,8 @@ The production entrypoint waits for PostgreSQL, applies `alembic upgrade head`, 
 ├── main.py                   # Local backend entry point
 ├── Dockerfile                # Multi-stage production build
 ├── docker-compose.yml        # Local PostgreSQL
-└── docker-compose.prod.yml   # Production stack
+├── docker-compose.prod.yml   # Production stack
+└── LICENSE                   # GNU Affero General Public License v3.0
 ```
 
 ## Developer orientation
@@ -342,4 +343,8 @@ The current backlog is the primary reference for capability status; historical r
 
 ## License
 
-No license file is included in the current repository snapshot. Do not assume permission to redistribute the project under an open-source license.
+Copyright (C) 2026 Martin Kristiansen
+
+Personal Resource Planner (PRP) is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License** as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (`AGPL-3.0-or-later`).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for the full license text.
