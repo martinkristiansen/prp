@@ -22,6 +22,9 @@ import {
   Wrench,
   ShoppingCart,
   SlidersHorizontal,
+  Camera,
+  Check,
+  X,
 } from 'lucide-react';
 import {
   ContainerDetail as ContainerDetailType,
@@ -45,7 +48,9 @@ import { MoveItemModal } from './MoveItemModal';
 import { ContainerTasksSection } from './ContainerTasksSection';
 import { LifecycleAlertsBanner } from './LifecycleAlertsBanner';
 import { OnboardingWelcomeCard } from './OnboardingWelcomeCard';
+import { ImageLightboxModal } from './ImageLightboxModal';
 import { useI18n } from '../i18n/I18nContext';
+import { uploadMedia } from '../api/media';
 import {
   createContainer,
   createItem,
@@ -328,7 +333,10 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const [movingItem, setMovingItem] = useState<Item | null>(null);
   const [itemSearch, setItemSearch] = useState('');
   const [quickItemName, setQuickItemName] = useState('');
+  const [quickPendingPhoto, setQuickPendingPhoto] = useState<File | null>(null);
   const [isQuickItemSaving, setIsQuickItemSaving] = useState(false);
+  const [confirmingStockId, setConfirmingStockId] = useState<string | null>(null);
+  const [lightboxMedia, setLightboxMedia] = useState<{ src: string; alt: string } | null>(null);
   const [showInactiveItems, setShowInactiveItems] = useState(false);
   const [hideFoodInMixedContainer, setHideFoodInMixedContainer] = useState(false);
   const [updatingQuantityId, setUpdatingQuantityId] = useState<string | null>(null);
@@ -341,6 +349,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const tasksSectionRef = useRef<HTMLDivElement | null>(null);
   const quickItemInputRef = useRef<HTMLInputElement | null>(null);
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const quickSubmitRef = useRef(false);
 
   const handleLinkedTaskCountsChange = useCallback(
@@ -483,8 +492,11 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
     onRefresh(container.id);
   };
 
-  const handleCreateItem = async (payload: CreateItemPayload) => {
-    await createItem(spaceId, container.id, payload);
+  const handleCreateItem = async (payload: CreateItemPayload, pendingPhoto?: File | null) => {
+    const created = await createItem(spaceId, container.id, payload);
+    if (pendingPhoto) {
+      await uploadMedia(spaceId, { file: pendingPhoto, itemId: created.id });
+    }
     onShowToast?.(`${t.inventory.quickCaptureAdded}: "${payload.name}"`, 'success');
     onRefresh(container.id);
   };
@@ -496,13 +508,18 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
     quickSubmitRef.current = true;
     setIsQuickItemSaving(true);
     try {
-      await createItem(spaceId, container.id, {
+      const created = await createItem(spaceId, container.id, {
         name: cleaned,
         quantity: 1,
         unit: 'pcs',
         status: 'AVAILABLE',
       });
+      if (quickPendingPhoto) {
+        await uploadMedia(spaceId, { file: quickPendingPhoto, itemId: created.id });
+      }
       setQuickItemName('');
+      setQuickPendingPhoto(null);
+      if (quickPhotoInputRef.current) quickPhotoInputRef.current.value = '';
       onShowToast?.(`${t.inventory.quickCaptureAdded}: "${cleaned}"`, 'success');
       await onRefresh(container.id);
       requestAnimationFrame(() => quickItemInputRef.current?.focus());
@@ -511,6 +528,20 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
     } finally {
       quickSubmitRef.current = false;
       setIsQuickItemSaving(false);
+    }
+  };
+
+  const handleConfirmItemStock = async (item: Item) => {
+    if (!canWrite || confirmingStockId) return;
+    setConfirmingStockId(item.id);
+    try {
+      await updateItem(spaceId, item.id, { precision_level: 'CONFIRMED' });
+      onShowToast?.(`${t.mobile.stockConfirmedToast}: ${item.name}`, 'success');
+      await onRefresh(container.id);
+    } catch (err: any) {
+      onShowToast?.(err?.message || 'Error', 'error');
+    } finally {
+      setConfirmingStockId(null);
     }
   };
 
@@ -680,7 +711,27 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
+              {container.thumbnail_url && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxMedia({
+                      src: container.image_url || container.thumbnail_url!,
+                      alt: container.name,
+                    })
+                  }
+                  className="shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
+                  title={t.media.lightboxTitle}
+                >
+                  <img
+                    src={container.thumbnail_url}
+                    alt={container.name}
+                    data-testid={`container-thumbnail-${container.id}`}
+                    className="w-12 h-12 object-cover"
+                  />
+                </button>
+              )}
               <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
                 {container.name}
               </h1>
@@ -863,13 +914,51 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
                 onChange={(e) => setQuickItemName(e.target.value)}
                 data-testid="inventory-quick-input"
                 placeholder={t.inventory.quickCapturePlaceholder}
-                className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
+                className="flex-1 min-w-[180px] px-3 py-2 min-h-[44px] sm:min-h-0 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
               />
+              <input
+                ref={quickPhotoInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                data-testid="inventory-quick-photo-input"
+                onChange={(e) => setQuickPendingPhoto(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => quickPhotoInputRef.current?.click()}
+                data-testid="inventory-quick-photo-btn"
+                title={t.media.snapOrUpload}
+                aria-label={t.media.snapOrUpload}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold rounded-xl border transition-colors ${
+                  quickPendingPhoto
+                    ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t.media.snapPhoto}</span>
+              </button>
+              {quickPendingPhoto && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickPendingPhoto(null);
+                    if (quickPhotoInputRef.current) quickPhotoInputRef.current.value = '';
+                  }}
+                  title={t.media.clearPhoto}
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                >
+                  <span className="max-w-[80px] truncate">{quickPendingPhoto.name}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsAddItemOpen(true)}
                 data-testid="inventory-open-details-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
                 <span>{t.common.details}</span>
@@ -878,7 +967,7 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
                 type="submit"
                 disabled={!quickItemName.trim() || isQuickItemSaving}
                 data-testid="inventory-quick-submit"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 text-white transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t.common.add}</span>
@@ -965,14 +1054,37 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
                         <GripVertical className="w-4 h-4" />
                       </span>
 
-                      {/* Category / Tag Resolved Icon Badge (FR-04 Phase A) */}
-                      <div
-                        data-testid={`item-icon-${item.id}`}
-                        title={resolvedIcon.label}
-                        className={`p-2 rounded-lg border shrink-0 ${resolvedIcon.bgClass}`}
-                      >
-                        <ItemCategoryIcon className={`w-4 h-4 ${resolvedIcon.colorClass}`} />
-                      </div>
+                      {/* Category / Tag Resolved Icon Badge OR Uploaded Thumbnail */}
+                      {item.thumbnail_url ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxMedia({
+                              src: item.image_url || item.thumbnail_url!,
+                              alt: item.name,
+                            });
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          title={t.media.lightboxTitle}
+                          className="shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
+                        >
+                          <img
+                            src={item.thumbnail_url}
+                            alt={item.name}
+                            data-testid={`item-thumbnail-${item.id}`}
+                            className="w-10 h-10 object-cover"
+                          />
+                        </button>
+                      ) : (
+                        <div
+                          data-testid={`item-icon-${item.id}`}
+                          title={resolvedIcon.label}
+                          className={`p-2 rounded-lg border shrink-0 ${resolvedIcon.bgClass}`}
+                        >
+                          <ItemCategoryIcon className={`w-4 h-4 ${resolvedIcon.colorClass}`} />
+                        </div>
+                      )}
 
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -995,12 +1107,30 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
                             </span>
                           )}
                           {item.precision_level && item.precision_level !== 'CONFIRMED' && (
-                            <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                              {item.precision_level === 'ESTIMATED' && item.item_metadata?.estimated_percent != null
-                                ? `~${item.item_metadata.estimated_percent}%`
-                                : item.precision_level === 'AVAILABLE_ONLY'
-                                ? 'Har på lager'
-                                : 'Ubekreftet'}
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              <span>
+                                {item.precision_level === 'ESTIMATED' && item.item_metadata?.estimated_percent != null
+                                  ? `~${item.item_metadata.estimated_percent}%`
+                                  : item.precision_level === 'AVAILABLE_ONLY'
+                                  ? 'Har på lager'
+                                  : 'Ubekreftet'}
+                              </span>
+                              {canWrite && (
+                                <button
+                                  type="button"
+                                  disabled={confirmingStockId === item.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleConfirmItemStock(item);
+                                  }}
+                                  onDoubleClick={(e) => e.stopPropagation()}
+                                  data-testid={`item-confirm-stock-btn-${item.id}`}
+                                  className="inline-flex items-center gap-0.5 font-bold underline decoration-dotted hover:text-emerald-700 dark:hover:text-emerald-300"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  {t.mobile.confirmStock}
+                                </button>
+                              )}
                             </span>
                           )}
                           {item.item_metadata?.opened && (
@@ -1226,6 +1356,9 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
         onSubmit={handleUpdateContainer}
         container={container}
         allContainers={allContainers}
+        spaceId={spaceId}
+        onMediaChanged={() => onRefresh(container.id)}
+        onShowToast={onShowToast}
       />
 
       <MoveContainerModal
@@ -1257,6 +1390,7 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
         spaceId={spaceId}
         onShowToast={onShowToast}
         onTemplateCreated={onTemplateChanged}
+        onMediaChanged={() => onRefresh(container.id)}
       />
 
       <MoveItemModal
@@ -1266,6 +1400,12 @@ function getSummaryMetadataValues(meta?: Record<string, any> | null): string[] {
         item={movingItem}
         currentContainerName={container.name}
         allContainers={allContainers}
+      />
+
+      <ImageLightboxModal
+        src={lightboxMedia?.src || null}
+        alt={lightboxMedia?.alt}
+        onClose={() => setLightboxMedia(null)}
       />
     </div>
   );

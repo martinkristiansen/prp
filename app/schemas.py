@@ -266,6 +266,9 @@ class ContainerUpdate(BaseModel):
 class ContainerOut(ContainerBase):
     id: uuid.UUID
     space_id: uuid.UUID
+    primary_media_id: uuid.UUID | None = None
+    thumbnail_url: str | None = None
+    image_url: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -458,6 +461,9 @@ class ItemOut(ItemBase):
     id: uuid.UUID
     space_id: uuid.UUID
     container_id: uuid.UUID
+    primary_media_id: uuid.UUID | None = None
+    thumbnail_url: str | None = None
+    image_url: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1446,6 +1452,9 @@ class FoodLotOut(BaseModel):
     food_category: str | None = None
     allergen_state: str  # UNKNOWN | DECLARED_UNVERIFIED | VERIFIED_CONTAINS | VERIFIED_NONE
     allergens: list[str] = Field(default_factory=list)
+    primary_media_id: uuid.UUID | None = None
+    thumbnail_url: str | None = None
+    image_url: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1846,6 +1855,9 @@ class RecipeOut(BaseModel):
     expiring_lot_names: list[str] = Field(default_factory=list)
     allergen_verification_state: str = "INCOMPLETE"
     known_allergens: list[str] = Field(default_factory=list)
+    primary_media_id: uuid.UUID | None = None
+    thumbnail_url: str | None = None
+    image_url: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -2080,6 +2092,53 @@ class CreateSpaceSchema(BaseModel):
         if len(cleaned) > 100:
             raise ValueError("Space name cannot exceed 100 characters")
         return cleaned
+
+
+# ---------------------------------------------------------------------------
+# Media & Data Quality Quests Schemas (EPIC UX-2 — PRP-CAP-023B & PRP-CAP-022)
+# ---------------------------------------------------------------------------
+
+
+class MediaAttachmentOut(BaseModel):
+    id: uuid.UUID
+    space_id: uuid.UUID
+    item_id: uuid.UUID | None = None
+    container_id: uuid.UUID | None = None
+    recipe_id: uuid.UUID | None = None
+    media_kind: str = "IMAGE"
+    original_filename: str | None = None
+    mime_type: str = "image/webp"
+    byte_size: int = 0
+    width: int | None = None
+    height: int | None = None
+    is_primary: bool = True
+    content_url: str
+    thumbnail_url: str | None = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def _val_utc(cls, v: datetime) -> datetime:
+        return ensure_utc_datetime(v)
+
+
+class DataQualityQuestOut(BaseModel):
+    quest_key: str
+    track: str
+    milestone_target: int
+    current_count: int
+    progress_percent: int
+    points_reward: int
+    status: str  # IN_PROGRESS | CLAIMABLE | CLAIMED
+    target_module: str  # inventory | food | tasks
+
+
+class QuestsOverviewOut(BaseModel):
+    quests: list[DataQualityQuestOut] = Field(default_factory=list)
+    claimable_count: int = 0
+    claimed_count: int = 0
 
 
 # Rebuild self-referencing models after all schema definitions

@@ -56,3 +56,27 @@ export async function requestJson<T>(
 
   return response.json();
 }
+
+/**
+ * Executes a multipart FormData upload without forcing Content-Type
+ * so the browser sets the boundary automatically while keeping X-Requested-With for CSRF protection.
+ */
+export async function requestMultipart<T>(
+  url: string,
+  formData: FormData,
+  defaultErrorMessage: string
+): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, defaultErrorMessage));
+  }
+
+  return response.json();
+}

@@ -8,6 +8,7 @@ import {
   UpdateRecipePayload,
 } from '../types/domain';
 import { createRecipe, deleteRecipe, updateRecipe } from '../api/recipes';
+import { MediaCaptureControl } from './MediaCaptureControl';
 
 interface EditableIngredientRow {
   localId: string;
@@ -273,9 +274,9 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
       aria-modal="true"
       aria-labelledby="recipe-modal-title"
       data-testid="recipe-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 dark:bg-slate-950/75 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2">
             <ChefHat className="w-4 h-4 text-lime-600 dark:text-lime-400" />
@@ -574,6 +575,15 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
               />
             </div>
           </div>
+
+          {recipe && (
+            <MediaCaptureControl
+              spaceId={spaceId}
+              recipeId={recipe.id}
+              onMediaChanged={onSuccess}
+              onShowToast={onShowToast}
+            />
+          )}
 
           <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
             <div>

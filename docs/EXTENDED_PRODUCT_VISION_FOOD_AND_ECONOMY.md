@@ -3,7 +3,7 @@
 **Produkt:** Personal Resource Planner (PRP)  
 **Dokumenttype:** Revidert produkt- og mulighetsutredning (forankret i kodebase, ADR-0001 og ADR-0002)  
 **Status:** Revidert retning — oppdatert etter kritisk arkitektur- og risikogjennomgang  
-**Dato:** 2026-11-30  
+**Dato:** 2026-11-30 *(statusnotater oppdatert 2026-12-03 etter leveranse av EPIC 4–5 og EPIC UX-1/UX-2)*  
 **Grunnlag og referanser:**
 - [Product Vision & Principles](PRODUCT_VISION_AND_PRINCIPLES.md) (`P1`–`P4`, `UX-1`–`UX-4`)
 - [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) (`PRP-CAP-005`, `013`, `020`, `021`, `030`–`032`)
@@ -421,7 +421,7 @@ Konseptskisse (*My PRP* — fiktive data):
   - *Vedlikehold av vaskemaskin* — planlagt i morgen · utstyr tilgjengelig
   - *5 varer på handlelisten* — 2 varer fra måltidsplan · 3 fra restock
 
-**Implikasjon for applikasjonsskallet:** [App.tsx](../frontend/src/App.tsx) startet med to desktop-orienterte faner (`Lager & Bokser` og `Oppgaver & KCS`), ble i EPIC 3 utvidet til tre faner (inkludert `Handleliste`), og er i EPIC 4 utvidet med fjerde primærfane `Mat & Holdbarhet` (mobil `Mat` i `grid-cols-4` bunnavigasjon) med bevart `header-right-controls`-rekkefølge (`PRP-UX-002`). Når PRP vokser videre til Economy (EPIC 6+) samt et samlet operativt overblikk, må navigasjonsstrukturen fortsette å skalere på både desktop og mobil uten å bryte `UX-1`–`UX-4`-kontrakten.
+**Implikasjon for applikasjonsskallet:** [App.tsx](../frontend/src/App.tsx) startet med to desktop-orienterte faner (`Lager & Bokser` og `Oppgaver & KCS`), ble i EPIC 3–4 utvidet til `Handleliste` og `Mat & Holdbarhet`, og er i `EPIC UX-1` og `EPIC UX-2` oppgradert til fem primærfaner med **Hjem & I dag** (`TodayView`) først, tospråklig grensesnitt (`NO`/`EN`), `SpaceSwitcher` for tomme Spaces, og ergonomiske bunnskuffer på mobil uten å bryte `UX-1`–`UX-4`-kontrakten. Når PRP vokser videre til Economy (EPIC 6+), er navigasjonsstrukturen og den daglige startflaten allerede klargjort for det femte hoveddomenet.
 
 ---
 
@@ -453,10 +453,10 @@ Food er det mest naturlige domenet å introdusere først, fordi det utfordrer og
    - Valgfri kobling til Tasks & KCS (uten subtyping av `TaskDefinition`).
    - **→ Discovery Gate 2 (14 dagers «From Inventory to Dinner»-test):** Valideres i egen husholdning etter EPIC 5 og danner grunnlag for justeringer i `EPIC UX-2`.
 
-4. **EPIC UX-1 & EPIC UX-2 — UX & Interface Consolidation** *(Neste fokus — før Economy)*
-   - To dedikerte iterasjoner for brukervennlighet og grensesnitt på tvers av de fire første modulene: handlingsro på rader/kort (`PRP-UX-003`), samlet «I dag / Hjem»-startflate og skalerbar navigasjon (`PRP-UX-004`), mobil-ergonomi/bunnskuffer (`PRP-UX-005`) og bildeopptak/datahygiene (`PRP-CAP-023B` / `PRP-CAP-022`) før 5. domene (`Economy`) introduseres.
+4. **EPIC UX-1 & EPIC UX-2 — UX & Interface Consolidation** *(Levert i kodebasen — 2026-12-02 / 2026-12-03)*
+   - To dedikerte iterasjoner for brukervennlighet og grensesnitt på tvers av modulene: handlingsro på rader/kort (`PRP-UX-003`), samlet «Hjem & I dag»-startflate og 5-faners navigasjon (`PRP-UX-004`), tospråklig `NO`/`EN`-UI (`PRP-UX-006`), `SpaceSwitcher` + «Start fra scratch»-onboarding (`PRP-UX-007`), mobil-ergonomi/bunnskuffer + 1-trykks beholdningsbekreftelse (`PRP-UX-005`) og romisolert bildeopptak/datahygiene (`PRP-CAP-023B` / `PRP-CAP-022`) — levert før `Economy` introduseres.
 
-5. **EPIC 6 — Economy Foundations** *(Første selvstendige Economy-leveranse)*
+5. **EPIC 6 — Economy Foundations** *(Neste planlagte domene-epic — etter `PRP-CAP-035` og Discovery Gate 1 & 2)*
    - **Arkitektur-forutsetning:** Innføre `Event`-synlighet (`SPACE` | `PRIVATE`) og `owner_user_id`-filtrering i `app/api/events.py` og `ActivityFeed`.
    - Faste økonomiske forpliktelser, anskaffelsesplanlegging og TCO koblet til `Item` (lav vedlikeholdsfriksjon).
    - Manuelt registrerte kontoer med eksplisitte, tidsstemplede saldobilder og enkelt handlingsrom.

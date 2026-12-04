@@ -253,6 +253,40 @@ export interface Translations {
     recentEvents: string;
     noEvents: string;
   };
+  media: {
+    photosHeading: string;
+    snapOrUpload: string;
+    snapPhoto: string;
+    uploading: string;
+    noPhotos: string;
+    primaryBadge: string;
+    makePrimary: string;
+    deletePhoto: string;
+    queuedPhotoLabel: string;
+    clearPhoto: string;
+    lightboxTitle: string;
+    uploadSuccess: string;
+    deletedSuccess: string;
+  };
+  quests: {
+    sectionTitle: string;
+    showQuests: string;
+    hideQuests: string;
+    hiddenHint: string;
+    claimReward: string;
+    claiming: string;
+    claimed: string;
+    inProgress: string;
+    goToModule: string;
+    claimSuccessToast: string;
+    tracks: Record<string, { title: string; desc: string }>;
+  };
+  mobile: {
+    locationsBtn: string;
+    locationsSheetTitle: string;
+    confirmStock: string;
+    stockConfirmedToast: string;
+  };
   alerts: {
     bannerTitle: string;
     createTask: string;
@@ -545,6 +579,49 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       inOneDay: 'Om 1 dag',
       inDays: 'Om {n} dager',
     },
+    media: {
+      photosHeading: 'Bilder',
+      snapOrUpload: 'Ta bilde / last opp',
+      snapPhoto: 'Ta bilde',
+      uploading: 'Laster opp bilde...',
+      noPhotos: 'Ingen bilder lagt til ennå.',
+      primaryBadge: 'Hovedbilde',
+      makePrimary: 'Sett som hoved',
+      deletePhoto: 'Slett bilde',
+      queuedPhotoLabel: 'Bilde klart til opplasting',
+      clearPhoto: 'Fjern',
+      lightboxTitle: 'Bildeforhåndsvisning',
+      uploadSuccess: 'Bilde lagret',
+      deletedSuccess: 'Bilde slettet',
+    },
+    quests: {
+      sectionTitle: 'Datakvalitet-oppdrag',
+      showQuests: 'Vis oppdrag',
+      hideQuests: 'Skjul oppdrag',
+      hiddenHint: 'Oppdrag er skjult for et roligere grensesnitt.',
+      claimReward: 'Hent +{n} p',
+      claiming: 'Henter...',
+      claimed: 'Fullført ✓',
+      inProgress: 'Pågår',
+      goToModule: 'Åpne',
+      claimSuccessToast: 'Oppdrag fullført! +{n} p lagt til saldo.',
+      tracks: {
+        PHOTO_3: { title: 'Visuell gjenfinning', desc: 'Legg til bilde på 3 ting, bokser eller oppskrifter' },
+        PHOTO_10: { title: 'Fotoarkiv', desc: 'Legg til bilde på 10 ting, bokser eller oppskrifter' },
+        FOOD_CONFIRM_3: { title: 'Bekreftet kjøleskap', desc: 'Bekreft nøyaktig beholdning på 3 matvarer' },
+        FOOD_CONFIRM_10: { title: 'Full kontroll i matboden', desc: 'Bekreft beholdning på 10 matvarer' },
+        ASSET_ENRICH_5: { title: 'Beriket utstyr', desc: 'Legg til tags eller metadata på 5 eiendeler' },
+        ASSET_ENRICH_15: { title: 'Komplett katalog', desc: 'Berik 15 eiendeler med tags eller metadata' },
+        KCS_VERIFY_1: { title: 'Første verifiserte guide', desc: 'Verifiser 1 oppgavemal eller oppskrift' },
+        KCS_VERIFY_5: { title: 'Kunnskapsbygger', desc: 'Verifiser 5 oppgavemaler eller oppskrifter' },
+      },
+    },
+    mobile: {
+      locationsBtn: 'Bytt sted / tre',
+      locationsSheetTitle: 'Velg plassering',
+      confirmStock: 'Bekreft',
+      stockConfirmedToast: 'Beholdning bekreftet',
+    },
   },
   en: {
     common: {
@@ -820,6 +897,49 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       inOneDay: 'In 1 day',
       inDays: 'In {n} days',
     },
+    media: {
+      photosHeading: 'Photos',
+      snapOrUpload: 'Take photo / upload',
+      snapPhoto: 'Take photo',
+      uploading: 'Uploading photo...',
+      noPhotos: 'No photos attached yet.',
+      primaryBadge: 'Primary',
+      makePrimary: 'Set primary',
+      deletePhoto: 'Delete photo',
+      queuedPhotoLabel: 'Photo ready to upload',
+      clearPhoto: 'Remove',
+      lightboxTitle: 'Photo preview',
+      uploadSuccess: 'Photo saved',
+      deletedSuccess: 'Photo deleted',
+    },
+    quests: {
+      sectionTitle: 'Data Quality Quests',
+      showQuests: 'Show quests',
+      hideQuests: 'Hide quests',
+      hiddenHint: 'Quests are hidden to keep your panel minimal.',
+      claimReward: 'Claim +{n} p',
+      claiming: 'Claiming...',
+      claimed: 'Claimed ✓',
+      inProgress: 'In progress',
+      goToModule: 'Open',
+      claimSuccessToast: 'Quest claimed! +{n} p added to your balance.',
+      tracks: {
+        PHOTO_3: { title: 'Visual Retrieval', desc: 'Attach a photo to 3 items, boxes or recipes' },
+        PHOTO_10: { title: 'Visual Catalog', desc: 'Attach a photo to 10 items, boxes or recipes' },
+        FOOD_CONFIRM_3: { title: 'Verified Fridge', desc: 'Confirm exact stock on 3 food lots' },
+        FOOD_CONFIRM_10: { title: 'Trusted Pantry', desc: 'Confirm stock on 10 food lots' },
+        ASSET_ENRICH_5: { title: 'Enriched Gear', desc: 'Add tags or metadata to 5 assets/consumables' },
+        ASSET_ENRICH_15: { title: 'Rich Inventory', desc: 'Enrich 15 items with tags or metadata' },
+        KCS_VERIFY_1: { title: 'First Verified Guide', desc: 'Verify 1 task guide or recipe' },
+        KCS_VERIFY_5: { title: 'Knowledge Curator', desc: 'Verify 5 task guides or recipes' },
+      },
+    },
+    mobile: {
+      locationsBtn: 'Locations',
+      locationsSheetTitle: 'Choose location',
+      confirmStock: 'Confirm',
+      stockConfirmedToast: 'Stock confirmed',
+    },
   },
 };
 
@@ -920,6 +1040,9 @@ const EVENT_TYPE_LABELS: Record<Locale, Record<string, string>> = {
     MEAL_PLAN_ENTRY_CREATED: 'Måltid planlagt',
     MEAL_PLAN_ENTRY_UPDATED: 'Måltid oppdatert',
     MEAL_PLAN_ENTRY_DELETED: 'Måltid fjernet',
+    MEDIA_UPLOADED: 'Bilde lastet opp',
+    MEDIA_DELETED: 'Bilde slettet',
+    DATA_QUALITY_QUEST_COMPLETED: 'Datakvalitet-oppdrag fullført',
   },
   en: {
     CONTAINER_CREATED: 'Location Created',
@@ -971,6 +1094,9 @@ const EVENT_TYPE_LABELS: Record<Locale, Record<string, string>> = {
     MEAL_PLAN_ENTRY_CREATED: 'Meal Planned',
     MEAL_PLAN_ENTRY_UPDATED: 'Meal Updated',
     MEAL_PLAN_ENTRY_DELETED: 'Meal Removed',
+    MEDIA_UPLOADED: 'Photo Uploaded',
+    MEDIA_DELETED: 'Photo Deleted',
+    DATA_QUALITY_QUEST_COMPLETED: 'Data Quality Quest Claimed',
   },
 };
 

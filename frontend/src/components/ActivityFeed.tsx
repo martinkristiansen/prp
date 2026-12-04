@@ -24,6 +24,7 @@ import {
   ShoppingCart,
   PackageCheck,
   Sparkles,
+  Camera,
 } from 'lucide-react';
 import { ActivityEvent, Container, Item } from '../types/domain';
 import { fetchEvents } from '../api/containers';
@@ -39,6 +40,7 @@ interface ActivityFeedProps {
   onSelectContainerById?: (containerId: string) => void;
   allContainers: Container[];
   refreshTrigger: number;
+  onClose?: () => void;
 }
 
 function parseUtcDate(iso: string): Date {
@@ -310,6 +312,21 @@ function getEventVisuals(eventType: string) {
             ? 'Måltid oppdatert'
             : 'Måltid fjernet',
       };
+    case 'MEDIA_UPLOADED':
+    case 'MEDIA_DELETED':
+      return {
+        icon: <Camera className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />,
+        badgeBg:
+          'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/70',
+        label: eventType === 'MEDIA_UPLOADED' ? 'Photo Uploaded' : 'Photo Deleted',
+      };
+    case 'DATA_QUALITY_QUEST_COMPLETED':
+      return {
+        icon: <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
+        badgeBg:
+          'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+        label: 'Data Quality Quest',
+      };
     default:
       return {
         icon: <Activity className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />,
@@ -328,6 +345,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   onSelectContainerById,
   allContainers,
   refreshTrigger,
+  onClose,
 }) => {
   const { locale, t, formatEventLabel } = useI18n();
   // Scope automatically tracks selection, but user can also manually toggle between 'root', 'container', and 'item'
@@ -819,6 +837,35 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
           </p>
         );
       }
+      case 'MEDIA_UPLOADED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            {locale === 'no' ? 'La til bilde på' : 'Uploaded photo for'}{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {p.target_type || 'item'}
+            </span>
+            {p.original_filename ? ` (${p.original_filename})` : ''}
+          </p>
+        );
+      }
+      case 'MEDIA_DELETED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            {locale === 'no' ? 'Slettet bildevedlegg' : 'Removed photo attachment'}
+          </p>
+        );
+      }
+      case 'DATA_QUALITY_QUEST_COMPLETED': {
+        return (
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+            {locale === 'no' ? 'Fullførte oppdrag' : 'Completed quest'}{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {p.quest_key}
+            </span>{' '}
+            (+{p.points_awarded ?? 0} p)
+          </p>
+        );
+      }
       default: {
         return (
           <p className="text-xs text-slate-600 dark:text-slate-300 font-mono break-all">
@@ -833,8 +880,11 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
     <aside
       data-testid="activity-feed-panel"
       aria-label={t.activity.title}
-      className="w-80 lg:w-96 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors"
+      className="fixed inset-x-0 bottom-0 max-h-[85vh] rounded-t-2xl shadow-2xl z-40 lg:static lg:max-h-none lg:rounded-none lg:shadow-none w-full lg:w-96 bg-white dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors overflow-hidden"
     >
+      <div className="lg:hidden flex justify-center pt-2 pb-0.5">
+        <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+      </div>
       {/* Header & Scope Switcher */}
       <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
         <div className="flex items-center justify-between">
@@ -848,15 +898,29 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={loadEvents}
-            title={t.common.refresh}
-            aria-label={t.common.refresh}
-            className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={loadEvents}
+              title={t.common.refresh}
+              aria-label={t.common.refresh}
+              className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                data-testid="activity-panel-close"
+                title={t.common.close}
+                aria-label={t.common.close}
+                className="lg:hidden p-1 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Hierarchical Scope Selector Tabs */}

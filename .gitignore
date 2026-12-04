@@ -68,6 +68,7 @@ lerna-debug.log*
 *.sql
 *.sql.gz
 backups/
+uploads/
 
 # Logs
 *.log

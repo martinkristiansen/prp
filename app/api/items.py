@@ -15,6 +15,7 @@ from app.services.inventory_service import (
     create_items_batch as svc_create_items_batch,
     update_item as svc_update_item,
 )
+from app.services.media_service import build_primary_media_maps
 from app.api.auth import authorize_space_access
 
 items_bp = Blueprint("items", __name__)
@@ -107,10 +108,20 @@ def search_items(space_id: uuid.UUID):
         chain.reverse()
         return " > ".join(chain), direct_name
 
+    item_media_map = build_primary_media_maps(
+        session, space_id, item_ids=[item.id for item in items]
+    )["items"]
+
     results: list[dict] = []
     for item in items:
         path, direct_c_name = resolve_path(item.container_id)
-        item_data = ItemOut.model_validate(item).model_dump(mode="json")
+        item_out = ItemOut.model_validate(item)
+        media_info = item_media_map.get(item.id)
+        if media_info:
+            item_out.primary_media_id = media_info["primary_media_id"]
+            item_out.thumbnail_url = media_info["thumbnail_url"]
+            item_out.image_url = media_info["image_url"]
+        item_data = item_out.model_dump(mode="json")
         item_data["path"] = path
         item_data["container_name"] = direct_c_name
         results.append(item_data)
@@ -283,7 +294,13 @@ def update_item(space_id: uuid.UUID, item_id: uuid.UUID):
             patch_data=patch_data,
             trigger_restock=True,
         )
-        out_data = ItemOut.model_validate(item).model_dump(mode="json")
+        item_out = ItemOut.model_validate(item)
+        media_info = build_primary_media_maps(session, space_id, item_ids=[item.id])["items"].get(item.id)
+        if media_info:
+            item_out.primary_media_id = media_info["primary_media_id"]
+            item_out.thumbnail_url = media_info["thumbnail_url"]
+            item_out.image_url = media_info["image_url"]
+        out_data = item_out.model_dump(mode="json")
         session.commit()
         return jsonify(out_data), 200
     except InventoryNotFoundError as exc:

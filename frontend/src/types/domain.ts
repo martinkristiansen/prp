@@ -8,6 +8,9 @@ export interface Container {
   code: string | null;
   container_type: ContainerType;
   description: string | null;
+  primary_media_id?: string | null;
+  thumbnail_url?: string | null;
+  image_url?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -34,6 +37,9 @@ export interface Item {
   status: string;
   tags: string[];
   item_metadata: Record<string, any>;
+  primary_media_id?: string | null;
+  thumbnail_url?: string | null;
+  image_url?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -620,6 +626,9 @@ export interface FoodLot {
   food_category?: string | null;
   allergen_state: AllergenState;
   allergens: string[];
+  primary_media_id?: string | null;
+  thumbnail_url?: string | null;
+  image_url?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -769,6 +778,9 @@ export interface Recipe {
   expiring_lot_names: string[];
   allergen_verification_state: RecipeAllergenVerification;
   known_allergens: string[];
+  primary_media_id?: string | null;
+  thumbnail_url?: string | null;
+  image_url?: string | null;
 }
 
 export interface RecipeIngredientInput {
@@ -903,5 +915,49 @@ export interface SpaceSummary {
   item_count: number;
   is_empty: boolean;
   created_at?: string | null;
+}
+
+export interface MediaAttachment {
+  id: string;
+  space_id: string;
+  item_id?: string | null;
+  container_id?: string | null;
+  recipe_id?: string | null;
+  media_kind: string;
+  original_filename?: string | null;
+  mime_type: string;
+  byte_size: number;
+  width?: number | null;
+  height?: number | null;
+  is_primary: boolean;
+  content_url: string;
+  thumbnail_url?: string | null;
+  created_at: string;
+}
+
+export type QuestStatus = 'IN_PROGRESS' | 'CLAIMABLE' | 'CLAIMED';
+
+export interface DataQualityQuest {
+  quest_key: string;
+  track: string;
+  milestone_target: number;
+  current_count: number;
+  progress_percent: number;
+  points_reward: number;
+  status: QuestStatus;
+  target_module: 'inventory' | 'food' | 'tasks';
+}
+
+export interface QuestsOverview {
+  quests: DataQualityQuest[];
+  claimable_count: number;
+  claimed_count: number;
+}
+
+export interface QuestClaimResponse {
+  quest_key: string;
+  points_awarded: number;
+  new_balance: number;
+  overview: QuestsOverview;
 }
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Save, Edit3, AlertCircle } from 'lucide-react';
 import { Container, ContainerType, UpdateContainerPayload } from '../types/domain';
 import { buildContainerBreadcrumb, getDescendantIds } from '../utils/hierarchy';
+import { MediaCaptureControl } from './MediaCaptureControl';
 import { useI18n } from '../i18n/I18nContext';
 
 interface EditContainerModalProps {
@@ -10,6 +11,9 @@ interface EditContainerModalProps {
   onSubmit: (payload: UpdateContainerPayload) => Promise<void>;
   container: Container | null;
   allContainers: Container[];
+  spaceId?: string;
+  onMediaChanged?: () => void | Promise<void>;
+  onShowToast?: (message: string, type?: 'success' | 'error') => void;
 }
 
 const CONTAINER_TYPES: { value: ContainerType; label: string }[] = [
@@ -25,6 +29,9 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
   onSubmit,
   container,
   allContainers,
+  spaceId,
+  onMediaChanged,
+  onShowToast,
 }) => {
   const { locale, t } = useI18n();
   const [name, setName] = useState('');
@@ -106,9 +113,9 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-container-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4"
     >
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
@@ -248,6 +255,15 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
               className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all resize-none"
             />
           </div>
+
+          {spaceId && (
+            <MediaCaptureControl
+              spaceId={spaceId}
+              containerId={container.id}
+              onMediaChanged={onMediaChanged}
+              onShowToast={onShowToast}
+            />
+          )}
 
           {/* Modal Actions */}
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">

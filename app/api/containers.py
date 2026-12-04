@@ -9,6 +9,7 @@ from app.database import get_db_session
 from app.models import Container, Item
 from app.schemas import ContainerCreate, ContainerUpdate, ContainerOut, ContainerTreeOut, ContainerDetailOut, ItemOut
 from app.services.event_service import emit_event
+from app.services.media_service import build_primary_media_maps
 from app.api.auth import authorize_space_access
 
 containers_bp = Blueprint("containers", __name__)
@@ -105,14 +106,26 @@ def list_containers(space_id: uuid.UUID):
     # Strict space_id isolation
     stmt = select(Container).where(Container.space_id == space_id).order_by(Container.name)
     containers = session.execute(stmt).scalars().all()
+    c_media_map = build_primary_media_maps(
+        session, space_id, container_ids=[c.id for c in containers]
+    )["containers"]
 
     if not is_tree:
-        out_list = [ContainerOut.model_validate(c).model_dump(mode="json") for c in containers]
+        out_list = []
+        for c in containers:
+            c_out = ContainerOut.model_validate(c)
+            media_info = c_media_map.get(c.id)
+            if media_info:
+                c_out.primary_media_id = media_info["primary_media_id"]
+                c_out.thumbnail_url = media_info["thumbnail_url"]
+                c_out.image_url = media_info["image_url"]
+            out_list.append(c_out.model_dump(mode="json"))
         return jsonify(out_list), 200
 
     # Build hierarchical tree structure
     container_map: dict[uuid.UUID, ContainerTreeOut] = {}
     for c in containers:
+        media_info = c_media_map.get(c.id, {})
         container_map[c.id] = ContainerTreeOut(
             id=c.id,
             space_id=c.space_id,
@@ -121,6 +134,9 @@ def list_containers(space_id: uuid.UUID):
             code=c.code,
             container_type=c.container_type,
             description=c.description,
+            primary_media_id=media_info.get("primary_media_id"),
+            thumbnail_url=media_info.get("thumbnail_url"),
+            image_url=media_info.get("image_url"),
             created_at=c.created_at,
             updated_at=c.updated_at,
             children=[],
@@ -258,6 +274,32 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
         ).order_by(Item.name)
     ).scalars().all()
 
+    media_maps = build_primary_media_maps(
+        session,
+        space_id,
+        container_ids=[container.id, *[c.id for c in children]],
+        item_ids=[i.id for i in items],
+    )
+    self_media = media_maps["containers"].get(container.id, {})
+
+    def _enrich_child(c: Container) -> ContainerOut:
+        out = ContainerOut.model_validate(c)
+        info = media_maps["containers"].get(c.id)
+        if info:
+            out.primary_media_id = info["primary_media_id"]
+            out.thumbnail_url = info["thumbnail_url"]
+            out.image_url = info["image_url"]
+        return out
+
+    def _enrich_item(it: Item) -> ItemOut:
+        out = ItemOut.model_validate(it)
+        info = media_maps["items"].get(it.id)
+        if info:
+            out.primary_media_id = info["primary_media_id"]
+            out.thumbnail_url = info["thumbnail_url"]
+            out.image_url = info["image_url"]
+        return out
+
     detail = ContainerDetailOut(
         id=container.id,
         space_id=container.space_id,
@@ -266,10 +308,13 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
         code=container.code,
         container_type=container.container_type,
         description=container.description,
+        primary_media_id=self_media.get("primary_media_id"),
+        thumbnail_url=self_media.get("thumbnail_url"),
+        image_url=self_media.get("image_url"),
         created_at=container.created_at,
         updated_at=container.updated_at,
-        children=[ContainerOut.model_validate(c) for c in children],
-        items=[ItemOut.model_validate(i) for i in items],
+        children=[_enrich_child(c) for c in children],
+        items=[_enrich_item(i) for i in items],
     )
     return jsonify(detail.model_dump(mode="json")), 200
 

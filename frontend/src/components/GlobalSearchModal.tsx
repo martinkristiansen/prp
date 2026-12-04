@@ -275,44 +275,53 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                   }`}
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
-                        {item.name}
-                      </span>
-                      {item.status && item.status.toUpperCase() !== 'AVAILABLE' && (
-                        <span
-                          className={`text-xs font-medium px-2 py-0.5 rounded-full border ${getStatusBadge(
-                            item.status
-                          )}`}
-                        >
-                          {formatItemStatus(item.status)}
-                        </span>
-                      )}
-                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                        ({item.quantity} {item.unit})
-                      </span>
-                    </div>
-
-                    {/* Location Path Breadcrumb */}
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 shrink-0" />
-                      <span className="font-medium text-slate-600 dark:text-slate-300 truncate">{item.path}</span>
-                    </div>
-
-                    {/* Tag Pills */}
-                    {item.tags && item.tags.length > 0 && (
-                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                        {item.tags.map((t) => (
-                          <span
-                            key={t}
-                            className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700"
-                          >
-                            #{t}
-                          </span>
-                        ))}
-                      </div>
+                  <div className="flex items-start gap-3 min-w-0">
+                    {item.thumbnail_url && (
+                      <img
+                        src={item.thumbnail_url}
+                        alt={item.name}
+                        className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 mt-0.5"
+                      />
                     )}
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
+                          {item.name}
+                        </span>
+                        {item.status && item.status.toUpperCase() !== 'AVAILABLE' && (
+                          <span
+                            className={`text-xs font-medium px-2 py-0.5 rounded-full border ${getStatusBadge(
+                              item.status
+                            )}`}
+                          >
+                            {formatItemStatus(item.status)}
+                          </span>
+                        )}
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                          ({item.quantity} {item.unit})
+                        </span>
+                      </div>
+
+                      {/* Location Path Breadcrumb */}
+                      <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 shrink-0" />
+                        <span className="font-medium text-slate-600 dark:text-slate-300 truncate">{item.path}</span>
+                      </div>
+
+                      {/* Tag Pills */}
+                      {item.tags && item.tags.length > 0 && (
+                        <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                          {item.tags.map((t) => (
+                            <span
+                              key={t}
+                              className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700"
+                            >
+                              #{t}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">

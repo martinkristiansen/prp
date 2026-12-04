@@ -21,6 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     APP_ENV=production \
     PRP_AUTH_MODE=proxy \
     PRP_ALLOW_SQLITE_FALLBACK=0 \
+    PRP_UPLOADS_DIR=/data/uploads \
     PORT=8000
 
 WORKDIR /app
@@ -51,9 +52,10 @@ COPY scripts/ ./scripts/
 COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
 
 # Normalize line endings (Windows CRLF -> Unix LF) and set permissions
-RUN sed -i 's/\r$//' /app/scripts/*.sh && \
+RUN mkdir -p /data/uploads && \
+    sed -i 's/\r$//' /app/scripts/*.sh && \
     chmod +x /app/scripts/*.sh && \
-    chown -R prp:prp /app
+    chown -R prp:prp /app /data
 
 USER prp
 

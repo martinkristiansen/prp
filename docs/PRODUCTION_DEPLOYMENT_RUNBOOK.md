@@ -9,7 +9,7 @@ This runbook walks through preparing and operating **Personal Resource Planner (
 - **Caddy Container (Existing LXC):** Terminates HTTPS (`https://prp.yourdomain.tld`), enforces authentication via Authentik's `forward_auth` outpost, injects `X-PRP-Proxy-Secret` + verified identity headers (`Remote-Subject` / `X-Authentik-Uid`), and proxies traffic to `<PRP_LXC_IP>:8000`.
 - **Authentik Container (Existing LXC):** Provides SSO authentication via a **Proxy Provider** (`Forward auth - single application`) bound to the **Embedded Outpost**.
 - **PRP Container (New Dedicated LXC):** Runs Docker Compose (`docker-compose.prod.yml`) with:
-  - `prp-app`: Multi-stage container serving both the compiled React SPA (`frontend/dist`) and Flask REST API (`/api/*`, `/health`) via Gunicorn on port `8000`. Automatically runs `alembic upgrade head` and `scripts/bootstrap_prod.py` on startup.
+  - `prp-app`: Multi-stage container serving both the compiled React SPA (`frontend/dist`) and Flask REST API (`/api/*`, `/health`) via Gunicorn on port `8000`. Automatically runs `alembic upgrade head` and `scripts/bootstrap_prod.py` on startup, and mounts the persistent `prp_uploads_data` volume at `/data/uploads` (`PRP_UPLOADS_DIR=/data/uploads`) for space-isolated WebP media and thumbnails.
   - `prp-postgres`: Dedicated `postgres:16-alpine` container isolated on an internal Docker network (`prp_internal`) with persistent storage (`prp_postgres_data`).
   - `prp-backup`: Automated daily `pg_dump` service writing compressed `.sql.gz` backups into `/opt/prp/backups` with 14-day retention pruning.
 
@@ -180,7 +180,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 ```
 The container entrypoint automatically runs any new Alembic migrations (`alembic upgrade head`) and verifies the database bootstrap before starting Gunicorn.
 
-### Verifying & Restoring Database Backups
+### Verifying & Restoring Backups (Database & Uploaded Media)
 - **Inspect Daily Backups:**
   ```bash
   ls -lh /opt/prp/backups/
@@ -191,9 +191,20 @@ The container entrypoint automatically runs any new Alembic migrations (`alembic
     sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl' \
     | gzip -9 > /opt/prp/backups/manual_backup_$(date -u +%Y%m%dT%H%M%SZ).sql.gz
   ```
+- **Back Up Uploaded Media (`prp_uploads_data` Volume):**
+  > `prp-backup` dumps PostgreSQL metadata only. Ensure Proxmox LXC/PBS snapshots cover Docker volumes, or export `prp_uploads_data` explicitly before upgrades:
+  ```bash
+  docker run --rm -v prp_prp_uploads_data:/data:ro -v /opt/prp/backups:/backups alpine \
+    tar czf /backups/uploads_$(date -u +%Y%m%dT%H%M%SZ).tar.gz -C /data .
+  ```
 - **Restore from a Backup Archive:**
   ```bash
   gunzip -c /opt/prp/backups/<backup_file>.sql.gz | \
     docker compose -f docker-compose.prod.yml exec -T postgres \
     sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+  ```
+  If restoring `prp_uploads_data` from an archive as well:
+  ```bash
+  docker run --rm -v prp_prp_uploads_data:/data -v /opt/prp/backups:/backups alpine \
+    sh -c 'tar xzf /backups/<uploads_archive>.tar.gz -C /data'
   ```

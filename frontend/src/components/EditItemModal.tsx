@@ -4,6 +4,7 @@ import { Item, ItemDomain, PrecisionLevel, UpdateItemPayload } from '../types/do
 import { createItemTemplate } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
+import { MediaCaptureControl } from './MediaCaptureControl';
 import { useI18n } from '../i18n/I18nContext';
 
 interface EditItemModalProps {
@@ -14,6 +15,7 @@ interface EditItemModalProps {
   spaceId?: string;
   onShowToast?: (message: string, type: 'success' | 'error') => void;
   onTemplateCreated?: () => void | Promise<void>;
+  onMediaChanged?: () => void | Promise<void>;
 }
 
 export const EditItemModal: React.FC<EditItemModalProps> = ({
@@ -24,6 +26,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
   spaceId,
   onShowToast,
   onTemplateCreated,
+  onMediaChanged,
 }) => {
   const { locale, t } = useI18n();
   const [name, setName] = useState('');
@@ -153,9 +156,9 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-item-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2">
             <Edit3 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
@@ -334,6 +337,15 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             onChangeMetadataJson={setMetadataJson}
             idPrefix="edit-item"
           />
+
+          {spaceId && (
+            <MediaCaptureControl
+              spaceId={spaceId}
+              itemId={item.id}
+              onMediaChanged={onMediaChanged ?? onTemplateCreated}
+              onShowToast={onShowToast}
+            />
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div>
