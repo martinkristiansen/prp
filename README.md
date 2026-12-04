@@ -337,8 +337,10 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 | [Extended Product Vision: Food & Economy](docs/EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) | Cross-domain product vision across Assets, Tasks, Food and Economy |
 | [Future Capability Backlog](docs/FUTURE_CAPABILITY_BACKLOG.md) | Delivered capabilities, priorities, discovery scenarios and acceptance gates |
 | [Task system specification](docs/spesifikasjon_og_backlog_task_system.md) | Task, KCS, recurrence, chaining and reward design |
+| [Technical Modularization Plan](docs/TECHNICAL_MODULARIZATION_PLAN.md) | Pre-MemberProfile modular monolith refactoring roadmap |
 | [ADR-0001: Defer general integration framework](docs/adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md) | Integration architecture decision |
 | [ADR-0002: Stage slot and containment architecture](docs/adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md) | Physical resource model evolution |
+| [ADR-0003: Modular monolith, Space modules and PII boundaries](docs/adr/ADR-0003-MODULAR-MONOLITH-SPACE-MODULES-AND-PII-BOUNDARIES.md) | Module registry, tenant isolation and PII rules |
 | [MVP Acceptance](docs/MVP_ACCEPTANCE.md) | MVP acceptance criteria |
 | [MVP Release Notes](docs/MVP_RELEASE_NOTES.md) | Earlier release scope and changes |
 | [Release baseline v0.1.0-rc.1](docs/RELEASE_BASELINE_v0.1.0-rc.1.md) | Historical reference baseline |

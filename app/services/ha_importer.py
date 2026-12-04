@@ -9,7 +9,7 @@ import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Item
+from app.models.inventory import Container, Item
 from app.services.event_service import emit_event
 
 logger = logging.getLogger(__name__)

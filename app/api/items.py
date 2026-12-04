@@ -6,8 +6,8 @@ from pydantic import ValidationError
 from sqlalchemy import select, or_, func, cast, Text
 from sqlalchemy.exc import IntegrityError
 from app.database import get_db_session
-from app.models import Container, Item
-from app.schemas import ItemCreate, BatchItemCreate, ItemUpdate, ItemOut, ItemSearchOut
+from app.models.inventory import Container, Item, VALID_ITEM_DOMAINS
+from app.schemas.inventory import ItemCreate, BatchItemCreate, ItemUpdate, ItemOut, ItemSearchOut
 from app.services.inventory_service import (
     InventoryNotFoundError,
     InventoryValidationError,
@@ -16,7 +16,13 @@ from app.services.inventory_service import (
     update_item as svc_update_item,
 )
 from app.services.media_service import build_primary_media_maps
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import (
+    get_enabled_item_domains,
+    module_for_item_domain,
+    require_any_module_enabled,
+    require_module_enabled,
+)
 
 items_bp = Blueprint("items", __name__)
 
@@ -42,8 +48,18 @@ def search_items(space_id: uuid.UUID):
     domain_param = request.args.get("domain", "").strip()
     exclude_domain_param = request.args.get("exclude_domain", "").strip()
 
-    # Strict space isolation
-    stmt = select(Item).where(Item.space_id == space_id)
+    enabled_domains = get_enabled_item_domains(session, space_id)
+    if domain_param:
+        requested_domains = [d.strip().upper() for d in domain_param.split(",") if d.strip()]
+        for d in requested_domains:
+            if d in VALID_ITEM_DOMAINS and d not in enabled_domains:
+                require_module_enabled(space_id, module_for_item_domain(d), session=session)
+
+    if not enabled_domains:
+        return jsonify([]), 200
+
+    # Strict space isolation + active module domain filtering
+    stmt = select(Item).where(Item.space_id == space_id, Item.domain.in_(enabled_domains))
 
     if domain_param:
         allowed_domains = [d.strip().upper() for d in domain_param.split(",") if d.strip()]
@@ -137,6 +153,7 @@ def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
     """
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(space_id, ("inventory", "food"), primary_module="inventory", session=session)
 
     data = request.get_json(silent=True)
     if data is None:
@@ -146,6 +163,8 @@ def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
         payload = ItemCreate.model_validate(data)
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
+
+    require_module_enabled(space_id, module_for_item_domain(payload.domain), session=session)
 
     try:
         item = svc_create_item(
@@ -186,6 +205,7 @@ def create_items_batch(space_id: uuid.UUID, container_id: uuid.UUID):
     """
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(space_id, ("inventory", "food"), primary_module="inventory", session=session)
 
     # Strict space isolation: ensure container belongs to this space
     container = session.execute(
@@ -205,6 +225,9 @@ def create_items_batch(space_id: uuid.UUID, container_id: uuid.UUID):
         batch_payload = BatchItemCreate.model_validate(data)
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
+
+    for mod in {module_for_item_domain(it.domain) for it in batch_payload.items}:
+        require_module_enabled(space_id, mod, session=session)
 
     # Invariant 4: Reject mismatched container_id if specified in any item payload
     for idx, item_payload in enumerate(batch_payload.items):
@@ -275,6 +298,13 @@ def update_item(space_id: uuid.UUID, item_id: uuid.UUID):
     """
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(space_id, ("inventory", "food"), primary_module="inventory", session=session)
+
+    existing_item = session.execute(
+        select(Item).where(Item.id == item_id, Item.space_id == space_id)
+    ).scalar_one_or_none()
+    if existing_item is not None:
+        require_module_enabled(space_id, module_for_item_domain(existing_item.domain), session=session)
 
     data = request.get_json(silent=True)
     if data is None:
@@ -284,6 +314,9 @@ def update_item(space_id: uuid.UUID, item_id: uuid.UUID):
         patch_data = ItemUpdate.model_validate(data)
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
+
+    if patch_data.domain is not None:
+        require_module_enabled(space_id, module_for_item_domain(patch_data.domain), session=session)
 
     try:
         item = svc_update_item(

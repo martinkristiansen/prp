@@ -7,14 +7,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import (
+from app.models.tasks import (
     RecurrenceRule,
     TaskDefinition,
     TaskFollowUpRule,
     TaskInstance,
 )
 from app.services.event_service import emit_event
-from app.services.task_service import (
+from app.services.tasks import (
     calculate_base_points,
     validate_followup_dag,
 )
@@ -501,7 +501,10 @@ def seed_household_tasks(
         rec_cfg = entry.get("recurrence")
         if rec_cfg:
             existing_rec = session.execute(
-                select(RecurrenceRule).where(RecurrenceRule.task_def_id == task_def.id)
+                select(RecurrenceRule).where(
+                    RecurrenceRule.task_def_id == task_def.id,
+                    RecurrenceRule.space_id == space_id,
+                )
             ).scalar_one_or_none()
             if not existing_rec:
                 session.add(

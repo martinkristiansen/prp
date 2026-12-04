@@ -5,9 +5,11 @@ import uuid
 from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
 
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import register_blueprint_module_guard, require_module_enabled
 from app.database import get_db_session
-from app.schemas import (
+from app.schemas.common import clean_iso_date_str
+from app.schemas.food import (
     MealPlanEntryCreate,
     MealPlanEntryUpdate,
     MealPlanShopMissingRequest,
@@ -16,15 +18,14 @@ from app.schemas import (
     RecipeCreateTaskRequest,
     RecipeShopMissingRequest,
     RecipeUpdate,
-    clean_iso_date_str,
 )
-from app.services.recipe_service import (
+from app.services.recipes import (
     RecipeNotFoundError,
     RecipeValidationError,
+    cook_recipe,
     create_meal_plan_entry,
     create_recipe,
     create_task_from_recipe,
-    cook_recipe,
     delete_meal_plan_entry,
     delete_recipe,
     get_recipe,
@@ -38,6 +39,7 @@ from app.services.recipe_service import (
 )
 
 recipes_bp = Blueprint("recipes", __name__)
+register_blueprint_module_guard(recipes_bp, "food")
 
 
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes", methods=["GET"])
@@ -208,6 +210,7 @@ def delete_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 def shop_missing_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_module_enabled(space_id, "procurement", session=session)
 
     data = request.get_json(silent=True) or {}
     try:
@@ -272,6 +275,7 @@ def cook_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 def create_task_from_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_module_enabled(space_id, "tasks", session=session)
 
     data = request.get_json(silent=True) or {}
     try:
@@ -402,6 +406,7 @@ def delete_meal_plan_route(space_id: uuid.UUID, entry_id: uuid.UUID):
 def shop_missing_meal_plan_route(space_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_module_enabled(space_id, "procurement", session=session)
 
     data = request.get_json(silent=True) or {}
     try:

@@ -8,14 +8,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Item, TaskDefinition, TaskInstance
-from app.schemas import (
-    KnowledgeContentSchema,
+from app.models.inventory import Container, Item
+from app.models.tasks import TaskDefinition, TaskInstance
+from app.schemas.inventory import (
     LifecycleAlertOut,
     LifecycleAlertsResponseOut,
     LifecycleAlertsSummaryOut,
-    TaskDefinitionCreate,
 )
+from app.schemas.tasks import KnowledgeContentSchema, TaskDefinitionCreate
 from app.services.event_service import emit_event
 from app.services.procurement_service import _build_container_map, _resolve_container_path
 
@@ -211,7 +211,7 @@ def create_task_from_lifecycle_alert(
     item_id: uuid.UUID,
     alert_type: str | None = None,
 ) -> dict[str, Any]:
-    from app.services.task_service import create_task_definition
+    from app.services.tasks import create_task_definition
 
     item = session.execute(
         select(Item).where(Item.id == item_id, Item.space_id == space_id)

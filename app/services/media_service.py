@@ -10,8 +10,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Item, MediaAttachment, Recipe
-from app.schemas import MediaAttachmentOut
+from app.models.food import Recipe
+from app.models.inventory import Container, Item
+from app.models.media import MediaAttachment
+from app.schemas.media import MediaAttachmentOut
 from app.services.event_service import emit_event
 
 MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB

@@ -7,8 +7,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Item, ItemTemplate
-from app.schemas import ItemCreate, ItemUpdate
+from app.models.inventory import Container, Item, ItemTemplate
+from app.schemas.inventory import ItemCreate, ItemUpdate
 from app.services.event_service import emit_event
 from app.services.unit_service import convert_quantity
 

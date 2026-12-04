@@ -8,18 +8,16 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import (
+from app.models.inventory import Container, Item, ItemTemplate
+from app.models.procurement import (
     ACTIVE_PROCUREMENT_STATUSES,
-    Container,
-    Item,
-    ItemTemplate,
     ProcurementItem,
     ShoppingTrip,
 )
-from app.schemas import (
+from app.schemas.inventory import ItemCreate
+from app.schemas.procurement import (
     CompleteTripRequest,
     CompleteTripResponse,
-    ItemCreate,
     ProcurementItemCreate,
     ProcurementItemOut,
     ProcurementItemUpdate,

@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import time
 import uuid
@@ -13,14 +14,15 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from app.core.module_registry import seed_default_space_modules
 from app.database import engine, SessionLocal
 from app.models import Space, Role, User, Container, Item, Event
 
-CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-BASE_URL = "http://localhost:3000"
-API_URL = "http://localhost:5000"
+CHROME_PATH = os.getenv("CHROME_PATH", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+BASE_URL = os.getenv("BASE_URL", "http://localhost:3000")
+API_URL = os.getenv("API_URL", "http://localhost:5000")
 ARTIFACT_DIR = os.getenv("ARTIFACT_DIR", r"C:\Users\Retrogaming\.gemini\antigravity\brain\461cbbbc-1ae0-4e65-827e-c415a8b2b53e")
-SCREENSHOTS_DIR = os.path.abspath("screenshots")
+SCREENSHOTS_DIR = os.path.abspath(os.getenv("SCREENSHOTS_DIR", "screenshots"))
 
 
 def copy_to_artifacts(src_path: str):
@@ -54,6 +56,8 @@ def setup_clean_qa_space() -> uuid.UUID:
             email="dev@prp.local",
         )
         session.add(dev_user)
+        session.flush()
+        seed_default_space_modules(session, space.id)
         session.commit()
     print(f"[Setup] Created clean isolated Space {clean_space_id} with initialized owner.")
     return clean_space_id
@@ -289,7 +293,7 @@ def verify_event_immutability_and_history(space_id: uuid.UUID):
 
 def run_e2e_journey():
     clean_space_id = setup_clean_qa_space()
-    journey_url = f"{BASE_URL}/?space_id={clean_space_id}"
+    journey_url = f"{BASE_URL}/?space_id={clean_space_id}&module=inventory"
 
     os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
 
@@ -299,6 +303,7 @@ def run_e2e_journey():
             headless=True,
         )
         context = browser.new_context(viewport={"width": 1440, "height": 900})
+        context.add_init_script("localStorage.setItem('prp-locale', 'en');")
         page = context.new_page()
 
         # Step 1: Open clean space
@@ -317,7 +322,7 @@ def run_e2e_journey():
         page.fill("input[placeholder*='Living Room']", "Garage")
         page.select_option("form select", value="LOCATION")
         page.fill("textarea[placeholder*='Notes']", "Main automotive and tool storage workshop")
-        page.locator("form button[type='submit']").click()
+        page.locator("div.fixed form button[type='submit']").click()
 
         page.wait_for_selector("aside span.truncate:has-text('Garage')", timeout=10000)
         time.sleep(1)
@@ -334,7 +339,7 @@ def run_e2e_journey():
         page.fill("input[placeholder*='Living Room']", "Shelf")
         page.select_option("form select", value="FURNITURE")
         page.fill("textarea[placeholder*='Notes']", "Heavy-duty steel workshop shelving unit")
-        page.locator("form button[type='submit']").click()
+        page.locator("div.fixed form button[type='submit']").click()
 
         page.wait_for_selector("aside span.truncate:has-text('Shelf')", timeout=10000)
         time.sleep(1)
@@ -352,7 +357,7 @@ def run_e2e_journey():
         page.select_option("form select", value="CONTAINER")
         page.fill("input[placeholder*='QR-BOX']", "BOX-01")
         page.fill("textarea[placeholder*='Notes']", "Plastic parts organizer bin #1")
-        page.locator("form button[type='submit']").click()
+        page.locator("div.fixed form button[type='submit']").click()
 
         page.wait_for_selector("aside span.truncate:has-text('Box')", timeout=10000)
         time.sleep(1)
@@ -368,12 +373,13 @@ def run_e2e_journey():
         page.wait_for_selector("text=Add Item to \"Box\"")
         page.fill("input[placeholder*='Wireless Mouse']", "Multimeter")
         page.locator("[data-testid='toggle-advanced-properties']").click()
-        page.fill("input[type='number']", "1")
-        page.fill("input[placeholder*='pcs, kg']", "pcs")
-        page.select_option("form select", value="AVAILABLE")
-        page.fill("input[placeholder*='electronics, peripheral']", "tools, electrical, test")
-        page.fill("textarea[placeholder*='model']", '{"brand": "Fluke", "model": "115"}')
-        page.locator("form button[type='submit']").click()
+        page.fill("#quick-capture-quantity", "1")
+        page.fill("#quick-capture-unit", "pcs")
+        page.select_option("#quick-capture-status", value="AVAILABLE")
+        page.fill("#quick-capture-tags", "tools, electrical, test")
+        page.locator("[data-testid='quick-capture-mode-json']").click()
+        page.fill("#quick-capture-metadata", '{"brand": "Fluke", "model": "115"}')
+        page.locator("div.fixed form button[type='submit']").click()
 
         page.wait_for_selector("text=Multimeter", timeout=10000)
         time.sleep(1)
@@ -389,8 +395,9 @@ def run_e2e_journey():
         page.fill("#edit-item-quantity", "2")
         page.select_option("#edit-item-status", value="IN_USE")
         page.fill("#edit-item-tags", "tools, electrical, test, calibrated")
+        page.locator("[data-testid='edit-item-mode-json']").click()
         page.fill("#edit-item-metadata", '{"brand": "Fluke", "model": "115", "calibrated": "2026-10-01"}')
-        page.locator("form button[type='submit']").click()
+        page.locator("div.fixed form button[type='submit']").click()
 
         page.wait_for_selector("text=Fluke 115 True-RMS Multimeter", timeout=10000)
         time.sleep(1)
@@ -402,10 +409,11 @@ def run_e2e_journey():
         print("Step 7: Testing circular move prevention...")
         page.locator("aside span.truncate:has-text('Garage')").first.click()
         time.sleep(0.5)
-        page.locator("button[aria-label='Move container']").click()
-        page.wait_for_selector("text=Move \"Garage\"")
+        page.locator("button[title='Move container to another parent or root']").click()
+        page.wait_for_selector("[role='dialog']:has-text('Garage')")
 
-        disabled_options = page.locator("#move-container-destination option[disabled]")
+        page.locator("[data-testid='toggle-show-all-targets']").click()
+        disabled_options = page.locator("[data-testid^='incompatible-target-'][aria-disabled='true']")
         assert disabled_options.count() >= 2, "Descendants must be disabled for Garage!"
         disabled_texts = [disabled_options.nth(i).inner_text() for i in range(disabled_options.count())]
         assert any("Shelf" in t for t in disabled_texts), "Shelf option must be disabled!"
@@ -416,25 +424,22 @@ def run_e2e_journey():
         page.screenshot(path=s7)
         copy_to_artifacts(s7)
 
-        page.locator("button", has_text="Cancel").click()
+        page.locator("[role='dialog'] button:has-text('Cancel'), [role='dialog'] button:has-text('Avbryt')").first.click()
         time.sleep(0.5)
 
         # Step 8: Move Container within hierarchy (Move Box directly to Garage)
         print("Step 8: Moving container 'Box' directly to 'Garage'...")
         page.locator("aside span.truncate:has-text('Box')").first.click()
         time.sleep(0.5)
-        page.locator("button[aria-label='Move container']").click()
-        page.wait_for_selector("text=Move \"Box\"")
+        page.locator("button[title='Move container to another parent or root']").click()
+        page.wait_for_selector("[role='dialog']:has-text('Box')")
 
-        select_elem = page.locator("#move-container-destination")
-        for option in select_elem.locator("option").all():
-            opt_text = option.inner_text()
-            if "Garage" in opt_text and "Cannot" not in opt_text and "Current parent" not in opt_text:
-                val = option.get_attribute("value")
-                select_elem.select_option(value=val)
-                break
+        garage_target = page.locator("button[data-testid^='placement-target-']").filter(
+            has=page.locator("span.font-semibold", has_text=re.compile(r"^Garage$"))
+        ).first
+        garage_target.click()
 
-        page.locator("form button[type='submit']").click()
+        page.locator("div.fixed form button[type='submit']").click()
         time.sleep(1.5)
         s8 = os.path.join(SCREENSHOTS_DIR, "08_box_moved_to_garage.png")
         page.screenshot(path=s8)
@@ -445,17 +450,11 @@ def run_e2e_journey():
         page.locator("aside span.truncate:has-text('Box')").first.click()
         time.sleep(0.5)
         page.locator("button[aria-label='Move Fluke 115 True-RMS Multimeter']").click()
-        page.wait_for_selector("text=Move Item")
+        page.wait_for_selector("[role='dialog']")
 
-        move_item_select = page.locator("#move-item-target")
-        for option in move_item_select.locator("option").all():
-            opt_text = option.inner_text()
-            if "Shelf" in opt_text:
-                val = option.get_attribute("value")
-                move_item_select.select_option(value=val)
-                break
+        page.locator("button[data-testid^='placement-target-']:has-text('Shelf')").first.click()
 
-        page.locator("form button[type='submit']").click()
+        page.locator("div.fixed form button[type='submit']").click()
         time.sleep(1.5)
 
         # Navigate to Shelf and verify Multimeter is present
@@ -468,7 +467,7 @@ def run_e2e_journey():
 
         # Step 10: Global Search & Location Path Verification
         print("Step 10: Testing Global Search for 'Multimeter'...")
-        page.locator("button", has_text="Search items...").click()
+        page.locator("header button[title*='Global search']").click()
         page.wait_for_selector("input[placeholder*='Search items by name']")
         page.fill("input[placeholder*='Search items by name']", "Multimeter")
         page.wait_for_selector("text=Garage > Shelf", timeout=10000)
@@ -482,7 +481,7 @@ def run_e2e_journey():
         print("Step 11: Clicking search result to jump and highlight...")
         page.locator(".divide-y > div:has-text('Garage > Shelf')").first.click()
         time.sleep(1)
-        page.wait_for_selector("text=Selected Result")
+        page.wait_for_selector("text=Match")
         s11 = os.path.join(SCREENSHOTS_DIR, "11_search_jump_and_highlight.png")
         page.screenshot(path=s11)
         copy_to_artifacts(s11)

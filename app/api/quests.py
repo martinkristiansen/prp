@@ -4,7 +4,12 @@ import uuid
 
 from flask import Blueprint, jsonify
 
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import (
+    ModuleDisabledError,
+    abort_module_disabled,
+    register_blueprint_module_guard,
+)
 from app.database import get_db_session
 from app.services.quest_service import (
     QuestAlreadyClaimedError,
@@ -15,6 +20,7 @@ from app.services.quest_service import (
 )
 
 quests_bp = Blueprint("quests", __name__)
+register_blueprint_module_guard(quests_bp, "tasks")
 
 
 @quests_bp.route("/api/spaces/<uuid:space_id>/quests", methods=["GET"])
@@ -42,6 +48,9 @@ def claim_space_quest(space_id: uuid.UUID, quest_key: str):
         res = claim_quest(session, space_id, user.id, quest_key)
         session.commit()
         return jsonify(res), 200
+    except ModuleDisabledError as exc:
+        session.rollback()
+        abort_module_disabled(space_id, exc.module_key)
     except QuestNotFoundError as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 404

@@ -3,10 +3,19 @@ from flask import Blueprint, request, jsonify, abort, make_response
 from pydantic import ValidationError
 from sqlalchemy import select, func
 
-from app.api.auth import get_current_actor, ROLE_CAPABILITIES
+from app.core.auth import get_current_actor
+from app.core.authorization import ROLE_CAPABILITIES, authorize_space_access, get_space_entity
+from app.core.module_registry import (
+    UnknownModuleError,
+    get_space_module_states,
+    list_enabled_module_keys,
+    seed_default_space_modules,
+    set_space_module_enabled,
+)
 from app.database import get_db_session
-from app.models import Space, Role, User, Container, Item
-from app.schemas import CreateSpaceSchema
+from app.models.identity import Role, Space, User
+from app.models.inventory import Container, Item
+from app.schemas.identity import CreateSpaceSchema, SpaceModulesListOut, SpaceModuleUpdate
 from app.services.event_service import emit_event
 
 spaces_bp = Blueprint("spaces", __name__)
@@ -27,6 +36,7 @@ def _serialize_space_summary(
     role_name: str,
     container_count: int,
     item_count: int,
+    enabled_modules: list[str] | None = None,
 ) -> dict:
     return {
         "id": str(space.id),
@@ -35,6 +45,7 @@ def _serialize_space_summary(
         "container_count": container_count,
         "item_count": item_count,
         "is_empty": container_count == 0 and item_count == 0,
+        "enabled_modules": enabled_modules if enabled_modules is not None else [],
         "created_at": space.created_at.isoformat() if space.created_at else None,
     }
 
@@ -77,7 +88,15 @@ def list_user_spaces():
             ).scalar_one()
             or 0
         )
-        spaces_out.append(_serialize_space_summary(sp, rl.name, c_cnt, i_cnt))
+        spaces_out.append(
+            _serialize_space_summary(
+                sp,
+                rl.name,
+                c_cnt,
+                i_cnt,
+                enabled_modules=list_enabled_module_keys(session, sp.id),
+            )
+        )
 
     return jsonify({"spaces": spaces_out}), 200
 
@@ -89,7 +108,7 @@ def create_empty_space():
     hint_space_id = _parse_optional_space_hint()
     actor = get_current_actor(session, hint_space_id)
 
-    role = actor.role or session.get(Role, actor.role_id)
+    role = actor.role or get_space_entity(session, Role, actor.space_id, actor.role_id)
     role_name = role.name if role else ""
     if "space:write" not in ROLE_CAPABILITIES.get(role_name, set()):
         return jsonify({"error": "Forbidden: Role does not have permission to create spaces"}), 403
@@ -123,6 +142,8 @@ def create_empty_space():
     session.add(new_user)
     session.flush()
 
+    seed_default_space_modules(session, new_space.id)
+
     emit_event(
         session,
         space_id=new_space.id,
@@ -134,6 +155,55 @@ def create_empty_space():
             "created_via": "space_switcher",
         },
     )
+    enabled_modules = list_enabled_module_keys(session, new_space.id)
     session.commit()
 
-    return jsonify(_serialize_space_summary(new_space, "OWNER", 0, 0)), 201
+    return jsonify(_serialize_space_summary(new_space, "OWNER", 0, 0, enabled_modules=enabled_modules)), 201
+
+
+@spaces_bp.route("/api/spaces/<uuid:space_id>/modules", methods=["GET"])
+def list_space_modules(space_id: uuid.UUID):
+    """List module activation states for a Space (requires 'space:read')."""
+    session = get_db_session()
+    authorize_space_access(session, space_id, required_capability="space:read")
+    states = get_space_module_states(session, space_id)
+    out = SpaceModulesListOut(
+        space_id=space_id,
+        enabled_modules=[m.module_key for m in states if m.enabled],
+        modules=states,
+    )
+    return jsonify(out.model_dump(mode="json")), 200
+
+
+@spaces_bp.route("/api/spaces/<uuid:space_id>/modules/<string:module_key>", methods=["PATCH"])
+def update_space_module(space_id: uuid.UUID, module_key: str):
+    """Enable or disable a configurable module for a Space (OWNER / 'space:admin' only)."""
+    session = get_db_session()
+    user, _ = authorize_space_access(session, space_id, required_capability="space:admin")
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid or missing JSON payload"}), 400
+
+    try:
+        payload = SpaceModuleUpdate.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": exc.errors()}), 422
+
+    try:
+        updated = set_space_module_enabled(
+            session=session,
+            space_id=space_id,
+            actor_id=user.id,
+            module_key=module_key,
+            enabled=payload.enabled,
+            config_json=payload.config_json,
+        )
+        session.commit()
+        return jsonify(updated.model_dump(mode="json")), 200
+    except UnknownModuleError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise

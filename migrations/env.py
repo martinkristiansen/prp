@@ -5,7 +5,18 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 from sqlalchemy import engine_from_config, pool
+from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.ext.compiler import compiles
 from alembic import context
+
+# Ensure SQLite compatibility for PostgreSQL specific column types in standalone Alembic runs
+@compiles(UUID, "sqlite")
+def compile_uuid_sqlite(type_, compiler, **kw):
+    return "TEXT"
+
+@compiles(JSONB, "sqlite")
+def compile_jsonb_sqlite(type_, compiler, **kw):
+    return "TEXT"
 
 # Import our models' DeclarativeBase metadata
 from app.models import Base

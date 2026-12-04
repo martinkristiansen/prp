@@ -4,7 +4,7 @@ import uuid
 
 from flask import Blueprint, jsonify, make_response, request, send_file
 
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
 from app.database import get_db_session
 from app.services.media_service import (
     MediaNotFoundError,

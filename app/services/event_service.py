@@ -2,7 +2,8 @@ import uuid
 from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.models import Event, User
+from app.models.events import Event
+from app.models.identity import User
 
 SENSITIVE_KEY_PATTERNS = {
     "token",
