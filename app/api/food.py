@@ -5,9 +5,10 @@ import uuid
 from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
 
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import register_blueprint_module_guard
 from app.database import get_db_session
-from app.schemas import (
+from app.schemas.food import (
     FoodConsumeRequest,
     FoodOpenRequest,
     FoodPrecisionUpdateRequest,
@@ -25,6 +26,7 @@ from app.services.food_service import (
 )
 
 food_bp = Blueprint("food", __name__)
+register_blueprint_module_guard(food_bp, "food")
 
 
 @food_bp.route("/api/spaces/<uuid:space_id>/food/overview", methods=["GET"])

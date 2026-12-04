@@ -7,11 +7,20 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Event, Item, MediaAttachment, Recipe, RewardLedger, TaskDefinition
-from app.schemas import DataQualityQuestOut, QuestsOverviewOut
+from app.core.module_registry import (
+    ModuleDisabledError,
+    is_module_enabled,
+    list_enabled_module_keys,
+)
+from app.models.events import Event
+from app.models.food import Recipe
+from app.models.inventory import Item
+from app.models.media import MediaAttachment
+from app.models.tasks import RewardLedger, TaskDefinition
+from app.schemas.tasks import DataQualityQuestOut, QuestsOverviewOut
 from app.services.event_service import emit_event
 from app.services.lifecycle_service import INACTIVE_ALERT_STATUSES
-from app.services.task_service import get_member_reward_balance
+from app.services.tasks import get_member_reward_balance
 
 
 class QuestNotFoundError(LookupError):
@@ -145,6 +154,7 @@ def _get_claimed_keys(session: Session, space_id: uuid.UUID) -> set[str]:
 
 
 def get_quests_overview(session: Session, space_id: uuid.UUID) -> QuestsOverviewOut:
+    enabled_modules = set(list_enabled_module_keys(session, space_id))
     counts = _compute_track_counts(session, space_id)
     claimed_keys = _get_claimed_keys(session, space_id)
 
@@ -152,7 +162,11 @@ def get_quests_overview(session: Session, space_id: uuid.UUID) -> QuestsOverview
     claimable_count = 0
 
     for track in TRACK_ORDER:
-        milestones = [q for q in QUEST_CATALOG if q.track == track]
+        milestones = [
+            q for q in QUEST_CATALOG if q.track == track and q.target_module in enabled_modules
+        ]
+        if not milestones:
+            continue
         current = counts.get(track, 0)
 
         active_q = next((q for q in milestones if q.quest_key not in claimed_keys), milestones[-1])
@@ -196,6 +210,9 @@ def claim_quest(
     q_def = QUESTS_BY_KEY.get(cleaned_key)
     if not q_def:
         raise QuestNotFoundError(f"Unknown data quality quest '{quest_key}'")
+
+    if not is_module_enabled(session, space_id, q_def.target_module):
+        raise ModuleDisabledError(space_id, q_def.target_module)
 
     claimed_keys = _get_claimed_keys(session, space_id)
     if q_def.quest_key in claimed_keys:

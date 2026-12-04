@@ -8,8 +8,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Event, Item, ItemTemplate
-from app.schemas import (
+from app.models.events import Event
+from app.models.inventory import Container, Item, ItemTemplate
+from app.schemas.food import (
     FoodConsumeLotChangeOut,
     FoodConsumeRequest,
     FoodConsumeResponseOut,

@@ -4,11 +4,19 @@ import json
 import uuid
 from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import (
+    get_enabled_item_domains,
+    module_for_item_domain,
+    require_any_module_enabled,
+    require_module_enabled,
+)
 from app.database import get_db_session
-from app.schemas import ItemTemplateCreate, ItemTemplateUpdate
+from app.models.inventory import ItemTemplate, VALID_ITEM_DOMAINS
+from app.schemas.inventory import ItemTemplateCreate, ItemTemplateUpdate
 from app.services.template_service import (
     TemplateConflictError,
     TemplateNotFoundError,
@@ -31,6 +39,15 @@ def list_templates(space_id: uuid.UUID):
     q = request.args.get("q")
     domain = request.args.get("domain")
     category = request.args.get("category")
+
+    if domain and domain.strip() and domain.strip().upper() in VALID_ITEM_DOMAINS:
+        require_module_enabled(space_id, module_for_item_domain(domain), session=session)
+    else:
+        require_any_module_enabled(
+            space_id, ("inventory", "food"), primary_module="inventory", session=session
+        )
+
+    enabled_domains = get_enabled_item_domains(session, space_id)
     items = svc_list_templates(
         session=session,
         space_id=space_id,
@@ -38,6 +55,7 @@ def list_templates(space_id: uuid.UUID):
         domain=domain,
         category=category,
     )
+    items = [t for t in items if t.domain in enabled_domains]
     return jsonify([t.model_dump(mode="json") for t in items]), 200
 
 
@@ -45,6 +63,9 @@ def list_templates(space_id: uuid.UUID):
 def create_template(space_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(
+        space_id, ("inventory", "food"), primary_module="inventory", session=session
+    )
 
     data = request.get_json(silent=True)
     if data is None:
@@ -54,6 +75,8 @@ def create_template(space_id: uuid.UUID):
         payload = ItemTemplateCreate.model_validate(data)
     except ValidationError as exc:
         return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    require_module_enabled(space_id, module_for_item_domain(payload.domain), session=session)
 
     try:
         out = svc_create_template(
@@ -85,6 +108,15 @@ def create_template(space_id: uuid.UUID):
 def update_template(space_id: uuid.UUID, template_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(
+        space_id, ("inventory", "food"), primary_module="inventory", session=session
+    )
+
+    existing_tpl = session.execute(
+        select(ItemTemplate).where(ItemTemplate.id == template_id, ItemTemplate.space_id == space_id)
+    ).scalar_one_or_none()
+    if existing_tpl is not None:
+        require_module_enabled(space_id, module_for_item_domain(existing_tpl.domain), session=session)
 
     data = request.get_json(silent=True)
     if data is None:
@@ -94,6 +126,9 @@ def update_template(space_id: uuid.UUID, template_id: uuid.UUID):
         patch = ItemTemplateUpdate.model_validate(data)
     except ValidationError as exc:
         return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    if patch.domain is not None:
+        require_module_enabled(space_id, module_for_item_domain(patch.domain), session=session)
 
     try:
         out = svc_update_template(
@@ -129,6 +164,15 @@ def update_template(space_id: uuid.UUID, template_id: uuid.UUID):
 def delete_template(space_id: uuid.UUID, template_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(
+        space_id, ("inventory", "food"), primary_module="inventory", session=session
+    )
+
+    existing_tpl = session.execute(
+        select(ItemTemplate).where(ItemTemplate.id == template_id, ItemTemplate.space_id == space_id)
+    ).scalar_one_or_none()
+    if existing_tpl is not None:
+        require_module_enabled(space_id, module_for_item_domain(existing_tpl.domain), session=session)
 
     try:
         svc_delete_template(
@@ -151,9 +195,15 @@ def delete_template(space_id: uuid.UUID, template_id: uuid.UUID):
 def seed_templates(space_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_any_module_enabled(
+        space_id, ("inventory", "food"), primary_module="inventory", session=session
+    )
 
     data = request.get_json(silent=True) or {}
     domain = data.get("domain") or request.args.get("domain")
+    if domain and str(domain).strip().upper() in VALID_ITEM_DOMAINS:
+        require_module_enabled(space_id, module_for_item_domain(str(domain)), session=session)
+    enabled_domains = get_enabled_item_domains(session, space_id)
 
     try:
         out = svc_seed_templates(
@@ -161,6 +211,7 @@ def seed_templates(space_id: uuid.UUID):
             space_id=space_id,
             actor_id=user.id,
             domain=domain,
+            allowed_domains=enabled_domains,
         )
         session.commit()
         return jsonify(out.model_dump(mode="json")), 200

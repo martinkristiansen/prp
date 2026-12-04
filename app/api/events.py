@@ -4,10 +4,11 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 from sqlalchemy import select, func
 from app.database import get_db_session
-from app.models import Event, Container, Item
-from app.schemas import EventOut, PaginatedEventsOut
+from app.models.events import Event
+from app.models.inventory import Container, Item
+from app.schemas.events import EventOut, PaginatedEventsOut
 from app.services.event_service import sanitize_payload
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
 
 events_bp = Blueprint("events", __name__)
 

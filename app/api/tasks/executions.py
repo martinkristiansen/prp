@@ -1,0 +1,520 @@
+from __future__ import annotations
+
+import json
+import uuid
+
+from flask import jsonify, request
+from pydantic import ValidationError
+from sqlalchemy import func, select
+
+from app.api.tasks.common import (
+    _filter_matching_definition_ids,
+    _load_space_lookup_maps,
+    _parse_context_filter_args,
+    _resolve_space_id,
+    _serialize_instance,
+    tasks_bp,
+)
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import require_module_enabled
+from app.database import get_db_session
+from app.models.identity import User
+from app.models.tasks import RewardLedger, TaskInstance
+from app.schemas.tasks import (
+    KCSCompletionUpdates,
+    MemberRewardBalanceOut,
+    RewardLedgerOut,
+    RewardRedeemInput,
+    RewardSummaryOut,
+    TaskInstanceClaimInput,
+    TaskInstanceCompleteInput,
+    TaskInstanceSkipInput,
+    TaskInstanceSnoozeInput,
+)
+from app.services.tasks import (
+    TaskNotFoundError,
+    TaskValidationError,
+    claim_task_instance,
+    complete_task_instance,
+    get_member_reward_balance,
+    promote_due_scheduled_instances,
+    redeem_rewards,
+    skip_task_instance,
+    snooze_task_instance,
+)
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/tasks/instances", methods=["GET"])
+@tasks_bp.route("/api/tasks/instances", methods=["GET"])
+def list_task_instances(space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    user, _ = authorize_space_access(session, target_space_id, required_capability="space:read")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    try:
+        target_container_id, target_asset_id, include_subcontainers = _parse_context_filter_args()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    # Automatically promote any SCHEDULED instances whose available_at <= now
+    promoted = promote_due_scheduled_instances(session, target_space_id)
+    if promoted:
+        session.commit()
+
+    view = request.args.get("view", "").strip().lower()
+    assigned_to_param = request.args.get("assigned_to", "").strip()
+
+    stmt = select(TaskInstance).where(TaskInstance.space_id == target_space_id)
+
+    if view == "ready_now":
+        stmt = stmt.where(TaskInstance.status.in_(["OPEN", "IN_PROGRESS", "SNOOZED"]))
+    elif view == "scheduled_waiting":
+        stmt = stmt.where(TaskInstance.status == "SCHEDULED")
+    elif view == "bounty_pool":
+        stmt = stmt.where(
+            TaskInstance.status.in_(["OPEN", "IN_PROGRESS", "SNOOZED"]),
+            TaskInstance.assigned_to.is_(None),
+        )
+    elif view in ("history", "completed"):
+        stmt = stmt.where(TaskInstance.status.in_(["DONE", "SKIPPED"]))
+
+    if assigned_to_param:
+        if assigned_to_param.lower() == "me":
+            stmt = stmt.where(TaskInstance.assigned_to == user.id)
+        else:
+            try:
+                assignee_uuid = uuid.UUID(assigned_to_param)
+            except ValueError:
+                return jsonify({"error": "Invalid assigned_to UUID"}), 400
+            stmt = stmt.where(TaskInstance.assigned_to == assignee_uuid)
+
+    stmt = stmt.order_by(TaskInstance.available_at.asc(), TaskInstance.created_at.desc())
+    instances = session.execute(stmt).scalars().all()
+
+    defs_map, items_map, containers_map, users_map = _load_space_lookup_maps(
+        session, target_space_id, include_users=True
+    )
+
+    if target_container_id is not None or target_asset_id is not None:
+        matching_def_ids = _filter_matching_definition_ids(
+            defs_map,
+            items_map,
+            containers_map,
+            container_id=target_container_id,
+            asset_id=target_asset_id,
+            include_subcontainers=include_subcontainers,
+        )
+        instances = [inst for inst in instances if inst.task_def_id in matching_def_ids]
+
+    all_instances_in_space = session.execute(
+        select(TaskInstance.id, TaskInstance.task_def_id).where(TaskInstance.space_id == target_space_id)
+    ).all()
+    parent_titles_map = {
+        row_id: defs_map[row_def_id].title
+        for row_id, row_def_id in all_instances_in_space
+        if row_def_id in defs_map
+    }
+
+    return jsonify(
+        [
+            _serialize_instance(
+                session,
+                target_space_id,
+                inst,
+                defs_map,
+                items_map,
+                containers_map,
+                users_map,
+                parent_titles_map,
+            )
+            for inst in instances
+        ]
+    ), 200
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/tasks/instances/<uuid:instance_id>/complete", methods=["POST"])
+@tasks_bp.route("/api/tasks/instances/<uuid:instance_id>/complete", methods=["POST"])
+def complete_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    user, _ = authorize_space_access(session, target_space_id, required_capability="space:write")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = TaskInstanceCompleteInput.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    # Merge flat KCS inline fields with nested kcs_updates
+    merged_kcs = KCSCompletionUpdates(
+        update_estimate=bool(
+            payload.update_estimate or (payload.kcs_updates.update_estimate if payload.kcs_updates else False)
+        ),
+        append_step=(
+            payload.append_step
+            if payload.append_step is not None
+            else (payload.kcs_updates.append_step if payload.kcs_updates else None)
+        ),
+        append_pitfall=(
+            payload.append_pitfall
+            if payload.append_pitfall is not None
+            else (payload.kcs_updates.append_pitfall if payload.kcs_updates else None)
+        ),
+        append_equipment_note=(
+            payload.append_equipment_note
+            if payload.append_equipment_note is not None
+            else (payload.kcs_updates.append_equipment_note if payload.kcs_updates else None)
+        ),
+        mark_verified=bool(
+            payload.mark_verified or (payload.kcs_updates.mark_verified if payload.kcs_updates else False)
+        ),
+    )
+
+    try:
+        result = complete_task_instance(
+            session=session,
+            space_id=target_space_id,
+            instance_id=instance_id,
+            member_id=payload.member_id or user.id,
+            actual_minutes=payload.actual_minutes,
+            kcs_updates=merged_kcs,
+            triggered_optional_rules=payload.triggered_optional_rules,
+            completion_notes=payload.completion_notes,
+        )
+        session.commit()
+
+        defs_map, items_map, containers_map, users_map = _load_space_lookup_maps(
+            session, target_space_id, include_users=True
+        )
+        return jsonify(
+            {
+                "instance": _serialize_instance(
+                    session,
+                    target_space_id,
+                    result["instance"],
+                    defs_map,
+                    items_map,
+                    containers_map,
+                    users_map,
+                ),
+                "points_earned": result["points_earned"],
+                "bonus_applied": result["bonus_applied"],
+                "next_recurrence_instance": (
+                    _serialize_instance(
+                        session,
+                        target_space_id,
+                        result["next_recurrence_instance"],
+                        defs_map,
+                        items_map,
+                        containers_map,
+                        users_map,
+                    )
+                    if result["next_recurrence_instance"]
+                    else None
+                ),
+                "spawned_follow_ups": [
+                    _serialize_instance(
+                        session,
+                        target_space_id,
+                        child,
+                        defs_map,
+                        items_map,
+                        containers_map,
+                        users_map,
+                    )
+                    for child in result["spawned_follow_ups"]
+                ],
+                "deducted_resources": result["deducted_resources"],
+            }
+        ), 200
+    except TaskNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except TaskValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/tasks/instances/<uuid:instance_id>/snooze", methods=["POST"])
+@tasks_bp.route("/api/tasks/instances/<uuid:instance_id>/snooze", methods=["POST"])
+def snooze_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    user, _ = authorize_space_access(session, target_space_id, required_capability="space:write")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = TaskInstanceSnoozeInput.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    try:
+        inst = snooze_task_instance(
+            session=session,
+            space_id=target_space_id,
+            instance_id=instance_id,
+            actor_id=user.id,
+            new_due_at=payload.due_at,
+            snooze_minutes=payload.snooze_minutes,
+        )
+        session.commit()
+        return jsonify(_serialize_instance(session, target_space_id, inst)), 200
+    except TaskNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except TaskValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/tasks/instances/<uuid:instance_id>/skip", methods=["POST"])
+@tasks_bp.route("/api/tasks/instances/<uuid:instance_id>/skip", methods=["POST"])
+def skip_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    user, _ = authorize_space_access(session, target_space_id, required_capability="space:write")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = TaskInstanceSkipInput.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    try:
+        result = skip_task_instance(
+            session=session,
+            space_id=target_space_id,
+            instance_id=instance_id,
+            actor_id=user.id,
+            reason=payload.reason,
+        )
+        session.commit()
+        defs_map, items_map, containers_map, users_map = _load_space_lookup_maps(
+            session, target_space_id, include_users=True
+        )
+        return jsonify(
+            {
+                "instance": _serialize_instance(
+                    session,
+                    target_space_id,
+                    result["instance"],
+                    defs_map,
+                    items_map,
+                    containers_map,
+                    users_map,
+                ),
+                "points_earned": 0,
+                "next_recurrence_instance": (
+                    _serialize_instance(
+                        session,
+                        target_space_id,
+                        result["next_recurrence_instance"],
+                        defs_map,
+                        items_map,
+                        containers_map,
+                        users_map,
+                    )
+                    if result["next_recurrence_instance"]
+                    else None
+                ),
+            }
+        ), 200
+    except TaskNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except TaskValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/tasks/instances/<uuid:instance_id>/claim", methods=["POST"])
+@tasks_bp.route("/api/tasks/instances/<uuid:instance_id>/claim", methods=["POST"])
+def claim_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    user, _ = authorize_space_access(session, target_space_id, required_capability="space:write")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    data = request.get_json(silent=True) or {}
+    try:
+        payload = TaskInstanceClaimInput.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    try:
+        inst = claim_task_instance(
+            session=session,
+            space_id=target_space_id,
+            instance_id=instance_id,
+            member_id=payload.member_id or user.id,
+            actor_id=user.id,
+        )
+        session.commit()
+        return jsonify(_serialize_instance(session, target_space_id, inst)), 200
+    except TaskNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except TaskValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/rewards/summary", methods=["GET"])
+@tasks_bp.route("/api/rewards/summary", methods=["GET"])
+def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    authorize_space_access(session, target_space_id, required_capability="space:read")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    members = session.execute(
+        select(User).where(User.space_id == target_space_id).order_by(User.email)
+    ).scalars().all()
+    users_map = {m.id: m for m in members}
+
+    balances_rows = session.execute(
+        select(RewardLedger.member_id, func.coalesce(func.sum(RewardLedger.points_delta), 0))
+        .where(RewardLedger.space_id == target_space_id)
+        .group_by(RewardLedger.member_id)
+    ).all()
+    balance_map = {member_id: int(total or 0) for member_id, total in balances_rows}
+
+    member_summaries = [
+        MemberRewardBalanceOut(
+            member_id=m.id,
+            email=m.email,
+            subject_id=m.subject_id,
+            role_name=m.role.name if m.role else None,
+            balance=balance_map.get(m.id, 0),
+        )
+        for m in members
+    ]
+
+    recent_entries = session.execute(
+        select(RewardLedger)
+        .where(RewardLedger.space_id == target_space_id)
+        .order_by(RewardLedger.created_at.desc())
+        .limit(50)
+    ).scalars().all()
+
+    recent_out = [
+        RewardLedgerOut(
+            id=entry.id,
+            space_id=entry.space_id,
+            member_id=entry.member_id,
+            member_email=users_map[entry.member_id].email if entry.member_id in users_map else None,
+            instance_id=entry.instance_id,
+            points_delta=entry.points_delta,
+            reason=entry.reason,
+            created_at=entry.created_at,
+        )
+        for entry in recent_entries
+    ]
+
+    summary = RewardSummaryOut(
+        space_id=target_space_id,
+        members=member_summaries,
+        recent_ledger=recent_out,
+    )
+    return jsonify(summary.model_dump(mode="json")), 200
+
+
+@tasks_bp.route("/api/spaces/<uuid:space_id>/rewards/redeem", methods=["POST"])
+@tasks_bp.route("/api/rewards/redeem", methods=["POST"])
+def rewards_redeem_endpoint(space_id: uuid.UUID | None = None):
+    try:
+        target_space_id = _resolve_space_id(space_id)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    session = get_db_session()
+    user, _ = authorize_space_access(session, target_space_id, required_capability="space:write")
+    require_module_enabled(target_space_id, "tasks", session=session)
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid or missing JSON payload"}), 400
+
+    try:
+        payload = RewardRedeemInput.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    target_member_id = payload.member_id or user.id
+
+    try:
+        entry = redeem_rewards(
+            session=session,
+            space_id=target_space_id,
+            actor_id=user.id,
+            member_id=target_member_id,
+            points=payload.points,
+            reason=payload.reason,
+        )
+        session.commit()
+        new_balance = get_member_reward_balance(session, target_space_id, target_member_id)
+        member = session.execute(
+            select(User).where(User.id == target_member_id, User.space_id == target_space_id)
+        ).scalar_one_or_none()
+        ledger_out = RewardLedgerOut(
+            id=entry.id,
+            space_id=entry.space_id,
+            member_id=entry.member_id,
+            member_email=member.email if member else None,
+            instance_id=entry.instance_id,
+            points_delta=entry.points_delta,
+            reason=entry.reason,
+            created_at=entry.created_at,
+        )
+        return jsonify(
+            {
+                "ledger_entry": ledger_out.model_dump(mode="json"),
+                "new_balance": new_balance,
+            }
+        ), 201
+    except TaskValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise

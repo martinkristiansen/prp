@@ -11,7 +11,7 @@
 **Levert i EPIC 3 (`DONE` i kode):** Resource Acquisition & Restock (`PRP-CAP-005` & `PRP-CAP-032` — delt `inventory_service`, `unit_service`, `Decimal`-opprydding, Alembic-migrasjon `005_procurement_restock`, mobil-først handleliste & 1-klikks handletur; Discovery Gate 1 pågår).  
 **Levert i Sprint 2 (`DONE`):** Oppgave-, kunnskaps- (KCS), kjede- og belønningssystem (`PRP-CAP-025` til `PRP-CAP-029` / [Task System Spec](spesifikasjon_og_backlog_task_system.md) `WP-1`–`WP-6`, verifisert med `147` Pytest-tester og Alembic-migrasjon `004_task_system`).  
 **Levert i Sprint 1 (`DONE`):** Livssyklus i bruk (`PRP-CAP-014`), progressiv berikelse med strukturerte felter (`PRP-CAP-002` + `PRP-CAP-020` Fase 1), automatiske kategori-ikoner (`PRP-CAP-023A`), klikkbare dokumentasjons-/KCS-lenker (`PRP-CAP-024A`) og batch-innliming (`PRP-CAP-018`).  
-**Arkitekturhenvisninger:** [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md), [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md)
+**Arkitekturhenvisninger:** [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [ADR-0003](adr/ADR-0003-MODULAR-MONOLITH-SPACE-MODULES-AND-PII-BOUNDARIES.md), [Technical Modularization Plan](TECHNICAL_MODULARIZATION_PLAN.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md), [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md)
 
 ---
 

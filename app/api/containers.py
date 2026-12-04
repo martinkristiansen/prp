@@ -6,11 +6,19 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError, ResourceClosedError
 from sqlalchemy.orm import Session
 from app.database import get_db_session
-from app.models import Container, Item
-from app.schemas import ContainerCreate, ContainerUpdate, ContainerOut, ContainerTreeOut, ContainerDetailOut, ItemOut
+from app.models.inventory import Container, Item
+from app.schemas.inventory import (
+    ContainerCreate,
+    ContainerDetailOut,
+    ContainerOut,
+    ContainerTreeOut,
+    ContainerUpdate,
+    ItemOut,
+)
 from app.services.event_service import emit_event
 from app.services.media_service import build_primary_media_maps
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import require_any_module_enabled, require_module_enabled
 
 containers_bp = Blueprint("containers", __name__)
 
@@ -100,6 +108,7 @@ def list_containers(space_id: uuid.UUID):
     """
     session = get_db_session()
     authorize_space_access(session, space_id, required_capability="space:read")
+    require_any_module_enabled(space_id, ("inventory", "food"), primary_module="inventory", session=session)
 
     is_tree = request.args.get("tree", "").lower() in ("true", "1", "yes")
 
@@ -161,6 +170,7 @@ def create_container(space_id: uuid.UUID):
     """
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_module_enabled(space_id, "inventory", session=session)
 
     data = request.get_json(silent=True)
     if data is None:
@@ -247,6 +257,7 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
     """
     session = get_db_session()
     authorize_space_access(session, space_id, required_capability="space:read")
+    require_module_enabled(space_id, "inventory", session=session)
 
     # Strict space_id isolation
     container = session.execute(
@@ -328,6 +339,7 @@ def update_container(space_id: uuid.UUID, container_id: uuid.UUID):
     """
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    require_module_enabled(space_id, "inventory", session=session)
 
     # Strict space_id isolation
     container = session.execute(

@@ -3,8 +3,9 @@ import uuid
 from flask import Blueprint, request, jsonify
 from sqlalchemy import select
 from app.database import get_db_session
-from app.models import Container
-from app.api.auth import authorize_space_access
+from app.models.inventory import Container
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import register_blueprint_module_guard
 from app.services.ha_importer import (
     import_from_homeassistant,
     HomeAssistantImportError,
@@ -13,6 +14,7 @@ from app.services.ha_importer import (
 )
 
 integrations_bp = Blueprint("integrations", __name__)
+register_blueprint_module_guard(integrations_bp, "integrations")
 
 
 @integrations_bp.route("/api/spaces/<uuid:space_id>/integrations/homeassistant/import", methods=["POST"])

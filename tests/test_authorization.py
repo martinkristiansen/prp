@@ -1,13 +1,31 @@
 import os
 import uuid
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from flask.testing import FlaskClient
 
 from app import create_app
-from app.models import Space, Role, User, Container, Item, Event
+from app.core.authorization import get_space_entity, require_space_entity, space_scoped_select
+from app.models import (
+    Container,
+    Event,
+    Item,
+    ItemTemplate,
+    MealPlanEntry,
+    MediaAttachment,
+    ProcurementItem,
+    Recipe,
+    Role,
+    Space,
+    TaskDefinition,
+    TaskInstance,
+    User,
+)
 from app.database import bootstrap_database
 
 
@@ -475,3 +493,186 @@ def test_event_actor_id_matches_authenticated_database_user(client: FlaskClient,
     user_row = db_session.execute(select(User).where(User.id == event.actor_id)).scalar_one_or_none()
     assert user_row is not None
     assert user_row.id == sample_user.id
+
+
+# ==============================================================================
+# 8. Comprehensive Cross-Space Isolation, Helpers & Alembic Drift Guard
+# ==============================================================================
+
+def test_cross_space_isolation_all_api_resources_return_404_no_leak(
+    client: FlaskClient,
+    db_session: Session,
+    sample_space: Space,
+    auth_headers: dict,
+):
+    """User in Space A receives non-leaking 404 across all Space B resources and cross-Space IDOR attempts."""
+    space_b = Space(id=uuid.uuid4(), name="Isolated Space B")
+    container_b = Container(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        name="Secret Fridge B",
+        container_type="FRIDGE",
+    )
+    tpl_b = ItemTemplate(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        name="Secret Milk Template",
+        domain="FOOD",
+    )
+    item_b = Item(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        container_id=container_b.id,
+        name="Secret Milk",
+        domain="FOOD",
+        item_metadata={"expiry_date": "2025-01-01"},
+    )
+    recipe_b = Recipe(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        title="Secret Pancakes",
+        base_servings=4,
+        prep_minutes=15,
+    )
+    entry_b = MealPlanEntry(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        planned_date="2026-12-20",
+        meal_slot="DINNER",
+        recipe_id=recipe_b.id,
+        servings=4,
+    )
+    proc_b = ProcurementItem(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        title="Secret Butter",
+        status="PLANNED",
+    )
+    task_def_b = TaskDefinition(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        title="Secret Task B",
+    )
+    inst_b = TaskInstance(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        task_def_id=task_def_b.id,
+        status="OPEN",
+    )
+    media_b = MediaAttachment(
+        id=uuid.uuid4(),
+        space_id=space_b.id,
+        container_id=container_b.id,
+        media_kind="IMAGE",
+        mime_type="image/webp",
+        byte_size=123,
+        storage_relpath="secret/b.webp",
+        thumb_relpath="secret/b_thumb.webp",
+    )
+    db_session.add_all(
+        [space_b, container_b, tpl_b, item_b, recipe_b, entry_b, proc_b, task_def_b, inst_b, media_b]
+    )
+    db_session.commit()
+
+    # 1. Space-B URL guard: every resource family rejects Space A actor with 404
+    space_b_requests: list[tuple[str, str, dict | None]] = [
+        ("GET", f"/api/spaces/{space_b.id}/events", None),
+        ("GET", f"/api/spaces/{space_b.id}/media?container_id={container_b.id}", None),
+        ("GET", f"/api/spaces/{space_b.id}/media/{media_b.id}/content", None),
+        ("GET", f"/api/spaces/{space_b.id}/media/{media_b.id}/thumbnail", None),
+        ("PATCH", f"/api/spaces/{space_b.id}/media/{media_b.id}/primary", {}),
+        ("DELETE", f"/api/spaces/{space_b.id}/media/{media_b.id}", None),
+        ("GET", f"/api/spaces/{space_b.id}/food/overview", None),
+        ("POST", f"/api/spaces/{space_b.id}/food/items/{item_b.id}/open", {}),
+        ("GET", f"/api/spaces/{space_b.id}/recipes", None),
+        ("GET", f"/api/spaces/{space_b.id}/recipes/{recipe_b.id}", None),
+        ("GET", f"/api/spaces/{space_b.id}/meal-plan", None),
+        ("PATCH", f"/api/spaces/{space_b.id}/meal-plan/{entry_b.id}", {"notes": "x"}),
+        ("GET", f"/api/spaces/{space_b.id}/procurement", None),
+        ("PATCH", f"/api/spaces/{space_b.id}/procurement/{proc_b.id}", {"title": "Hijack"}),
+        ("GET", f"/api/spaces/{space_b.id}/tasks/definitions", None),
+        ("GET", f"/api/tasks/definitions?space_id={space_b.id}", None),
+        ("GET", f"/api/spaces/{space_b.id}/tasks/instances", None),
+        ("GET", f"/api/tasks/instances?space_id={space_b.id}", None),
+        ("GET", f"/api/spaces/{space_b.id}/rewards/summary", None),
+        ("GET", f"/api/rewards/summary?space_id={space_b.id}", None),
+        ("GET", f"/api/spaces/{space_b.id}/quests", None),
+        ("GET", f"/api/spaces/{space_b.id}/item-templates", None),
+        ("PATCH", f"/api/spaces/{space_b.id}/item-templates/{tpl_b.id}", {"name": "Hijack"}),
+        ("GET", f"/api/spaces/{space_b.id}/lifecycle/alerts", None),
+        ("GET", f"/api/spaces/{space_b.id}/modules", None),
+        ("PATCH", f"/api/spaces/{space_b.id}/modules/food", {"enabled": False}),
+        ("GET", f"/api/spaces/{space_b.id}/items/search?q=Secret", None),
+    ]
+    for method, url, payload in space_b_requests:
+        res = client.open(url, method=method, headers=auth_headers, json=payload)
+        assert res.status_code == 404, f"Expected 404 for {method} {url}, got {res.status_code}: {res.get_data(as_text=True)}"
+        assert res.get_json()["error"] == "Space not found"
+
+    # 2. Cross-Space IDOR guard under Space-A URL with Space-B resource IDs
+    cross_space_idor_requests: list[tuple[str, str, dict | None]] = [
+        ("GET", f"/api/spaces/{sample_space.id}/containers/{container_b.id}", None),
+        ("PATCH", f"/api/spaces/{sample_space.id}/items/{item_b.id}", {"name": "Hijack"}),
+        ("GET", f"/api/spaces/{sample_space.id}/media/{media_b.id}/content", None),
+        ("DELETE", f"/api/spaces/{sample_space.id}/media/{media_b.id}", None),
+        ("POST", f"/api/spaces/{sample_space.id}/food/items/{item_b.id}/open", {}),
+        ("GET", f"/api/spaces/{sample_space.id}/recipes/{recipe_b.id}", None),
+        ("DELETE", f"/api/spaces/{sample_space.id}/meal-plan/{entry_b.id}", None),
+        ("PATCH", f"/api/spaces/{sample_space.id}/procurement/{proc_b.id}", {"title": "Hijack"}),
+        ("GET", f"/api/spaces/{sample_space.id}/tasks/definitions/{task_def_b.id}", None),
+        ("POST", f"/api/spaces/{sample_space.id}/tasks/instances/{inst_b.id}/skip", {}),
+        ("DELETE", f"/api/spaces/{sample_space.id}/item-templates/{tpl_b.id}", None),
+        ("POST", f"/api/spaces/{sample_space.id}/lifecycle/alerts/{item_b.id}/create-task", {}),
+    ]
+    for method, url, payload in cross_space_idor_requests:
+        res = client.open(url, method=method, headers=auth_headers, json=payload)
+        assert res.status_code == 404, f"Expected 404 for IDOR {method} {url}, got {res.status_code}: {res.get_data(as_text=True)}"
+
+    db_session.expire_all()
+    assert db_session.get(Item, item_b.id).name == "Secret Milk"
+    assert db_session.get(ProcurementItem, proc_b.id).title == "Secret Butter"
+    assert db_session.get(MediaAttachment, media_b.id) is not None
+    assert db_session.get(MealPlanEntry, entry_b.id) is not None
+    assert db_session.get(ItemTemplate, tpl_b.id) is not None
+    assert db_session.get(TaskInstance, inst_b.id).status == "OPEN"
+
+
+def test_space_scoping_helpers_and_mixin_enforce_space_boundary(
+    db_session: Session,
+    sample_space: Space,
+):
+    """Central Space-scoping helpers and SpaceScopedMixin isolate queries to active space_id."""
+    space_b = Space(id=uuid.uuid4(), name="Helper Scope Space B")
+    c_a = Container(id=uuid.uuid4(), space_id=sample_space.id, name="Box A", container_type="BOX")
+    c_b = Container(id=uuid.uuid4(), space_id=space_b.id, name="Box B", container_type="BOX")
+    db_session.add_all([space_b, c_a, c_b])
+    db_session.commit()
+
+    rows_via_helper = db_session.execute(space_scoped_select(Container, sample_space.id)).scalars().all()
+    assert {r.id for r in rows_via_helper} == {c_a.id}
+
+    rows_via_mixin = db_session.execute(Container.for_space(sample_space.id)).scalars().all()
+    assert {r.id for r in rows_via_mixin} == {c_a.id}
+
+    assert get_space_entity(db_session, Container, sample_space.id, c_a.id) is not None
+    assert get_space_entity(db_session, Container, sample_space.id, c_b.id) is None
+
+    with pytest.raises(LookupError):
+        require_space_entity(db_session, Container, sample_space.id, c_b.id)
+
+    with pytest.raises(KeyError):
+        require_space_entity(db_session, Container, sample_space.id, c_b.id, error_factory=KeyError)
+
+    with pytest.raises(TypeError):
+        space_scoped_select(Space, sample_space.id)
+
+
+def test_alembic_check_zero_model_drift(tmp_path: Path):
+    """Alembic upgrade + alembic check confirms split app/models/ package matches migrations 001-010."""
+    project_root = Path(__file__).resolve().parents[1]
+    cfg = Config(str(project_root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(project_root / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{(tmp_path / 'drift_check.db').as_posix()}")
+
+    command.upgrade(cfg, "head")
+    command.check(cfg)

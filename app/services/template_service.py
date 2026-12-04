@@ -7,8 +7,8 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Item, ItemTemplate
-from app.schemas import (
+from app.models.inventory import Container, Item, ItemTemplate
+from app.schemas.inventory import (
     ItemTemplateCreate,
     ItemTemplateOut,
     ItemTemplateSeedOut,
@@ -506,6 +506,7 @@ def seed_default_item_templates(
     space_id: uuid.UUID,
     actor_id: uuid.UUID,
     domain: str | None = None,
+    allowed_domains: set[str] | None = None,
 ) -> ItemTemplateSeedOut:
     existing_names = {
         n.strip().lower()
@@ -523,6 +524,9 @@ def seed_default_item_templates(
         candidates = [spec for spec in DEFAULT_STARTER_TEMPLATES if spec["domain"] == target_domain]
     else:
         candidates = list(DEFAULT_STARTER_TEMPLATES)
+
+    if allowed_domains is not None:
+        candidates = [spec for spec in candidates if spec["domain"] in allowed_domains]
 
     created_count = 0
     skipped_count = 0
@@ -560,6 +564,8 @@ def seed_default_item_templates(
     )
 
     all_templates = list_item_templates(session, space_id)
+    if allowed_domains is not None:
+        all_templates = [t for t in all_templates if t.domain in allowed_domains]
     return ItemTemplateSeedOut(
         created_count=created_count,
         skipped_count=skipped_count,

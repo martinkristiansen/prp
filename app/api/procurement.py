@@ -6,9 +6,10 @@ from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
-from app.api.auth import authorize_space_access
+from app.core.authorization import authorize_space_access
+from app.core.module_registry import register_blueprint_module_guard
 from app.database import get_db_session
-from app.schemas import (
+from app.schemas.procurement import (
     CompleteTripRequest,
     ProcurementItemCreate,
     ProcurementItemUpdate,
@@ -27,6 +28,7 @@ from app.services.procurement_service import (
 )
 
 procurement_bp = Blueprint("procurement", __name__)
+register_blueprint_module_guard(procurement_bp, "procurement")
 
 
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement", methods=["GET"])

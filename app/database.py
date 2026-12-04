@@ -158,6 +158,9 @@ def bootstrap_production_database(
             )
             session.add(init_event)
 
+        from app.core.module_registry import seed_default_space_modules
+        seed_default_space_modules(session, space.id)
+
         session.commit()
 
         return {
@@ -579,6 +582,9 @@ def bootstrap_database(
                     actor_id=None,
                     spawn_initial_instances=True,
                 )
+
+        from app.core.module_registry import seed_default_space_modules
+        seed_default_space_modules(session, space.id)
 
         session.commit()
 
