@@ -19,12 +19,13 @@ import { CreateItemPayload, ItemDomain, ItemTemplate, PrecisionLevel } from '../
 import { fetchItemTemplates, seedItemTemplates } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
+import { MediaCaptureControl } from './MediaCaptureControl';
 import { useI18n } from '../i18n/I18nContext';
 
 interface AddItemModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (payload: CreateItemPayload) => Promise<void>;
+  onSubmit: (payload: CreateItemPayload, pendingPhoto?: File | null) => Promise<void>;
   onSubmitBatch?: (items: CreateItemPayload[]) => Promise<void>;
   containerName: string;
   containerPath?: string;
@@ -107,6 +108,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [templates, setTemplates] = useState<ItemTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isSeedingTemplates, setIsSeedingTemplates] = useState(false);
+  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const batchTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -134,6 +136,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setIsSubmitting(false);
     setSessionAddedCount(0);
     setLastAddedItemName(null);
+    setPendingPhoto(null);
     submittingRef.current = false;
   }, [resetAdvancedFields]);
 
@@ -362,17 +365,21 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setError(null);
 
     try {
-      await onSubmit({
-        name: trimmedName,
-        domain,
-        template_id: selectedTemplateId || null,
-        precision_level: precisionLevel,
-        quantity: rawQuantity,
-        unit: trimmedUnit,
-        status,
-        tags: parsedTags,
-        item_metadata: parsedMetadata,
-      });
+      await onSubmit(
+        {
+          name: trimmedName,
+          domain,
+          template_id: selectedTemplateId || null,
+          precision_level: precisionLevel,
+          quantity: rawQuantity,
+          unit: trimmedUnit,
+          status,
+          tags: parsedTags,
+          item_metadata: parsedMetadata,
+        },
+        pendingPhoto
+      );
+      setPendingPhoto(null);
 
       if (addAnother) {
         setName('');
@@ -420,12 +427,12 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 dark:bg-slate-950/70 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 dark:bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-item-modal-title"
     >
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -660,6 +667,15 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                 Tip: Prefix a line with <code className="font-mono text-indigo-600 dark:text-indigo-400">4x </code> to set custom quantity for that line. Shared tags/status below apply to all lines.
               </p>
             </div>
+          )}
+
+          {/* Queued Photo Capture (single mode, PRP-CAP-023B) */}
+          {captureMode === 'single' && spaceId && (
+            <MediaCaptureControl
+              spaceId={spaceId}
+              pendingFile={pendingPhoto}
+              onPendingFileChange={setPendingPhoto}
+            />
           )}
 
           {/* Defaults Summary & Progressive Disclosure Toggle for Advanced Properties */}

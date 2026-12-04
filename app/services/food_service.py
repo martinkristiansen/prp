@@ -23,6 +23,7 @@ from app.schemas import (
     FoodWasteRequest,
 )
 from app.services.event_service import emit_event
+from app.services.media_service import build_primary_media_maps
 from app.services.lifecycle_service import (
     INACTIVE_ALERT_STATUSES,
     classify_days_severity,
@@ -297,6 +298,15 @@ def get_food_overview(
     raw_items.sort(key=fefo_sort_key)
 
     lot_outs = [_to_food_lot_out(it, container_map, template_map, ref_today) for it in raw_items]
+    item_media_map = build_primary_media_maps(
+        session, space_id, item_ids=[lot.id for lot in lot_outs]
+    )["items"]
+    for lot in lot_outs:
+        info = item_media_map.get(lot.id)
+        if info:
+            lot.primary_media_id = info["primary_media_id"]
+            lot.thumbnail_url = info["thumbnail_url"]
+            lot.image_url = info["image_url"]
 
     if q and q.strip():
         needle = q.strip().lower()

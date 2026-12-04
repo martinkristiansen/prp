@@ -43,6 +43,7 @@ from app.schemas import (
     ShopMissingResponseOut,
 )
 from app.services.event_service import emit_event
+from app.services.media_service import build_primary_media_maps
 from app.services.food_service import (
     KITCHEN_CONTAINER_NAMES,
     compute_aggregate_ingredient_stock,
@@ -597,6 +598,15 @@ def list_recipes(
                 r.title.lower(),
             )
         )
+    recipe_media = build_primary_media_maps(
+        session, space_id, recipe_ids=[r.id for r in evaluated]
+    )["recipes"]
+    for out in evaluated:
+        info = recipe_media.get(out.id)
+        if info:
+            out.primary_media_id = info["primary_media_id"]
+            out.thumbnail_url = info["thumbnail_url"]
+            out.image_url = info["image_url"]
     return evaluated
 
 
@@ -615,7 +625,13 @@ def get_recipe(
         raise RecipeNotFoundError("Recipe not found in this space")
     active_items = _load_active_food_candidates(session, space_id)
     template_map = _load_template_map(session, space_id)
-    return evaluate_recipe(recipe, active_items, template_map, servings=servings)
+    out = evaluate_recipe(recipe, active_items, template_map, servings=servings)
+    info = build_primary_media_maps(session, space_id, recipe_ids=[recipe.id])["recipes"].get(recipe.id)
+    if info:
+        out.primary_media_id = info["primary_media_id"]
+        out.thumbnail_url = info["thumbnail_url"]
+        out.image_url = info["image_url"]
+    return out
 
 
 def create_recipe(

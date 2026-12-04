@@ -2,9 +2,9 @@
 
 PRP is a self-hosted, modular resource management application for individuals, households and shared spaces. It helps users understand what they have, where it is, what needs to be done and how to do it — without requiring a complete inventory before the application becomes useful.
 
-The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into **task and knowledge management**, **procurement and restock**, **food inventory, recipes and meal planning**, and **proactive lifecycle alerts** across four primary modules (`Inventory`, `Tasks & KCS`, `Shopping / Procurement`, and `Food & Shelf Life`).
+The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into a **Home & Today** operational overview, **inventory & containers**, **food inventory, recipes & meal planning**, **tasks & KCS knowledge**, and **procurement & restock** with **proactive lifecycle alerts** across five primary modules (`Home & Today`, `Inventory & Boxes`, `Food & Shelf Life`, `Tasks & KCS`, and `Shopping / Procurement`) and multi-Space start-from-scratch onboarding.
 
-**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-01 (`173` automated backend regression tests). Production deployment and real-world usage validation remain separate acceptance gates.
+**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-03 (`184` automated backend regression tests). Production deployment and real-world usage validation remain separate acceptance gates.
 
 ![PRP inventory dashboard](screenshots/01_initial_dashboard.png)
 
@@ -20,6 +20,7 @@ The project began with **Find My Stuff**, an inventory and location-management M
 - Global search, location paths and navigation to matching resources.
 - Drag-and-drop movement and guided placement (`Plasser i` / `Vis alt`) of items and containers, with compatibility filtering, machine-readable validation error codes and circular hierarchy protection.
 - Structured metadata, category icons, quantities, lifecycle status and documentation links.
+- Space-isolated photo capture (`JPEG`/`PNG`/`WEBP`/`GIF` converted server-side via `Pillow` to EXIF/GPS-stripped WebP + `160×160` thumbnails), row/card thumbnails and lightbox preview on items, containers and recipes.
 - Global and context-scoped activity history.
 
 ### Tasks & Knowledge
@@ -51,7 +52,7 @@ The project began with **Find My Stuff**, an inventory and location-management M
 
 - Shared proactive lifecycle alerts (`expiry_date`, `warranty_until`, `next_service_date`) across assets, consumables and food, with idempotent one-click follow-up task creation.
 - Bidirectional navigation between inventory and tasks, including location-specific tasks and low-stock resource warnings.
-- Shared identity, activity feed and rewards panel across modules.
+- Shared identity, activity feed, rewards panel (with optional, hideable Data Quality Quests) and bilingual `NO` / `EN` interface with unified **Home & Today** overview and mobile bottom-sheet drawers.
 - Space-scoped authorization and role-based access control.
 - Home Assistant import with preview and configurable trusted endpoints.
 
@@ -74,7 +75,7 @@ PRP is a modular monolith with a React single-page application, a Flask REST API
 flowchart TD
     U["Browser / React SPA"] --> A["Flask REST API"]
     A --> B["Authentication and space-scoped authorization"]
-    B --> I["Inventory & item templates"]
+    B --> I["Inventory, templates & media"]
     B --> T["Tasks and knowledge"]
     B --> P["Procurement and restock"]
     B --> F["Food and shelf life"]
@@ -100,7 +101,7 @@ flowchart TD
     R --> D
 ```
 
-The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `ItemTemplate`, `Recipe`, `RecipeIngredient`, `MealPlanEntry`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
+The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `ItemTemplate`, `MediaAttachment`, `Recipe`, `RecipeIngredient`, `MealPlanEntry`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
 
 A `Space` defines the shared resource and authorization context. Containers represent locations; items represent physical resources classified by domain (`ASSET`, `CONSUMABLE`, `FOOD`). Shared transactional services (`inventory_service` and `unit_service`) normalize units and keep stock updates, lot splits and restock triggers consistent across modules. Task definitions describe reusable work and can reference containers, assets or generic ingredients/templates resolved at runtime with FEFO. Task instances represent concrete executions. Events and reward entries provide append-only history alongside the current relational state.
 
@@ -109,7 +110,7 @@ A `Space` defines the shared resource and authorization context. Containers repr
 | Layer | Technology |
 | --- | --- |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, Lucide |
-| Backend | Python 3.12+, Flask, Pydantic v2, SQLAlchemy 2 |
+| Backend | Python 3.12+, Flask, Pydantic v2, SQLAlchemy 2, Pillow |
 | Database | SQLite for local development; PostgreSQL 16 in Docker Compose |
 | Schema migrations | Alembic |
 | Testing | pytest, browser workflow scripts using Playwright |
@@ -218,6 +219,7 @@ Use [`.env.example`](.env.example) for development and [`.env.production.example
 | `DEFAULT_SPACE_ID` | Default Space identifier |
 | `PRP_HA_TRUSTED_ENDPOINTS` | Explicitly trusted Home Assistant endpoints |
 | `PRP_ALLOW_PRIVATE_HA` | Controls access to private-network Home Assistant endpoints |
+| `PRP_UPLOADS_DIR` | Directory for space-isolated WebP media and thumbnails (defaults to `./uploads` locally and `/data/uploads` in production) |
 
 ## Tests and development checks
 
@@ -243,9 +245,9 @@ The [CI workflow](.github/workflows/ci.yml) runs both checks. Browser workflow s
 
 The documented deployment uses Proxmox LXC containers, Caddy as the reverse proxy and Authentik for forward authentication. The production Compose stack includes:
 
-- `prp-app`: Gunicorn serving the Flask API and compiled React frontend on port 8000.
-- `postgres`: PostgreSQL on an internal Docker network with persistent storage.
-- `prp-backup`: periodic compressed PostgreSQL dumps with configurable retention (daily and 14 days by default).
+- `prp-app`: Gunicorn serving the Flask API and compiled React frontend on port 8000, with the persistent `prp_uploads_data` volume mounted at `/data/uploads` for space-isolated WebP media and thumbnails.
+- `postgres`: PostgreSQL on an internal Docker network with persistent storage (`prp_postgres_data`).
+- `prp-backup`: periodic compressed PostgreSQL dumps with configurable retention (daily and 14 days by default). Back up the `prp_uploads_data` volume alongside `pg_dump` (or via Proxmox LXC/PBS snapshots) so uploaded images are preserved with database records.
 
 After completing the identity provider, network and environment configuration in the [Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md), start the stack with:
 
@@ -266,14 +268,15 @@ The production entrypoint waits for PostgreSQL, applies `alembic upgrade head`, 
 ├── .github/workflows/ci.yml  # Automated checks
 ├── app/
 │   ├── api/                  # REST endpoints and authorization
-│   ├── services/             # Inventory, unit, task, procurement, food, lifecycle, template and import logic
+│   ├── services/             # Inventory, unit, task, procurement, food, lifecycle, template, media, quest and import logic
 │   ├── models.py             # SQLAlchemy domain models
 │   ├── schemas.py            # Pydantic payload validation
 │   ├── database.py           # Database setup and bootstrap
 │   └── database_safety.py    # Database safety checks
 ├── frontend/src/
 │   ├── api/                  # HTTP clients
-│   ├── components/           # Inventory, tasks, procurement, food and shared UI
+│   ├── components/           # Home/Today, inventory, tasks, procurement, food and shared UI
+│   ├── i18n/                 # Bilingual NO / EN translations and locale context
 │   ├── types/                # Frontend domain types
 │   ├── utils/                # UI and hierarchy helpers
 │   └── App.tsx               # Application coordination
@@ -300,15 +303,19 @@ Start with the product principles and architecture rules before changing the dom
 | [`app/__init__.py`](app/__init__.py) | Application factory, middleware and blueprint registration |
 | [`app/models.py`](app/models.py) | Domain relationships and persistence |
 | [`app/api/auth.py`](app/api/auth.py) | Identity and authorization boundaries |
+| [`app/api/spaces.py`](app/api/spaces.py) | Multi-space listing and start-from-scratch empty Space creation |
 | [`app/api/items.py`](app/api/items.py) | Inventory operations, domain search filtering and capture workflow |
 | [`app/services/inventory_service.py`](app/services/inventory_service.py) | Shared transactional item mutations, placement checks and unit-aware stock updates |
+| [`app/services/media_service.py`](app/services/media_service.py) | Space-isolated image upload, Pillow EXIF/GPS stripping, WebP/thumbnail conversion and safe path resolution |
+| [`app/services/quest_service.py`](app/services/quest_service.py) | Optional, idempotent Data Quality Quests integrated with append-only `RewardLedger` |
 | [`app/services/task_service.py`](app/services/task_service.py) | Task execution, generic FEFO resource deduction, recurrence, chaining and rewards |
 | [`app/services/procurement_service.py`](app/services/procurement_service.py) | Shopping trips, receipt routing and idempotent restock suggestions |
 | [`app/services/food_service.py`](app/services/food_service.py) | Ingredient grouping, FEFO consumption, precision levels, waste and allergen safety |
 | [`app/services/recipe_service.py`](app/services/recipe_service.py) | Recipes, serving scaling, allergen filtering, meal plan shopping bridge and cooking |
 | [`app/services/lifecycle_service.py`](app/services/lifecycle_service.py) | Shared expiry, warranty and service alerts with one-click task creation |
 | [`app/services/ha_importer.py`](app/services/ha_importer.py) | Home Assistant import logic |
-| [`frontend/src/App.tsx`](frontend/src/App.tsx) | Shared frontend state and cross-module navigation |
+| [`frontend/src/App.tsx`](frontend/src/App.tsx) | Shared frontend state, 5-tab navigation, mobile drawers and cross-module coordination |
+| [`frontend/src/components/TodayView.tsx`](frontend/src/components/TodayView.tsx) | Calm daily overview and start-from-scratch onboarding entry point |
 | [`tests/`](tests/) | Regression, authorization and workflow expectations |
 
 ### Development invariants
@@ -337,7 +344,7 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 | [Release baseline v0.1.0-rc.1](docs/RELEASE_BASELINE_v0.1.0-rc.1.md) | Historical reference baseline |
 | [Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) | Deployment, configuration and operations |
 
-Future capabilities include two UX and interface consolidation epics (`EPIC UX-1` & `EPIC UX-2` — unified daily overview, calmer row actions, scalable navigation, mobile bottom sheets and image capture), personal resource economy foundations — commitments, asset TCO and acquisition planning (EPIC 6), private event visibility in shared spaces, staged slot and containment modeling (`ADR-0002`), PDF/document uploads, receipt/CSV observation staging, and broader integrations (`ADR-0001`). These are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
+Future capabilities include personal resource economy foundations — private event visibility in shared spaces (`PRP-CAP-035`), commitments, asset TCO and acquisition planning (`EPIC 6`), staged slot and containment modeling (`ADR-0002`), PDF/document uploads (`PRP-CAP-024B`), receipt/CSV observation staging, and broader integrations (`ADR-0001`). Both UX consolidation phases (`EPIC UX-1` and `EPIC UX-2` — calm daily overview, `NO`/`EN` UI, start-from-scratch Spaces, mobile bottom sheets, 1-tap stock confirmation, space-isolated photo capture/thumbnails and optional Data Quality Quests) are implemented in code and verified locally. These future capabilities are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
 
 The current backlog is the primary reference for capability status; historical release documents describe earlier baselines. A successful build or test suite does not replace household dogfooding, multi-user validation or operational acceptance.
 

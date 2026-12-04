@@ -15,6 +15,8 @@ import {
   ShoppingCart,
   Utensils,
   Home,
+  MapPin,
+  ChevronDown,
 } from 'lucide-react';
 import {
   ContainerTree as ContainerTreeNode,
@@ -152,6 +154,7 @@ export const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isAddRootOpen, setIsAddRootOpen] = useState(false);
+  const [isMobileTreeOpen, setIsMobileTreeOpen] = useState(false);
   const [isHAImportOpen, setIsHAImportOpen] = useState(false);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
@@ -222,11 +225,13 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsGlobalSearchOpen((prev) => !prev);
+      } else if (e.key === 'Escape' && isMobileTreeOpen) {
+        setIsMobileTreeOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isMobileTreeOpen]);
 
   const triggerItemHighlight = useCallback((itemId: string) => {
     if (highlightTimerRef.current !== null) {
@@ -481,11 +486,13 @@ export const App: React.FC = () => {
       setSelectedItem(null);
     }
     setSelectedContainerId(container.id);
+    setIsMobileTreeOpen(false);
   };
 
   const handleSelectRoot = () => {
     setSelectedItem(null);
     setSelectedContainerId(null);
+    setIsMobileTreeOpen(false);
   };
 
   const handleRefresh = useCallback(
@@ -995,8 +1002,8 @@ export const App: React.FC = () => {
           </main>
         ) : activeModule === 'inventory' ? (
           <>
-            {/* Left Sidebar: Container Tree */}
-            <aside className="w-72 sm:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-colors">
+            {/* Desktop Left Sidebar: Container Tree (hidden on mobile in favor of bottom sheet) */}
+            <aside className="hidden md:flex w-72 lg:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex-col shrink-0 transition-colors">
               <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
@@ -1040,9 +1047,37 @@ export const App: React.FC = () => {
               </div>
             </aside>
 
-            {/* Center Main Panel: Container Details & Items */}
-            <main className="flex-1 bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
-              <ContainerDetail
+            {/* Center Main Panel: Mobile Location Bar + Container Details & Items */}
+            <main className="flex-1 flex flex-col bg-slate-50/70 dark:bg-slate-950 overflow-hidden transition-colors">
+              <div className="md:hidden px-3 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsMobileTreeOpen(true)}
+                  data-testid="mobile-location-sheet-btn"
+                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">
+                      {selectedDetail?.name || t.mobile.locationsSheetTitle}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 shrink-0">
+                    <span>{t.mobile.locationsBtn}</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAddRootOpen(true)}
+                  aria-label={t.inventory.newRoot}
+                  className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center justify-center shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-hidden">
+                <ContainerDetail
                 container={selectedDetail}
                 isLoading={isDetailLoading}
                 onSelectSubContainer={(id) => {
@@ -1073,6 +1108,7 @@ export const App: React.FC = () => {
                 onSeedRecipes={handleSeedRecipesStarter}
                 onSeedTasks={handleSeedCatalog}
               />
+              </div>
             </main>
           </>
         ) : activeModule === 'food' ? (
@@ -1118,6 +1154,17 @@ export const App: React.FC = () => {
           </main>
         )}
 
+        {(isRewardsOpen || isActivityOpen) && (
+          <div
+            onClick={() => {
+              setIsRewardsOpen(false);
+              setIsActivityOpen(false);
+            }}
+            className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs lg:hidden"
+            aria-hidden="true"
+          />
+        )}
+
         {isRewardsOpen && (
           <RewardsPanel
             spaceId={spaceId}
@@ -1125,10 +1172,17 @@ export const App: React.FC = () => {
             currentUser={currentUser}
             isLoading={isRewardsLoading}
             canRedeem={canWrite}
+            refreshTrigger={activityRefreshCounter + taskRefreshCounter + foodRefreshCounter}
             onRefresh={() => loadRewards(spaceId)}
             onClose={() => setIsRewardsOpen(false)}
             onShowToast={showToast}
             onRewardRedeemed={handleRewardRedeemed}
+            onNavigateModule={(mod) => {
+              setActiveModule(mod);
+              if (!isWideViewport()) {
+                setIsRewardsOpen(false);
+              }
+            }}
           />
         )}
 
@@ -1144,6 +1198,7 @@ export const App: React.FC = () => {
             }}
             allContainers={allContainers}
             refreshTrigger={activityRefreshCounter}
+            onClose={() => setIsActivityOpen(false)}
           />
         )}
       </div>
@@ -1279,6 +1334,78 @@ export const App: React.FC = () => {
         onClose={() => setIsCreateSpaceOpen(false)}
         onCreateSpace={handleCreateSpace}
       />
+
+      {/* Mobile Bottom Sheet for Container Tree Navigation (PRP-UX-005) */}
+      {isMobileTreeOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.mobile.locationsSheetTitle}
+          data-testid="mobile-container-tree-sheet"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsMobileTreeOpen(false);
+          }}
+          className="md:hidden fixed inset-0 z-50 flex items-end bg-slate-950/60 backdrop-blur-xs"
+        >
+          <div className="w-full max-h-[82vh] rounded-t-2xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden">
+            <div className="flex justify-center pt-2 pb-1">
+              <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+            <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {t.mobile.locationsSheetTitle}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileTreeOpen(false);
+                    setIsAddRootOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t.inventory.newRoot}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileTreeOpen(false)}
+                  aria-label={t.common.close}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-3 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder={t.inventory.filterContainers}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100"
+                />
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-1">
+              <ContainerTree
+                tree={filteredTree}
+                selectedContainerId={selectedContainerId}
+                onSelectContainer={handleSelectContainer}
+                onSelectRoot={handleSelectRoot}
+                isLoading={isTreeLoading}
+                activeDrag={activeDrag}
+                allContainers={allContainers}
+                onDragStartEntity={(payload) => setActiveDrag(payload)}
+                onDragEndEntity={() => setActiveDrag(null)}
+                onDropMove={handleDropMove}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

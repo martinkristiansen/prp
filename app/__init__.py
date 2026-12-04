@@ -15,6 +15,8 @@ from app.api.templates import templates_bp
 from app.api.lifecycle import lifecycle_bp
 from app.api.food import food_bp
 from app.api.recipes import recipes_bp
+from app.api.media import media_bp
+from app.api.quests import quests_bp
 
 __version__ = "0.1.0"
 
@@ -28,9 +30,14 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     # Default configurations
     app.config["JSON_SORT_KEYS"] = False
+    app.config.setdefault("MAX_CONTENT_LENGTH", 12 * 1024 * 1024)
 
     if test_config:
         app.config.update(test_config)
+
+    @app.errorhandler(413)
+    def handle_request_entity_too_large(_err):
+        return jsonify({"error": "File exceeds maximum allowed upload size (10 MB)"}), 413
 
     from urllib.parse import urlparse
 
@@ -158,6 +165,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(lifecycle_bp)
     app.register_blueprint(food_bp)
     app.register_blueprint(recipes_bp)
+    app.register_blueprint(media_bp)
+    app.register_blueprint(quests_bp)
 
     # Healthcheck endpoint
     @app.route("/health", methods=["GET"])

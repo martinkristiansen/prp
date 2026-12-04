@@ -61,6 +61,7 @@ import { FoodWasteModal } from './FoodWasteModal';
 import { RecipeModal } from './RecipeModal';
 import { CookRecipeModal } from './CookRecipeModal';
 import { MealPlanEntryModal } from './MealPlanEntryModal';
+import { ImageLightboxModal } from './ImageLightboxModal';
 import { ModuleHeader } from './ui/ModuleHeader';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { useI18n } from '../i18n/I18nContext';
@@ -266,6 +267,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
   // Modals (UX-2)
   const [editingLot, setEditingLot] = useState<FoodLot | null>(null);
   const [wasteLot, setWasteLot] = useState<FoodLot | null>(null);
+  const [lightboxMedia, setLightboxMedia] = useState<{ src: string; alt: string } | null>(null);
 
   const quickInputRef = useRef<HTMLInputElement | null>(null);
   const quickSubmitRef = useRef<boolean>(false);
@@ -766,47 +768,83 @@ export const FoodView: React.FC<FoodViewProps> = ({
             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-lime-300 dark:hover:border-lime-700'
         }`}
       >
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
-              {lot.name}
-            </span>
-            <span
-              data-testid={`food-lot-qty-${lot.id}`}
-              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${precBadge.cls}`}
+        <div className="flex items-start gap-3 min-w-0">
+          {lot.thumbnail_url && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxMedia({
+                  src: lot.image_url || lot.thumbnail_url!,
+                  alt: lot.name,
+                });
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              title={t.media.lightboxTitle}
+              className="shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
             >
-              {precBadge.label}
-            </span>
-            {lot.opened && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                Åpnet{lot.opened_at ? ` (${lot.opened_at})` : ''}
+              <img
+                src={lot.thumbnail_url}
+                alt={lot.name}
+                data-testid={`food-lot-thumbnail-${lot.id}`}
+                className="w-10 h-10 object-cover"
+              />
+            </button>
+          )}
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                {lot.name}
               </span>
-            )}
-            {expBadge && (
               <span
-                className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${expBadge.cls}`}
+                data-testid={`food-lot-qty-${lot.id}`}
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${precBadge.cls}`}
               >
-                <Calendar className="w-3 h-3" />
-                {expBadge.text}
+                {precBadge.label}
               </span>
-            )}
-            {renderAllergenBadge(lot.allergen_state, lot.allergens, t.food)}
-          </div>
+              {lot.opened && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                  Åpnet{lot.opened_at ? ` (${lot.opened_at})` : ''}
+                </span>
+              )}
+              {expBadge && (
+                <span
+                  className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${expBadge.cls}`}
+                >
+                  <Calendar className="w-3 h-3" />
+                  {expBadge.text}
+                </span>
+              )}
+              {renderAllergenBadge(lot.allergen_state, lot.allergens, t.food)}
+            </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-slate-400" />
-              {lot.container_path}
-            </span>
-            <span className="text-slate-400 dark:text-slate-500 hidden md:inline">
-              {t.common.doubleClickToEdit}
-            </span>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-slate-400" />
+                {lot.container_path}
+              </span>
+              <span className="text-slate-400 dark:text-slate-500 hidden md:inline">
+                {t.common.doubleClickToEdit}
+              </span>
+            </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
           {canWrite && (
             <>
+              {lot.precision_level !== 'CONFIRMED' && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handlePrecisionChange(lot, 'CONFIRMED')}
+                  data-testid={`food-confirm-stock-btn-${lot.id}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[36px] sm:min-h-0 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{t.mobile.confirmStock}</span>
+                </button>
+              )}
               <select
                 aria-label={`Presisjon for ${lot.name}`}
                 data-testid={`food-precision-select-${lot.id}`}
@@ -1378,11 +1416,34 @@ export const FoodView: React.FC<FoodViewProps> = ({
                       className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-lime-400 dark:hover:border-lime-700 transition-all space-y-3 cursor-pointer"
                     >
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                              {recipe.title}
-                            </h3>
+                        <div className="flex items-start gap-3 min-w-0">
+                          {recipe.thumbnail_url && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLightboxMedia({
+                                  src: recipe.image_url || recipe.thumbnail_url!,
+                                  alt: recipe.title,
+                                });
+                              }}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              title={t.media.lightboxTitle}
+                              className="shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-lime-500 transition-all"
+                            >
+                              <img
+                                src={recipe.thumbnail_url}
+                                alt={recipe.title}
+                                data-testid={`recipe-thumbnail-${recipe.id}`}
+                                className="w-12 h-12 object-cover"
+                              />
+                            </button>
+                          )}
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                                {recipe.title}
+                              </h3>
                             {recipe.category && (
                               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                 {recipe.category}
@@ -1444,6 +1505,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
                               Dobbeltklikk for å redigere
                             </span>
                           </div>
+                        </div>
                         </div>
 
                         {/* Servings Stepper + Edit Button */}
@@ -1995,6 +2057,7 @@ export const FoodView: React.FC<FoodViewProps> = ({
         spaceId={spaceId}
         onShowToast={onShowToast}
         onTemplateCreated={onFoodActivity}
+        onMediaChanged={loadFoodData}
       />
 
       <FoodWasteModal
@@ -2056,6 +2119,12 @@ export const FoodView: React.FC<FoodViewProps> = ({
           await onFoodActivity?.();
         }}
         onShowToast={onShowToast}
+      />
+
+      <ImageLightboxModal
+        src={lightboxMedia?.src || null}
+        alt={lightboxMedia?.alt}
+        onClose={() => setLightboxMedia(null)}
       />
     </div>
   );

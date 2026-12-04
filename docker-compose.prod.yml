@@ -48,6 +48,9 @@ services:
       PRP_ALLOW_REMOTE_DEV: "0"
       PRP_ALLOW_PRIVATE_HA: ${PRP_ALLOW_PRIVATE_HA:-1}
       PRP_HA_TRUSTED_ENDPOINTS: ${PRP_HA_TRUSTED_ENDPOINTS:-}
+      PRP_UPLOADS_DIR: /data/uploads
+    volumes:
+      - prp_uploads_data:/data/uploads
     ports:
       - "${APP_BIND_IP:-0.0.0.0}:${APP_BIND_PORT:-8000}:8000"
     networks:
@@ -83,3 +86,4 @@ networks:
 
 volumes:
   prp_postgres_data:
+  prp_uploads_data:
