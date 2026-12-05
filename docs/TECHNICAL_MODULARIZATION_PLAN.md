@@ -3,7 +3,7 @@
 **Formål:** Gjennomføre en målrettet arkitektur- og kodeopprydding i Personal Resource Planner (PRP) før innføring av persondata (`MemberProfile`), utvidet flerbrukerstøtte og eventuelle fremtidige ERP-moduler. Planen legger til rette for at PRP fungerer optimalt både som et rent lokalt, selvhostet system og som en eventuell fremtidig flerbruker-/skytjeneste (SaaS eller driftet tjeneste).
 
 **Dato:** Desember 2026  
-**Status:** Under gjennomføring – Fase 1–4 fullført (pre-MemberProfile)
+**Status:** Fullført – Fase 1–5 verifisert (klar for MemberProfile-design)
 
 > **Vedtatte designvalg for Fase 1 (Desember 2026):**
 > - Valgfrie forretningsmoduler i `space_modules` er alle 5 modulene: `inventory`, `tasks`, `procurement`, `food` og `integrations` (alle aktivert som standard: `default_enabled = True`). Kjerneplattformen (`auth`, `spaces`, `events`, `media`, `search`) er alltid aktiv.
@@ -191,9 +191,11 @@ Planen er delt i fem avgrensede faser som kan merges løpende uten langlivede fe
 
 ### Fase 5: Verifisering og klargjøring for MemberProfile (estimert: 1 økt)
 
-- Full gjennomkjøring av backend-tester (`pytest`), TypeScript-typekontroll (`tsc --noEmit`), produksjonsbygg (`vite build`) og E2E-skript (`scripts/e2e_browser_test.py`).
-- Verifiser oppgradering mot kopi av produksjonsdata (migrasjon `010` + bakoverkompatibilitet).
-- Oppdater `.antigravity/rules.md` og `README.md` med de nye modulgrensene og kodereglene, slik at fremtidig AI-assistert og manuell utvikling automatisk følger ny struktur.
+- [x] Full gjennomkjøring av backend-tester (`pytest`), TypeScript-typekontroll (`tsc --noEmit`), produksjonsbygg (`vite build`) og E2E-skript (`scripts/e2e_browser_test.py`).
+- [x] Verifiser oppgradering mot kopi av produksjonsdata (migrasjon `010` + bakoverkompatibilitet).
+- [x] Oppdater `.antigravity/rules.md` og `README.md` med de nye modulgrensene og kodereglene, slik at fremtidig AI-assistert og manuell utvikling automatisk følger ny struktur.
+
+> **Verifikasjonsnotat (Fase 5):** `.antigravity/rules.md` og `README.md` er oppdatert med modulgrensene for backend og frontend, `space_modules`, `StorageBackend`, `ADR-0001` og PII-regler (`ADR-0003`). Migrasjon `003 -> 010_space_modules` er verifisert på en engangskopi av `prp_dev.db` uten feil (`20` Spaces, `58` items, `312` events, `100` backfillede `space_modules`-rader). Hele backend-testsuiten (`198 passed`), TypeScript + produksjonsbygg (`tsc && vite build`, `exit 0`) og den fulle Playwright E2E-suiten (`scripts/e2e_browser_test.py`: alle 12 nettlesersteg, 8 negativ-/sikkerhetstester, append-only hendelsestriggere og backup/restore, `exit 0`) passerte grønt.
 
 ---
 
@@ -205,8 +207,8 @@ Planen er delt i fem avgrensede faser som kan merges løpende uten langlivede fe
 - [x] Hendelsesloggen lagrer kun pseudonyme ID-er (`actor_id`), ingen persondata i klartekst.
 - [x] `media_service.py` bruker `StorageBackend`-abstraksjon og stripper EXIF-metadata fra opplastede bilder.
 - [x] De største frontend-komponentene (`FoodView`, `ContainerDetail`, `App`, `TaskBoardView`) er brutt ned i modulære feature-mapper.
-- [ ] Hele testsuiten (`pytest` + E2E) passerer grønt uten nye advarsler.
-- [ ] `.antigravity/rules.md` dokumenterer den nye modulstrukturen og reglene for `space_id`-scoping og PII.
+- [x] Hele testsuiten (`pytest` + E2E) passerer grønt uten nye advarsler.
+- [x] `.antigravity/rules.md` dokumenterer den nye modulstrukturen og reglene for `space_id`-scoping og PII.
 
 ---
 
