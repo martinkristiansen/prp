@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import BytesIO
 import uuid
 
 from flask import Blueprint, jsonify, make_response, request, send_file
@@ -14,7 +15,7 @@ from app.services.media_service import (
     delete_media_attachment,
     get_media_or_404,
     list_entity_media,
-    resolve_safe_storage_path,
+    read_media_bytes,
     set_primary_media,
     to_media_out,
 )
@@ -32,10 +33,13 @@ def _parse_optional_uuid(raw: str | None, field_name: str) -> uuid.UUID | None:
 
 
 def _send_webp_response(relpath: str):
-    disk_path = resolve_safe_storage_path(relpath)
-    if not disk_path.is_file():
+    try:
+        data = read_media_bytes(relpath)
+    except MediaNotFoundError:
         return jsonify({"error": "Media file missing on storage"}), 404
-    resp = make_response(send_file(disk_path, mimetype="image/webp"))
+    except MediaValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    resp = make_response(send_file(BytesIO(data), mimetype="image/webp"))
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Content-Security-Policy"] = "default-src 'none'"
     resp.headers["Cache-Control"] = "private, max-age=86400"

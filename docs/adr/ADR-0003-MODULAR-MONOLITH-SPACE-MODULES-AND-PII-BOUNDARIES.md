@@ -100,6 +100,8 @@ Funksjonaliteten deles i alltid-aktiv kjerneplattform og valgfrie forretningsmod
 
 - `app/core/module_registry.py` — sentralt modulregister, standardverdier og HTTP-vakter (`require_module_enabled`, `require_any_module_enabled`)
 - `app/core/auth.py` og `app/core/authorization.py` — proxy-autentisering (`get_current_actor`, `get_actor_id`), Space- og kapabilitetsautorisering (`authorize_space_access`, `ROLE_CAPABILITIES`), og Space-scoping-hjelpere (`space_scoped_select`, `get_space_entity`, `require_space_entity`)
+- `app/core/storage.py` og `app/services/media_service.py` — `StorageBackend`-grensesnitt (`LocalFilesystemStorage`, `InMemoryStorage`), filsystemfri media-tjeneste og EXIF/GPS-stripping
+- `app/services/event_service.py` — Space-isolerte, append-only hendelser med automatisk redaksjon av både hemmeligheter og person-PII (`SENSITIVE_KEY_PATTERNS`, `PII_KEY_PATTERNS`)
 - `app/models/identity.py` (`SpaceModule`, `VALID_SPACE_MODULES`, re-eksportert via `app/models/__init__.py`) — ORM-modell for per-Space modulkonfigurasjon
 - `app/schemas/` (`common.py`, `identity.py`, `events.py`, `media.py`, `inventory.py`, `tasks.py`, `procurement.py`, `food.py`, med re-eksport i `__init__.py`) — domeneoppdelte Pydantic-skjemaer
 - `app/api/tasks/`, `app/services/tasks/` og `app/services/recipes/` — oppdelte domene-pakker for oppgaver, belønning, oppskrifter og måltidsplan

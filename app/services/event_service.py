@@ -20,17 +20,55 @@ SENSITIVE_KEY_PATTERNS = {
     "refresh_token",
 }
 
+# Person-PII keys that must never be persisted in cleartext inside append-only Event payloads.
+# Matched by exact key or `_<pattern>` suffix so domain fields (e.g. `name`, `space_name`,
+# `store_name`, `owner_subject_id`, food lot `allergens`) remain intact.
+PII_KEY_PATTERNS = {
+    "email",
+    "user_email",
+    "actor_email",
+    "actor_name",
+    "user_name",
+    "username",
+    "full_name",
+    "display_name",
+    "first_name",
+    "last_name",
+    "phone",
+    "phone_number",
+    "mobile",
+    "street_address",
+    "home_address",
+    "birth_date",
+    "date_of_birth",
+    "national_id",
+    "ssn",
+    "personal_allergies",
+    "dietary_restrictions",
+    "medical_notes",
+}
+
+
+def is_redacted_payload_key(key: str) -> bool:
+    """Returns True if `key` represents a credential/secret or cleartext person-PII field."""
+    k_str = str(key).strip().lower()
+    if any(pattern in k_str for pattern in SENSITIVE_KEY_PATTERNS):
+        return True
+    if k_str in PII_KEY_PATTERNS:
+        return True
+    return any(k_str.endswith(f"_{pattern}") for pattern in PII_KEY_PATTERNS)
+
 
 def sanitize_payload(data: Any) -> Any:
     """
-    Recursively redacts sensitive token values or credentials from event payloads.
-    Guarantees that sensitive tokens or credentials are never exposed in event logs.
+    Recursively redacts sensitive credentials and cleartext person-PII keys from event payloads.
+    Guarantees that tokens, secrets, and personal contact/profile fields are never persisted
+    or exposed in append-only event logs (ADR-0003).
     """
     if isinstance(data, dict):
         cleaned: dict[str, Any] = {}
         for k, v in data.items():
-            k_str = str(k).lower()
-            if any(pattern in k_str for pattern in SENSITIVE_KEY_PATTERNS):
+            if is_redacted_payload_key(k):
                 cleaned[k] = "[REDACTED]"
             else:
                 cleaned[k] = sanitize_payload(v)

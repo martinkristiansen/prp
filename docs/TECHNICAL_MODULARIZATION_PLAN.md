@@ -3,7 +3,7 @@
 **Formål:** Gjennomføre en målrettet arkitektur- og kodeopprydding i Personal Resource Planner (PRP) før innføring av persondata (`MemberProfile`), utvidet flerbrukerstøtte og eventuelle fremtidige ERP-moduler. Planen legger til rette for at PRP fungerer optimalt både som et rent lokalt, selvhostet system og som en eventuell fremtidig flerbruker-/skytjeneste (SaaS eller driftet tjeneste).
 
 **Dato:** Desember 2026  
-**Status:** Under gjennomføring – Fase 1 og Fase 2 fullført (pre-MemberProfile)
+**Status:** Under gjennomføring – Fase 1–4 fullført (pre-MemberProfile)
 
 > **Vedtatte designvalg for Fase 1 (Desember 2026):**
 > - Valgfrie forretningsmoduler i `space_modules` er alle 5 modulene: `inventory`, `tasks`, `procurement`, `food` og `integrations` (alle aktivert som standard: `default_enabled = True`). Kjerneplattformen (`auth`, `spaces`, `events`, `media`, `search`) er alltid aktiv.
@@ -169,21 +169,25 @@ Planen er delt i fem avgrensede faser som kan merges løpende uten langlivede fe
 
 ### Fase 3: Infrastrukturadaptere og PII-hygiene (estimert: 1–2 økter)
 
-- Innfør `StorageBackend`-grensesnitt i `app/core/storage.py` og refaktorer `media_service.py` til å bruke det.
-- Verifiser/styrk EXIF/GPS-stripping ved bildeopplasting med tilhørende enhetstest.
-- Revider `event_service.py` og alle hendelsesutstedere for å sikre at ingen persondata (navn/e-post) skrives direkte i hendelses-payload.
-- Sjekk `ha_importer.py` og sørg for at integrasjonen er tydelig avgrenset som en valgfri modul (i tråd med `ADR-0001`).
+- [x] Innfør `StorageBackend`-grensesnitt i `app/core/storage.py` (`LocalFilesystemStorage`, `InMemoryStorage`, path-traversal-vakt og konfigurerbar `get_storage_backend`) og refaktorer `app/services/media_service.py` og `app/api/media.py` til å bruke det.
+- [x] Verifiser/styrk EXIF/GPS-stripping ved bildeopplasting med tilhørende enhetstest (GPS IFD `0x8825`, kamera/artist-tags, `exif`/`xmp`/`icc_profile` og korrekt EXIF-rotasjon).
+- [x] Revider `app/services/event_service.py` og alle hendelsesutstedere (`PII_KEY_PATTERNS` + statisk AST-regresjonstest) for å sikre at ingen persondata (navn/e-post/kontakt/helse) skrives direkte i hendelses-payload.
+- [x] Sjekk `app/services/ha_importer.py` og verifiser at integrasjonen er tydelig avgrenset som en valgfri modul (i tråd med `ADR-0001` og `integrations`-modulvakten).
+
+> **Verifikasjonsnotat (Fase 3):** `app/core/storage.py` er innført og koblet inn i `media_service.py` og `app/api/media.py` uten lokal filsystem-kobling i API-laget. 7 nye tester i `tests/test_phase3_infra_and_pii.py` verifiserer `LocalFilesystemStorage`, `InMemoryStorage` (ende-til-ende via Media-API uten disk), GPS/EXIF/orienterings-stripping, `sanitize_payload()`-PII-redaksjon, statisk AST-audit av alle `emit_event`-kall og `ADR-0001`-isolasjon for `ha_importer.py` (`198 passed`, `tsc && vite build` grønn).
 
 ### Fase 4: Frontend-modularisering og dekomponering (estimert: 3–4 økter)
 
-- Etabler `frontend/src/features/` og flytt domenespesifikke API-klienter, typer og komponenter modul for modul.
-- Slank `App.tsx` ved å trekke ut applikasjonsskall, navigasjon, globalt modal-register og modulbasert visningsstyring (slik at deaktiverte moduler ikke rendres i navigasjon eller søk).
-- Bryt ned de største enkeltkomponentene til mindre, testbare delkomponenter (mål: under ~300–400 linjer per komponent):
-  - `FoodView.tsx` (~100 KB) -> egne underkomponenter for matlager, utløpsvarsler, oppskriftsoversikt og måltidsplan.
-  - `ContainerDetail.tsx` (~64 KB) -> header/metadata, innholdsliste, undercontainere, oppgaveseksjon og hurtighandlinger.
-  - `TaskBoardView.tsx` (~53 KB) og `TaskDefinitionModal.tsx` (~49 KB) -> filterlinje, oppgavekort, seksjonskomponenter i modal.
-  - `ActivityFeed.tsx` (~48 KB) -> filterkontroller og hendelsesrenderere per domene.
-- Splitt `types/domain.ts` og `i18n/translations.ts` i domenefiler som samles i en lettvekts indeks.
+- [x] Etabler `frontend/src/features/` og `frontend/src/app/` med domeneorienterte mapper (`spaces`, `inventory`, `food`, `tasks`, `activity`) og bakoverkompatible re-eksporter i `components/`.
+- [x] Slank `App.tsx` ved å trekke ut applikasjonsskall (`app/AppHeader.tsx`, `app/MobileBottomNav.tsx`, `app/MobileTreeSheet.tsx`, `app/AppModals.tsx`), lazy-loadede hovedvisninger (`React.lazy` + `Suspense`) og modulbasert visningsstyring styrt av `enabled_modules` (inkludert ny `features/spaces/SpaceModulesModal.tsx` for å skru `inventory`, `tasks`, `procurement`, `food` og `integrations` av/på per Space).
+- [x] Bryt ned de største enkeltkomponentene til mindre, fokuserte delkomponenter:
+  - `FoodView.tsx` (~98 KB) -> `features/food/` (`FoodView.tsx`, `FoodQuickCaptureBar.tsx`, `FoodStockTab.tsx`, `FoodLotRow.tsx`, `FoodRecipesTab.tsx`, `FoodMealPlanTab.tsx`, `foodBadges.tsx`).
+  - `ContainerDetail.tsx` (~64 KB) -> `features/inventory/` (`ContainerDetail.tsx`, `ContainerHeaderBanner.tsx`, `SubContainerCard.tsx`, `ContainerItemRow.tsx`, `containerBadges.tsx`).
+  - `TaskBoardView.tsx` (~52 KB) og `TaskDefinitionModal.tsx` (~48 KB) -> `features/tasks/` (`TaskBoardView.tsx`, `TaskReadyTab.tsx`, `TaskScheduledTab.tsx`, `TaskDefinitionsTab.tsx`, `taskBoardHelpers.tsx`, `TaskDefinitionModal.tsx`, `KcsListSection.tsx`, `TaskDefRecurrenceSection.tsx`, `TaskDefInventorySection.tsx`).
+  - `ActivityFeed.tsx` (~48 KB) -> `features/activity/` (`ActivityFeed.tsx`, `activityVisuals.tsx`, `activityEventSummary.tsx`).
+- [x] Splitt `types/domain.ts` (`types/identity.ts`, `inventory.ts`, `events.ts`, `media.ts`, `tasks.ts`, `procurement.ts`, `food.ts`) og `i18n/translations.ts` (`i18n/types.ts`, `no.ts`, `en.ts`, `labels.ts`) i domenefiler med lettvekts indeks.
+
+> **Verifikasjonsnotat (Fase 4):** `types/domain.ts`, `i18n/translations.ts`, `App.tsx`, `FoodView.tsx`, `ContainerDetail.tsx`, `TaskBoardView.tsx`, `TaskDefinitionModal.tsx` og `ActivityFeed.tsx` er splittet i domeneorienterte mapper med `React.lazy` code-splitting og Space-modulstyring (`SpaceModulesModal`). `tsc && vite build` er grønn (`exit 0`) med code-splittede modul-chunks, og `pytest` er grønn (`198 passed`).
 
 ### Fase 5: Verifisering og klargjøring for MemberProfile (estimert: 1 økt)
 
@@ -195,12 +199,12 @@ Planen er delt i fem avgrensede faser som kan merges løpende uten langlivede fe
 
 ## 6. Sjekkliste (Definition of Done) før MemberProfile påbegynnes
 
-- [ ] Ingen enkeltfil i `app/models/`, `app/schemas/` eller `frontend/src/features/` samler på tvers av urelaterte domener.
-- [ ] Space-modulregister (`space_modules`) er i drift i både backend og frontend, med mulighet til å skru av/på minst `food`, `procurement` og `integrations` (samt `inventory` og `tasks`).
+- [x] Ingen enkeltfil i `app/models/`, `app/schemas/` eller `frontend/src/features/` samler på tvers av urelaterte domener.
+- [x] Space-modulregister (`space_modules`) er i drift i både backend og frontend, med mulighet til å skru av/på minst `food`, `procurement` og `integrations` (samt `inventory` og `tasks`).
 - [x] Kryss-Space-autorisasjonstester dekker samtlige eksisterende ressurser, inkludert `media` og `events`.
-- [ ] Hendelsesloggen lagrer kun pseudonyme ID-er (`actor_id`), ingen persondata i klartekst.
-- [ ] `media_service.py` bruker `StorageBackend`-abstraksjon og stripper EXIF-metadata fra opplastede bilder.
-- [ ] De største frontend-komponentene (`FoodView`, `ContainerDetail`, `App`, `TaskBoardView`) er brutt ned i modulære feature-mapper.
+- [x] Hendelsesloggen lagrer kun pseudonyme ID-er (`actor_id`), ingen persondata i klartekst.
+- [x] `media_service.py` bruker `StorageBackend`-abstraksjon og stripper EXIF-metadata fra opplastede bilder.
+- [x] De største frontend-komponentene (`FoodView`, `ContainerDetail`, `App`, `TaskBoardView`) er brutt ned i modulære feature-mapper.
 - [ ] Hele testsuiten (`pytest` + E2E) passerer grønt uten nye advarsler.
 - [ ] `.antigravity/rules.md` dokumenterer den nye modulstrukturen og reglene for `space_id`-scoping og PII.
 

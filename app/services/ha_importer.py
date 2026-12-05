@@ -1,6 +1,17 @@
+"""
+Optional Home Assistant bootstrap/import module (ADR-0001 / ADR-0003).
+
+Boundary rules:
+- Exposed exclusively via `app/api/integrations.py`, guarded by the per-Space `integrations` module.
+- Core platform and business domains must never import this module.
+- Preserves SSRF controls, preview/dry-run semantics, token redaction, and Space-scoped event emission.
+"""
+
 import ipaddress
 import json
 import logging
+import os
+import socket
 import uuid
 from typing import Any
 from urllib.parse import urlparse
@@ -30,10 +41,6 @@ def redact_token(text: str, token: str | None) -> str:
     if not token or not text:
         return str(text) if text else ""
     return str(text).replace(token, "[REDACTED]")
-
-
-import socket
-import os
 
 
 def get_ha_trusted_endpoints() -> set[str]:
