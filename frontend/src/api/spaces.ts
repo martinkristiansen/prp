@@ -1,4 +1,4 @@
-import { SpaceSummary } from '../types/domain';
+import { SpaceModuleKey, SpaceModulesListOut, SpaceModuleState, SpaceSummary } from '../types/domain';
 import { requestJson } from './http';
 
 const API_BASE = '/api';
@@ -26,5 +26,28 @@ export async function createSpace(name: string, currentSpaceId?: string): Promis
       body: JSON.stringify({ name }),
     },
     'Failed to create space'
+  );
+}
+
+export async function fetchSpaceModules(spaceId: string): Promise<SpaceModulesListOut> {
+  return requestJson<SpaceModulesListOut>(
+    `${API_BASE}/spaces/${encodeURIComponent(spaceId)}/modules`,
+    { method: 'GET' },
+    'Failed to fetch space modules'
+  );
+}
+
+export async function updateSpaceModule(
+  spaceId: string,
+  moduleKey: SpaceModuleKey,
+  enabled: boolean
+): Promise<SpaceModuleState> {
+  return requestJson<SpaceModuleState>(
+    `${API_BASE}/spaces/${encodeURIComponent(spaceId)}/modules/${encodeURIComponent(moduleKey)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    },
+    'Failed to update space module'
   );
 }

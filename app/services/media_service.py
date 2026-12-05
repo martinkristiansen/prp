@@ -10,6 +10,14 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.storage import (
+    LocalFilesystemStorage,
+    StorageBackend,
+    StorageObjectNotFoundError,
+    StoragePathError,
+    get_default_uploads_root,
+    get_storage_backend,
+)
 from app.models.food import Recipe
 from app.models.inventory import Container, Item
 from app.models.media import MediaAttachment
@@ -38,22 +46,24 @@ class MediaTooLargeError(ValueError):
 
 
 def get_uploads_root() -> Path:
-    configured = os.getenv("PRP_UPLOADS_DIR", "").strip()
-    if configured:
-        root = Path(configured).resolve()
-    else:
-        project_root = Path(__file__).resolve().parent.parent.parent
-        root = (project_root / "uploads").resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return get_default_uploads_root()
 
 
 def resolve_safe_storage_path(relpath: str) -> Path:
-    root = get_uploads_root()
-    candidate = (root / relpath).resolve()
-    if not candidate.is_relative_to(root):
-        raise MediaValidationError("Invalid media storage path")
-    return candidate
+    try:
+        return LocalFilesystemStorage().resolve_path(relpath)
+    except StoragePathError as exc:
+        raise MediaValidationError(str(exc)) from exc
+
+
+def read_media_bytes(relpath: str, storage: StorageBackend | None = None) -> bytes:
+    backend = storage or get_storage_backend()
+    try:
+        return backend.get(relpath)
+    except StoragePathError as exc:
+        raise MediaValidationError(str(exc)) from exc
+    except StorageObjectNotFoundError as exc:
+        raise MediaNotFoundError("Media file missing on storage") from exc
 
 
 def media_urls(space_id: uuid.UUID, media_id: uuid.UUID) -> dict[str, str]:
@@ -166,13 +176,6 @@ def _encode_clean_webp_variants(raw_bytes: bytes) -> tuple[bytes, bytes, int, in
     return main_bytes, thumb_bytes, main_w, main_h
 
 
-def _atomic_write_bytes(target_path: Path, data: bytes) -> None:
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target_path.with_suffix(target_path.suffix + ".tmp")
-    tmp_path.write_bytes(data)
-    os.replace(tmp_path, target_path)
-
-
 def _entity_filter_column(att: MediaAttachment):
     if att.item_id is not None:
         return MediaAttachment.item_id == att.item_id
@@ -191,6 +194,7 @@ def create_image_attachment(
     container_id: uuid.UUID | None = None,
     recipe_id: uuid.UUID | None = None,
     make_primary: bool | None = None,
+    storage: StorageBackend | None = None,
 ) -> MediaAttachment:
     if not raw_bytes:
         raise MediaValidationError("Uploaded image file is empty")
@@ -208,8 +212,7 @@ def create_image_attachment(
     main_relpath = f"{space_rel}/{media_id}.webp"
     thumb_relpath = f"{space_rel}/{media_id}_thumb.webp"
 
-    main_path = resolve_safe_storage_path(main_relpath)
-    thumb_path = resolve_safe_storage_path(thumb_relpath)
+    backend = storage or get_storage_backend()
 
     existing_stmt = select(MediaAttachment).where(
         MediaAttachment.space_id == space_id,
@@ -225,12 +228,18 @@ def create_image_attachment(
     existing_rows = list(session.execute(existing_stmt).scalars().all())
     should_be_primary = True if make_primary is True or len(existing_rows) == 0 else False
 
-    _atomic_write_bytes(main_path, main_bytes)
     try:
-        _atomic_write_bytes(thumb_path, thumb_bytes)
-    except Exception:
-        main_path.unlink(missing_ok=True)
-        raise
+        backend.put(main_relpath, main_bytes, content_type="image/webp")
+        try:
+            backend.put(thumb_relpath, thumb_bytes, content_type="image/webp")
+        except Exception:
+            try:
+                backend.delete(main_relpath)
+            except Exception:
+                pass
+            raise
+    except StoragePathError as exc:
+        raise MediaValidationError(str(exc)) from exc
 
     if should_be_primary and existing_rows:
         for row in existing_rows:
@@ -335,6 +344,7 @@ def delete_media_attachment(
     space_id: uuid.UUID,
     actor_id: uuid.UUID,
     media_id: uuid.UUID,
+    storage: StorageBackend | None = None,
 ) -> None:
     att = get_media_or_404(session, space_id, media_id)
     was_primary = att.is_primary
@@ -371,11 +381,12 @@ def delete_media_attachment(
         },
     )
 
+    backend = storage or get_storage_backend()
     try:
-        resolve_safe_storage_path(main_rel).unlink(missing_ok=True)
+        backend.delete(main_rel)
         if thumb_rel:
-            resolve_safe_storage_path(thumb_rel).unlink(missing_ok=True)
-    except OSError:
+            backend.delete(thumb_rel)
+    except (OSError, StoragePathError):
         pass
 
 
