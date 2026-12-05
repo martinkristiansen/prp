@@ -4,7 +4,7 @@ PRP is a self-hosted, modular resource management application for individuals, h
 
 The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into a **Home & Today** operational overview, **inventory & containers**, **food inventory, recipes & meal planning**, **tasks & KCS knowledge**, and **procurement & restock** with **proactive lifecycle alerts** across five primary modules (`Home & Today`, `Inventory & Boxes`, `Food & Shelf Life`, `Tasks & KCS`, and `Shopping / Procurement`) and multi-Space start-from-scratch onboarding.
 
-**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-03 (`184` automated backend regression tests). Production deployment and real-world usage validation remain separate acceptance gates.
+**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-05 (`198` automated backend regression tests, modular monolith cleanup Phases 1–5 complete). Production deployment and real-world usage validation remain separate acceptance gates.
 
 ![PRP inventory dashboard](screenshots/01_initial_dashboard.png)
 
@@ -267,19 +267,22 @@ The production entrypoint waits for PostgreSQL, applies `alembic upgrade head`, 
 ├── .antigravity/rules.md      # Architectural and UX invariants
 ├── .github/workflows/ci.yml  # Automated checks
 ├── app/
-│   ├── api/                  # REST endpoints and authorization
-│   ├── services/             # Inventory, unit, task, procurement, food, lifecycle, template, media, quest and import logic
-│   ├── models.py             # SQLAlchemy domain models
-│   ├── schemas.py            # Pydantic payload validation
+│   ├── api/                  # REST endpoints (including app/api/tasks/ package)
+│   ├── core/                 # Auth, Space authorization, module_registry and StorageBackend
+│   ├── models/               # Domain-split SQLAlchemy ORM models (re-exported in __init__.py)
+│   ├── schemas/              # Domain-split Pydantic v2 validation schemas
+│   ├── services/             # Domain services (including tasks/ and recipes/ packages), media, events and optional HA import
 │   ├── database.py           # Database setup and bootstrap
 │   └── database_safety.py    # Database safety checks
 ├── frontend/src/
 │   ├── api/                  # HTTP clients
-│   ├── components/           # Home/Today, inventory, tasks, procurement, food and shared UI
-│   ├── i18n/                 # Bilingual NO / EN translations and locale context
-│   ├── types/                # Frontend domain types
+│   ├── app/                  # Lean application shell (header, bottom nav, mobile tree sheet, modal registry)
+│   ├── features/             # Domain feature modules (spaces, inventory, food, tasks, activity)
+│   ├── components/           # Shared UI components, modals and Home/Today / Procurement views
+│   ├── i18n/                 # Bilingual NO / EN domain-split translations and locale context
+│   ├── types/                # Domain-split frontend TypeScript types
 │   ├── utils/                # UI and hierarchy helpers
-│   └── App.tsx               # Application coordination
+│   └── App.tsx               # Application shell with module-driven navigation and React.lazy code-splitting
 ├── migrations/versions/      # Alembic schema history
 ├── docs/                     # Product, architecture and release documents
 │   └── adr/                  # Architecture Decision Records
@@ -301,20 +304,23 @@ Start with the product principles and architecture rules before changing the dom
 | Starting point | What to learn |
 | --- | --- |
 | [`app/__init__.py`](app/__init__.py) | Application factory, middleware and blueprint registration |
-| [`app/models.py`](app/models.py) | Domain relationships and persistence |
-| [`app/api/auth.py`](app/api/auth.py) | Identity and authorization boundaries |
-| [`app/api/spaces.py`](app/api/spaces.py) | Multi-space listing and start-from-scratch empty Space creation |
+| [`app/core/`](app/core/) | Proxy auth (`auth.py`), Space authorization & scoping (`authorization.py`), per-Space module registry (`module_registry.py`) and `StorageBackend` (`storage.py`) |
+| [`app/models/`](app/models/) | Domain-split ORM relationships and persistence (`identity`, `inventory`, `tasks`, `procurement`, `food`, `events`, `media`) |
+| [`app/schemas/`](app/schemas/) | Domain-split Pydantic v2 request/response contracts |
+| [`app/api/spaces.py`](app/api/spaces.py) | Multi-space listing, start-from-scratch empty Space creation and per-Space module toggling |
 | [`app/api/items.py`](app/api/items.py) | Inventory operations, domain search filtering and capture workflow |
 | [`app/services/inventory_service.py`](app/services/inventory_service.py) | Shared transactional item mutations, placement checks and unit-aware stock updates |
-| [`app/services/media_service.py`](app/services/media_service.py) | Space-isolated image upload, Pillow EXIF/GPS stripping, WebP/thumbnail conversion and safe path resolution |
+| [`app/services/media_service.py`](app/services/media_service.py) | `StorageBackend`-backed image upload, Pillow EXIF/GPS stripping and WebP/thumbnail conversion |
+| [`app/services/event_service.py`](app/services/event_service.py) | Space-isolated append-only event emission with credential and person-PII redaction |
 | [`app/services/quest_service.py`](app/services/quest_service.py) | Optional, idempotent Data Quality Quests integrated with append-only `RewardLedger` |
-| [`app/services/task_service.py`](app/services/task_service.py) | Task execution, generic FEFO resource deduction, recurrence, chaining and rewards |
+| [`app/services/tasks/`](app/services/tasks/) | Task definitions, executions, FEFO deduction, recurrence, chaining and rewards |
 | [`app/services/procurement_service.py`](app/services/procurement_service.py) | Shopping trips, receipt routing and idempotent restock suggestions |
 | [`app/services/food_service.py`](app/services/food_service.py) | Ingredient grouping, FEFO consumption, precision levels, waste and allergen safety |
-| [`app/services/recipe_service.py`](app/services/recipe_service.py) | Recipes, serving scaling, allergen filtering, meal plan shopping bridge and cooking |
+| [`app/services/recipes/`](app/services/recipes/) | Recipes CRUD, ingredient matching/allergen safety, meal plan shopping bridge and cooking |
 | [`app/services/lifecycle_service.py`](app/services/lifecycle_service.py) | Shared expiry, warranty and service alerts with one-click task creation |
-| [`app/services/ha_importer.py`](app/services/ha_importer.py) | Home Assistant import logic |
-| [`frontend/src/App.tsx`](frontend/src/App.tsx) | Shared frontend state, 5-tab navigation, mobile drawers and cross-module coordination |
+| [`app/services/ha_importer.py`](app/services/ha_importer.py) | Optional Home Assistant import module (isolated behind `integrations` Space module) |
+| [`frontend/src/App.tsx`](frontend/src/App.tsx) | Lean application shell, module-driven navigation (`enabled_modules`), `React.lazy` views and cross-module coordination |
+| [`frontend/src/features/`](frontend/src/features/) | Modular frontend feature domains (`spaces`, `inventory`, `food`, `tasks`, `activity`) |
 | [`frontend/src/components/TodayView.tsx`](frontend/src/components/TodayView.tsx) | Calm daily overview and start-from-scratch onboarding entry point |
 | [`tests/`](tests/) | Regression, authorization and workflow expectations |
 
