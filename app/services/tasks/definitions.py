@@ -13,11 +13,13 @@ from app.schemas.tasks import TaskDefinitionCreate, TaskDefinitionUpdate
 from app.services.event_service import emit_event
 from app.services.tasks.common import (
     TaskNotFoundError,
+    TaskValidationError,
     _task_def_event_context,
     _validate_recurrence_payload,
     _validate_space_foreign_keys,
     calculate_base_points,
     ensure_utc,
+    resolve_active_participation_profile,
     validate_active_profile,
 )
 from app.services.tasks.executions import create_task_instance
@@ -61,15 +63,15 @@ def create_task_definition(
         else calculate_base_points(data.estimated_minutes, data.difficulty_weight)
     )
 
-    resolved_default_profile_id = data.default_assignee_profile_id
-    if resolved_default_profile_id is not None:
-        prof = validate_active_profile(session, space_id, resolved_default_profile_id)
-        resolved_default_profile_id = prof.id
-    elif data.default_assignee_id is not None:
-        from app.services.identity_service import get_linked_profile_id_for_membership
-        resolved_default_profile_id = get_linked_profile_id_for_membership(
-            session, space_id, data.default_assignee_id
+    resolved_default_profile_id: uuid.UUID | None = None
+    if data.default_assignee_profile_id is not None or data.default_assignee_id is not None:
+        prof = resolve_active_participation_profile(
+            session,
+            space_id,
+            profile_id=data.default_assignee_profile_id,
+            membership_id=data.default_assignee_id,
         )
+        resolved_default_profile_id = prof.id
 
     task_def = TaskDefinition(
         id=uuid.uuid4(),
@@ -211,17 +213,30 @@ def update_task_definition(
     if "default_assignee_profile_id" in updates:
         pid = updates["default_assignee_profile_id"]
         if pid is not None:
-            prof = validate_active_profile(session, space_id, pid)
+            prof = resolve_active_participation_profile(session, space_id, profile_id=pid)
             task_def.default_assignee_profile_id = prof.id
         else:
             task_def.default_assignee_profile_id = None
     elif "default_assignee_id" in updates:
         uid = updates["default_assignee_id"]
         if uid is not None:
-            from app.services.identity_service import get_linked_profile_id_for_membership
-            task_def.default_assignee_profile_id = get_linked_profile_id_for_membership(session, space_id, uid)
+            prof = resolve_active_participation_profile(session, space_id, membership_id=uid)
+            task_def.default_assignee_profile_id = prof.id
         else:
             task_def.default_assignee_profile_id = None
+
+    non_nullable_task_fields = (
+        "title",
+        "estimated_minutes",
+        "difficulty_weight",
+        "base_points",
+        "knowledge_status",
+        "default_assignment_mode",
+        "is_archived",
+    )
+    for nf in non_nullable_task_fields:
+        if nf in updates and updates[nf] is None:
+            raise TaskValidationError(f"Field '{nf}' cannot be null")
 
     for simple_field in (
         "title",
@@ -266,7 +281,7 @@ def update_task_definition(
                         space_id=space_id,
                         task_def_id=task_def.id,
                         mode=data.recurrence_rule.mode,
-                        rrule_string=data.recurrence_rule.rrule_string,
+                        rrule_string=data.recurrence_rule.rrule_string.strip() if data.recurrence_rule.rrule_string else None,
                         interval_days=data.recurrence_rule.interval_days,
                         trigger_condition=data.recurrence_rule.trigger_condition,
                         grace_period_days=data.recurrence_rule.grace_period_days,
@@ -276,7 +291,7 @@ def update_task_definition(
             else:
                 rr = task_def.recurrence_rule
                 rr.mode = data.recurrence_rule.mode
-                rr.rrule_string = data.recurrence_rule.rrule_string
+                rr.rrule_string = data.recurrence_rule.rrule_string.strip() if data.recurrence_rule.rrule_string else None
                 rr.interval_days = data.recurrence_rule.interval_days
                 rr.trigger_condition = data.recurrence_rule.trigger_condition
                 rr.grace_period_days = data.recurrence_rule.grace_period_days

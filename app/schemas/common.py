@@ -139,3 +139,22 @@ def _clean_str_list(values: list[str] | None) -> list[str]:
         if cleaned:
             result.append(cleaned)
     return result
+
+
+def parse_optional_json_object(req: Any) -> dict[str, Any]:
+    """
+    Strictly parses an optional JSON request body (`BUG-013`):
+    - Empty/whitespace-only body -> `{}` (permits default values).
+    - Malformed JSON -> raises `ValueError`.
+    - Non-object JSON (`false`, `true`, `null`, `[]`, `[1]`, `"str"`, `123`) -> raises `ValueError`.
+    """
+    raw = req.get_data(cache=True, as_text=True)
+    if not raw or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("Malformed JSON payload") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("JSON payload must be an object")
+    return parsed

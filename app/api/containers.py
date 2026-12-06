@@ -236,7 +236,7 @@ def create_container(space_id: uuid.UUID):
                 "code": container.code,
                 "container_type": container.container_type,
                 "parent_id": str(container.parent_id) if container.parent_id else None,
-                "description": container.description,
+                "has_description": bool(container.description and container.description.strip()),
             }
         )
         out_data = ContainerOut.model_validate(container).model_dump(mode="json")
@@ -377,10 +377,17 @@ def update_container(space_id: uuid.UUID, container_id: uuid.UUID):
     is_moved = False
     old_parent_id = container.parent_id
 
-    # Validate moving / parent update
+    # Validate moving / parent update (lock Space on PG before hierarchy DFS — RISK-001)
     if "parent_id" in updates:
         new_parent_id = updates["parent_id"]
         if new_parent_id != old_parent_id:
+            from app.models.identity import Space
+
+            space_stmt = select(Space.id).where(Space.id == space_id)
+            bind = session.get_bind()
+            if bind is not None and bind.dialect.name == "postgresql":
+                space_stmt = space_stmt.with_for_update()
+            session.execute(space_stmt).scalar_one_or_none()
             try:
                 validate_container_hierarchy(session, space_id, container.id, new_parent_id)
             except HierarchyValidationError as e:
@@ -407,19 +414,25 @@ def update_container(space_id: uuid.UUID, container_id: uuid.UUID):
     elif "code" in updates and updates["code"] is None:
         container.code = None
 
-    # Update other mutable fields
+    # Update other mutable fields (reject explicit null on non-nullable fields — DISC-009)
     if "name" in updates:
+        if updates["name"] is None:
+            return jsonify({"error": "Field 'name' cannot be null"}), 400
         container.name = updates["name"]
     if "container_type" in updates:
+        if updates["container_type"] is None:
+            return jsonify({"error": "Field 'container_type' cannot be null"}), 400
         container.container_type = updates["container_type"]
     if "description" in updates:
         container.description = updates["description"]
 
-    # Emit event with verified actor_id
-    serialized_updates = {
-        k: str(v) if isinstance(v, uuid.UUID) else v
-        for k, v in updates.items()
-    }
+    # Emit event with verified actor_id (scrub free-text description per BUG-009 / OD-06)
+    serialized_updates = {}
+    for k, v in updates.items():
+        if k == "description":
+            serialized_updates["has_description"] = bool(v and str(v).strip())
+        else:
+            serialized_updates[k] = str(v) if isinstance(v, uuid.UUID) else v
 
     try:
         session.flush()

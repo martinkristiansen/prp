@@ -38,8 +38,14 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
   const { t } = useI18n();
   const [redeemPoints, setRedeemPoints] = useState<string>('20');
   const [redeemReason, setRedeemReason] = useState<string>('');
+  const [redeemTargetProfileId, setRedeemTargetProfileId] = useState<string>('');
   const [isRedeeming, setIsRedeeming] = useState<boolean>(false);
   const redeemingRef = useRef<boolean>(false);
+
+  const isOwner = currentUser?.role?.toUpperCase() === 'OWNER';
+  const redeemableProfiles = (rewardSummary?.members || []).filter(
+    (m) => Boolean(m.profile_id) && (isOwner ? m.is_linked === false || m.profile_id === currentUser?.profile_id : m.profile_id === currentUser?.profile_id)
+  );
 
   const [questsEnabled, setQuestsEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -107,7 +113,11 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
     redeemingRef.current = true;
     setIsRedeeming(true);
     try {
-      const res = await redeemRewards(spaceId, pts, reason);
+      const targetProfileId =
+        isOwner && redeemTargetProfileId
+          ? redeemTargetProfileId
+          : currentUser?.profile_id || undefined;
+      const res = await redeemRewards(spaceId, pts, reason, undefined, targetProfileId);
       setRedeemReason('');
       onShowToast(`Innløst ${pts} poeng! Ny saldo: ${res.new_balance} p.`, 'success');
       await onRewardRedeemed();
@@ -230,6 +240,24 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
             <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               {t.rewards.redeemTitle}
             </div>
+            {isOwner && redeemableProfiles.length > 1 && (
+              <select
+                aria-label="Mottakerprofil for innløsning"
+                data-testid="rewards-redeem-target-select"
+                value={redeemTargetProfileId}
+                onChange={(e) => setRedeemTargetProfileId(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">{t.common.you}</option>
+                {redeemableProfiles
+                  .filter((m) => m.profile_id !== currentUser?.profile_id)
+                  .map((m) => (
+                    <option key={m.profile_id!} value={m.profile_id!}>
+                      {m.display_name} ({m.balance} p)
+                    </option>
+                  ))}
+              </select>
+            )}
             <div className="flex gap-2">
               <input
                 type="number"

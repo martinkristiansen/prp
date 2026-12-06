@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.models.inventory import Container, Item, ItemTemplate
 from app.schemas.inventory import ItemCreate, ItemUpdate
 from app.services.event_service import emit_event
-from app.services.unit_service import convert_quantity
+from app.services.unit_service import convert_quantity, normalize_unit_key
 
 
 class InventoryNotFoundError(LookupError):
@@ -252,12 +252,14 @@ def update_item(
     Updates an Item in space_id, emits ITEM_MOVED or ITEM_UPDATED, and optionally checks restock thresholds.
     Flushes without committing.
     """
-    item = session.execute(
-        select(Item).where(
-            Item.id == item_id,
-            Item.space_id == space_id,
-        )
-    ).scalar_one_or_none()
+    item_stmt = select(Item).where(
+        Item.id == item_id,
+        Item.space_id == space_id,
+    )
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        item_stmt = item_stmt.with_for_update()
+    item = session.execute(item_stmt).scalar_one_or_none()
     if not item:
         raise InventoryNotFoundError("Item not found in this space")
 
@@ -291,6 +293,11 @@ def update_item(
                 )
             item.container_id = new_container_id
             is_moved = True
+
+    non_nullable_item_fields = ("name", "domain", "precision_level", "quantity", "unit", "status", "tags", "item_metadata")
+    for nf in non_nullable_item_fields:
+        if nf in updates and updates[nf] is None:
+            raise InventoryValidationError(f"Field '{nf}' cannot be null")
 
     if "name" in updates:
         item.name = updates["name"]
@@ -389,19 +396,29 @@ def receive_stock_into_item(
     Reactivates CONSUMED items to AVAILABLE when new quantity > 0 and records optional last purchase price.
     Returns (item, added_in_item_unit, unit_converted).
     """
-    item = session.execute(
-        select(Item).where(
-            Item.id == item_id,
-            Item.space_id == space_id,
-        )
-    ).scalar_one_or_none()
+    item_stmt = select(Item).where(
+        Item.id == item_id,
+        Item.space_id == space_id,
+    )
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        item_stmt = item_stmt.with_for_update()
+    item = session.execute(item_stmt).scalar_one_or_none()
     if not item:
         raise InventoryNotFoundError("Item not found in this space")
 
     raw_added = _quantize_qty(added_quantity)
-    converted = convert_quantity(raw_added, added_unit, item.unit)
-    unit_converted = converted is not None
-    delta = converted if converted is not None else raw_added
+    if normalize_unit_key(added_unit) == normalize_unit_key(item.unit):
+        converted = raw_added
+        unit_converted = False
+    else:
+        converted = convert_quantity(raw_added, added_unit, item.unit)
+        if converted is None:
+            raise InventoryValidationError(
+                f"Cannot convert unit '{added_unit}' into item unit '{item.unit}'"
+            )
+        unit_converted = True
+    delta = converted
 
     old_qty = _quantize_qty(item.quantity if item.quantity is not None else Decimal("0.00"))
     new_qty = (old_qty + delta).quantize(Decimal("0.01"))

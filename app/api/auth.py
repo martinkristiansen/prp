@@ -4,7 +4,7 @@ import os
 import uuid
 from flask import Blueprint, g, jsonify, request
 
-from app.core.auth import get_actor_id, get_current_actor
+from app.core.auth import get_actor_id, get_current_actor, require_current_account
 from app.core.authorization import ROLE_CAPABILITIES, authorize_space_access
 from app.core.module_registry import list_enabled_module_keys
 from app.services.identity_service import derive_default_display_name
@@ -41,11 +41,12 @@ def get_current_user_info():
     membership = getattr(g, "current_membership", None)
     account = getattr(g, "current_account", None)
     profile = getattr(g, "current_profile", None)
-    display_name = (
-        profile.display_name
-        if profile is not None and profile.display_name
-        else derive_default_display_name(user.email, fallback=role.name.title())
-    )
+    if profile is not None and profile.status == "ERASED":
+        display_name = None
+    elif profile is not None and profile.display_name:
+        display_name = profile.display_name
+    else:
+        display_name = derive_default_display_name(user.email, fallback=role.name.title())
     return jsonify(
         {
             "actor_id": str(user.id),
@@ -66,28 +67,27 @@ def get_current_user_info():
 @auth_bp.route("/api/auth/account", methods=["DELETE"])
 def delete_current_user_account():
     """
-    Self-requested account deletion (`OD-05`).
+    Self-requested account deletion (`OD-05`, `BUG-012`).
+    Global UserAccount lifecycle operation — does not require an active Space membership.
     Blocks with 409 Conflict if the caller is the sole active OWNER of any Space.
     """
+    from pydantic import ValidationError
     from app.database import get_db_session
+    from app.schemas.common import parse_optional_json_object
+    from app.schemas.identity import AccountDeleteInput
     from app.services.privacy_service import AccountDeletionConflictError, delete_user_account
 
     session = get_db_session()
-    space_id_str = request.args.get("space_id") or os.getenv(
-        "DEFAULT_SPACE_ID", "11111111-1111-1111-1111-111111111111"
-    )
+    account = require_current_account(session)
+
     try:
-        space_id = uuid.UUID(space_id_str)
-    except ValueError:
-        return jsonify({"error": "Invalid space_id format"}), 400
-
-    authorize_space_access(session, space_id, required_capability="space:read")
-    account = getattr(g, "current_account", None)
-    if account is None:
-        return jsonify({"error": "No UserAccount associated with current session"}), 400
-
-    data = request.get_json(silent=True) or {}
-    erase_linked_profiles = bool(data.get("erase_linked_profiles", True))
+        raw_data = parse_optional_json_object(request)
+        payload = AccountDeleteInput.model_validate(raw_data)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ValidationError as exc:
+        return jsonify({"error": "Invalid account deletion payload", "details": exc.errors()}), 400
+    erase_linked_profiles = payload.erase_linked_profiles
 
     try:
         result = delete_user_account(

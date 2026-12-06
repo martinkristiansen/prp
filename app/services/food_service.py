@@ -473,10 +473,18 @@ def consume_food(
 
     template_map = _load_template_map(session, space_id)
 
+    bind = session.get_bind()
+    is_pg = bind is not None and bind.dialect.name == "postgresql"
+
     if payload.item_id is not None:
-        item = session.execute(
-            select(Item).where(Item.id == payload.item_id, Item.space_id == space_id)
-        ).scalar_one_or_none()
+        item_stmt = select(Item).where(
+            Item.id == payload.item_id,
+            Item.space_id == space_id,
+            Item.domain == "FOOD",
+        )
+        if is_pg:
+            item_stmt = item_stmt.with_for_update()
+        item = session.execute(item_stmt).scalar_one_or_none()
         if not item:
             raise FoodNotFoundError("Food item not found in this space")
         if item.status in INACTIVE_ALERT_STATUSES:
@@ -493,16 +501,18 @@ def consume_food(
                 raw_k = tpl_meta.get("ingredient_key")
                 norm_key = raw_k.strip().lower() if isinstance(raw_k, str) and raw_k.strip() else tpl.name.strip().lower()
 
-        active_items = list(
-            session.execute(
-                select(Item).where(
-                    Item.space_id == space_id,
-                    Item.status.notin_(INACTIVE_ALERT_STATUSES),
-                )
+        active_stmt = (
+            select(Item)
+            .where(
+                Item.space_id == space_id,
+                Item.domain == "FOOD",
+                Item.status.notin_(INACTIVE_ALERT_STATUSES),
             )
-            .scalars()
-            .all()
+            .order_by(Item.id.asc())
         )
+        if is_pg:
+            active_stmt = active_stmt.with_for_update()
+        active_items = list(session.execute(active_stmt).scalars().all())
         target_lots = []
         for it in active_items:
             if payload.template_id is not None and it.template_id == payload.template_id:
@@ -648,7 +658,7 @@ def consume_food(
             "template_id": str(payload.template_id) if payload.template_id else None,
             "ingredient_key": resolve_ingredient_key(first_lot, template_map),
             "lots": [c.model_dump(mode="json") for c in changes],
-            "notes": payload.notes.strip() if payload.notes and payload.notes.strip() else None,
+            "has_notes": bool(payload.notes and payload.notes.strip()),
             "task_instance_id": str(task_instance_id) if task_instance_id else None,
         },
     )
@@ -684,11 +694,19 @@ def register_food_waste(
 ) -> dict[str, Any]:
     from app.services.procurement_service import maybe_create_restock_suggestion
 
-    item = session.execute(
-        select(Item).where(Item.id == item_id, Item.space_id == space_id)
-    ).scalar_one_or_none()
+    bind = session.get_bind()
+    item_stmt = select(Item).where(
+        Item.id == item_id,
+        Item.space_id == space_id,
+        Item.domain == "FOOD",
+    )
+    if bind is not None and bind.dialect.name == "postgresql":
+        item_stmt = item_stmt.with_for_update()
+    item = session.execute(item_stmt).scalar_one_or_none()
     if not item:
         raise FoodNotFoundError("Food item not found in this space")
+    if item.status in ("DISPOSED", "CONSUMED"):
+        raise FoodValidationError(f"Cannot register waste on item with status '{item.status}'")
 
     old_qty = Decimal(str(item.quantity if item.quantity is not None else "0.00")).quantize(Decimal("0.01"))
     if payload.waste_all or payload.quantity is None or payload.quantity >= old_qty:
@@ -731,7 +749,7 @@ def register_food_waste(
             "unit": item.unit,
             "status": item.status,
             "reason": payload.reason,
-            "notes": payload.notes.strip() if payload.notes and payload.notes.strip() else None,
+            "has_notes": bool(payload.notes and payload.notes.strip()),
             "estimated_cost": str(estimated_cost) if estimated_cost is not None else None,
             "currency": meta.get("last_purchase_currency", "NOK"),
         },
@@ -764,16 +782,22 @@ def mark_food_opened(
     item_id: uuid.UUID,
     payload: FoodOpenRequest,
 ) -> dict[str, Any]:
-    item = session.execute(
-        select(Item).where(Item.id == item_id, Item.space_id == space_id)
-    ).scalar_one_or_none()
+    bind = session.get_bind()
+    item_stmt = select(Item).where(
+        Item.id == item_id,
+        Item.space_id == space_id,
+        Item.domain == "FOOD",
+    )
+    if bind is not None and bind.dialect.name == "postgresql":
+        item_stmt = item_stmt.with_for_update()
+    item = session.execute(item_stmt).scalar_one_or_none()
     if not item:
         raise FoodNotFoundError("Food item not found in this space")
 
     meta = dict(item.item_metadata or {})
     meta["opened"] = payload.opened
     if payload.opened:
-        meta["opened_at"] = payload.opened_at or date.today().isoformat()
+        meta["opened_at"] = payload.opened_at or datetime.now(timezone.utc).date().isoformat()
     else:
         meta.pop("opened_at", None)
     if payload.expiry_date:
@@ -811,9 +835,15 @@ def update_food_precision(
     item_id: uuid.UUID,
     payload: FoodPrecisionUpdateRequest,
 ) -> dict[str, Any]:
-    item = session.execute(
-        select(Item).where(Item.id == item_id, Item.space_id == space_id)
-    ).scalar_one_or_none()
+    bind = session.get_bind()
+    item_stmt = select(Item).where(
+        Item.id == item_id,
+        Item.space_id == space_id,
+        Item.domain == "FOOD",
+    )
+    if bind is not None and bind.dialect.name == "postgresql":
+        item_stmt = item_stmt.with_for_update()
+    item = session.execute(item_stmt).scalar_one_or_none()
     if not item:
         raise FoodNotFoundError("Food item not found in this space")
 
@@ -830,7 +860,7 @@ def update_food_precision(
         meta.pop("estimated_percent", None)
 
     if payload.precision_level in ("CONFIRMED", "AVAILABLE_ONLY"):
-        meta["last_confirmed_at"] = date.today().isoformat()
+        meta["last_confirmed_at"] = datetime.now(timezone.utc).date().isoformat()
 
     item.item_metadata = meta
     session.flush()

@@ -85,7 +85,12 @@ def create_lifecycle_alert_task(space_id: uuid.UUID, item_id: uuid.UUID):
     if target_item is not None:
         require_module_enabled(space_id, module_for_item_domain(target_item.domain), session=session)
 
-    data = request.get_json(silent=True) or {}
+    from app.schemas.common import parse_optional_json_object
+
+    try:
+        data = parse_optional_json_object(request)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     try:
         payload = CreateLifecycleTaskRequest.model_validate(data)
     except ValidationError as exc:

@@ -232,11 +232,13 @@ def claim_quest(
             f"Quest '{q_def.quest_key}' requires {q_def.milestone_target} (currently {current})"
         )
 
-    from app.services.identity_service import get_linked_profile_id_for_membership
+    from app.services.tasks.common import TaskValidationError, resolve_active_participation_profile
 
-    profile_id = get_linked_profile_id_for_membership(session, space_id, actor_id)
-    if profile_id is None:
-        raise QuestNotEligibleError("Actor does not have a linked MemberProfile in this space")
+    try:
+        prof = resolve_active_participation_profile(session, space_id, membership_id=actor_id)
+    except TaskValidationError as exc:
+        raise QuestNotEligibleError(str(exc)) from exc
+    profile_id = prof.id
 
     ledger_row = RewardLedger(
         id=uuid.uuid4(),
@@ -261,6 +263,7 @@ def claim_quest(
             "milestone_target": q_def.milestone_target,
             "points_awarded": q_def.points_reward,
             "member_id": str(actor_id),
+            "member_profile_id": str(profile_id),
         },
     )
     session.flush()

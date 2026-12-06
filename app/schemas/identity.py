@@ -4,7 +4,7 @@ import json
 import uuid
 from datetime import datetime
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from app.schemas.common import ensure_utc_datetime
 
@@ -67,3 +67,10 @@ class SpaceModuleUpdate(BaseModel):
         except (TypeError, OverflowError) as exc:
             raise ValueError(f"config_json is not JSON serializable: {exc}") from exc
         return v
+
+
+class AccountDeleteInput(BaseModel):
+    """Strict payload schema for DELETE /api/auth/account (BUG-013)."""
+    model_config = ConfigDict(extra="forbid")
+
+    erase_linked_profiles: StrictBool = True

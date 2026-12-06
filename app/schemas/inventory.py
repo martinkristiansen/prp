@@ -499,6 +499,8 @@ class LifecycleAlertsResponseOut(BaseModel):
 
 
 class CreateLifecycleTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     alert_type: str | None = Field(default=None, max_length=30)
 
 

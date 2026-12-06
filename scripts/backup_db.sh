@@ -12,6 +12,7 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 INTERVAL_SECONDS="${BACKUP_INTERVAL_SECONDS:-86400}"
 BACKUP_MEDIA_DIR="${BACKUP_MEDIA_DIR:-/data/uploads}"
+BACKUP_MEDIA_REQUIRED="${BACKUP_MEDIA_REQUIRED:-1}"
 DB_NAME="${POSTGRES_DB:-prp_db}"
 DB_HOST="${POSTGRES_HOST:-postgres}"
 DB_PORT="${POSTGRES_PORT:-5432}"
@@ -84,7 +85,16 @@ run_backup_once() {
         return 1
     fi
 
-    # Optional paired media backup when BACKUP_MEDIA_DIR is configured and exists
+    # Paired media backup (fail-closed when BACKUP_MEDIA_REQUIRED=1 and BACKUP_MEDIA_DIR is missing)
+    if [ -n "${BACKUP_MEDIA_DIR}" ] && [ ! -d "${BACKUP_MEDIA_DIR}" ]; then
+        if [ "${BACKUP_MEDIA_REQUIRED}" = "1" ]; then
+            rm -f "${TMP_DB_FILE}"
+            echo "[PRP Backup Error] Required media directory '${BACKUP_MEDIA_DIR}' does not exist at ${TIMESTAMP}" >&2
+            write_status_json "failed" "${TIMESTAMP}" "" "" "media_dir_missing"
+            return 1
+        fi
+    fi
+
     if [ -n "${BACKUP_MEDIA_DIR}" ] && [ -d "${BACKUP_MEDIA_DIR}" ]; then
         MEDIA_BASENAME="prp_uploads_${TIMESTAMP}.tar.gz"
         MEDIA_FILE="${BACKUP_DIR}/${MEDIA_BASENAME}"

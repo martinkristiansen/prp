@@ -185,7 +185,13 @@ def _aggregate_missing_to_procurement(
             if normalize_unit_key(existing_row.unit) == normalize_unit_key(req["unit"]):
                 target_in_existing = net_missing
             else:
-                target_in_existing = convert_quantity(net_missing, req["unit"], existing_row.unit) or net_missing
+                converted = convert_quantity(net_missing, req["unit"], existing_row.unit)
+                if converted is None:
+                    target_in_existing = net_missing
+                elif converted == Decimal("0.00") and net_missing > Decimal("0.00"):
+                    target_in_existing = Decimal("0.01")
+                else:
+                    target_in_existing = converted
 
             curr_qty = Decimal(str(existing_row.quantity)).quantize(Decimal("0.01"))
             changed = False
@@ -359,6 +365,25 @@ def cook_recipe(
     if not recipe:
         raise RecipeNotFoundError("Recipe not found in this space")
 
+    now_utc = datetime.now(timezone.utc)
+    completed_entry_id: uuid.UUID | None = None
+    if payload.meal_plan_entry_id is not None:
+        # BUG-007: Atomic conditional claim prevents double-cooking a MealPlanEntry
+        from sqlalchemy import update
+
+        claim_res = session.execute(
+            update(MealPlanEntry)
+            .where(
+                MealPlanEntry.id == payload.meal_plan_entry_id,
+                MealPlanEntry.space_id == space_id,
+                MealPlanEntry.status != "COOKED",
+            )
+            .values(status="COOKED", cooked_at=now_utc)
+        )
+        if claim_res.rowcount != 1:
+            raise RecipeValidationError("MealPlanEntry not found in this space or already cooked")
+        completed_entry_id = payload.meal_plan_entry_id
+
     target_servings = payload.servings or recipe.base_servings
     base_s = max(1, int(recipe.base_servings or 4))
     scale_factor = Decimal(target_servings) / Decimal(base_s)
@@ -432,30 +457,25 @@ def cook_recipe(
     if payload.mark_verified:
         recipe.knowledge_status = "VERIFIED"
 
-    now_utc = datetime.now(timezone.utc)
-    recipe.times_cooked = int(recipe.times_cooked or 0) + 1
-    recipe.last_cooked_at = now_utc
+    from sqlalchemy import func, update
 
-    completed_entry_id: uuid.UUID | None = None
-    if payload.meal_plan_entry_id is not None:
-        entry = session.execute(
-            select(MealPlanEntry).where(
-                MealPlanEntry.id == payload.meal_plan_entry_id,
-                MealPlanEntry.space_id == space_id,
-            )
-        ).scalar_one_or_none()
-        if not entry:
-            raise RecipeValidationError("MealPlanEntry not found in this space")
-        entry.status = "COOKED"
-        entry.cooked_at = now_utc
-        completed_entry_id = entry.id
+    session.flush()
+    session.execute(
+        update(Recipe)
+        .where(Recipe.id == recipe.id, Recipe.space_id == space_id)
+        .values(
+            times_cooked=func.coalesce(Recipe.times_cooked, 0) + 1,
+            last_cooked_at=now_utc,
+        )
+    )
+    session.refresh(recipe)
 
     pre_eval = evaluate_recipe(recipe, active_items, template_map, servings=target_servings)
 
     leftover_out: ItemOut | None = None
     if payload.create_leftover:
         lo_cid = payload.leftover_container_id or _pick_default_leftover_container(session, space_id)
-        today_date = date.today()
+        today_date = datetime.now(timezone.utc).date()
         lo_exp = (today_date + timedelta(days=payload.leftover_expiry_days)).isoformat()
         lo_item = create_item(
             session=session,
@@ -770,6 +790,10 @@ def update_meal_plan_entry(
         ).scalar_one_or_none()
         if not recipe:
             raise RecipeValidationError("Recipe not found in this space")
+
+    for nf in ("planned_date", "meal_slot", "servings", "status"):
+        if nf in updates and updates[nf] is None:
+            raise RecipeValidationError(f"Field '{nf}' cannot be null")
 
     for field in ("planned_date", "meal_slot", "recipe_id", "custom_title", "servings", "status", "notes"):
         if field in updates:

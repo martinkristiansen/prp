@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from typing import Callable, TypeVar
 
 from flask import abort, g, jsonify, make_response
@@ -18,6 +19,114 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
     "MEMBER": {"space:read", "space:write"},
     "VIEWER": {"space:read"},
 }
+
+
+def is_membership_expired(
+    membership: SpaceMembership,
+    profile: MemberProfile | None = None,
+    now_utc: datetime | None = None,
+) -> bool:
+    """
+    Authoritative expiration check (`DEC-001`, `BUG-001`):
+    1. Checks `SpaceMembership.access_expires_at` directly so archiving, erasing, or unlinking
+       a `MemberProfile` can NEVER bypass temporary guest expiration.
+    2. Also checks linked `GUEST` `MemberProfile` expiration (`OD-21`) as defense in depth.
+    """
+    now = now_utc or datetime.now(timezone.utc)
+    if membership.access_expires_at is not None:
+        exp = membership.access_expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp <= now:
+            return True
+
+    if profile is not None:
+        from app.services.people_service import effective_profile_status
+
+        if effective_profile_status(profile, now) == "EXPIRED":
+            return True
+
+    return False
+
+
+def is_membership_guest(
+    membership: SpaceMembership,
+    profile: MemberProfile | None = None,
+) -> bool:
+    """Returns True if the membership represents time-bounded temporary GUEST access."""
+    if membership.access_expires_at is not None:
+        return True
+    if profile is not None and profile.profile_kind == "GUEST":
+        return True
+    return False
+
+
+def count_effective_active_owners(
+    session: Session,
+    space_id: uuid.UUID,
+    now_utc: datetime | None = None,
+) -> int:
+    """
+    Counts `SpaceMembership` rows that can actually administer `space_id` (`BUG-006`, `DISC-001`):
+    - `SpaceMembership.status == 'ACTIVE'` and `Role.name == 'OWNER'` (scoped to `space_id`)
+    - `UserAccount` exists, `status == 'ACTIVE'`, and non-empty `subject_id`
+    - Not expired and not a temporary `GUEST`
+    - Linked `MemberProfile` (if present) is not `ARCHIVED` or `ERASED`
+    """
+    owner_role = session.execute(
+        select(Role).where(Role.space_id == space_id, Role.name == "OWNER")
+    ).scalar_one_or_none()
+    if owner_role is None:
+        return 0
+
+    owner_memberships = session.execute(
+        select(SpaceMembership).where(
+            SpaceMembership.space_id == space_id,
+            SpaceMembership.role_id == owner_role.id,
+            SpaceMembership.status == "ACTIVE",
+        )
+    ).scalars().all()
+    if not owner_memberships:
+        return 0
+
+    now = now_utc or datetime.now(timezone.utc)
+    mem_ids = [m.id for m in owner_memberships]
+    profiles_by_mem_id = {
+        p.membership_id: p
+        for p in session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == space_id,
+                MemberProfile.membership_id.in_(mem_ids),
+            )
+        ).scalars().all()
+        if p.membership_id is not None
+    }
+
+    acct_ids = [m.user_account_id for m in owner_memberships if m.user_account_id is not None]
+    accounts_by_id = (
+        {
+            a.id: a
+            for a in session.execute(
+                select(UserAccount).where(UserAccount.id.in_(acct_ids))
+            ).scalars().all()
+        }
+        if acct_ids
+        else {}
+    )
+
+    effective_count = 0
+    for mem in owner_memberships:
+        acct = accounts_by_id.get(mem.user_account_id) if mem.user_account_id is not None else None
+        if acct is None or acct.status != "ACTIVE" or not (acct.subject_id or "").strip():
+            continue
+        prof = profiles_by_mem_id.get(mem.id)
+        if is_membership_expired(mem, prof, now) or is_membership_guest(mem, prof):
+            continue
+        if prof is not None and prof.status in ("ARCHIVED", "ERASED"):
+            continue
+        effective_count += 1
+
+    return effective_count
 
 
 def authorize_space_access(
@@ -84,12 +193,9 @@ def authorize_space_access(
         )
     ).scalar_one_or_none()
 
-    # Enforce lazy validation-time guest expiration (OD-21)
-    if profile is not None:
-        from app.services.people_service import effective_profile_status
-
-        if effective_profile_status(profile) == "EXPIRED":
-            abort(make_response(jsonify({"error": "Forbidden: Temporary guest access has expired"}), 403))
+    # Enforce authoritative membership & lazy guest expiration (DEC-001, BUG-001, OD-21)
+    if is_membership_expired(membership, profile):
+        abort(make_response(jsonify({"error": "Forbidden: Temporary guest access has expired"}), 403))
 
     g.current_user = membership
     g.current_role = role

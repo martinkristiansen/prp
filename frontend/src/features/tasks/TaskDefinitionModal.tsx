@@ -16,12 +16,14 @@ import {
   ItemSearchResult,
   ItemTemplate,
   KnowledgeStatus,
+  MemberProfileSummary,
   MemberRewardBalance,
   TaskDefinition,
   TaskDefinitionCreatePayload,
   TaskDefinitionUpdatePayload,
   TaskResourceRequirementInputPayload,
 } from '../../types/domain';
+import { fetchSpacePeople } from '../../api/people';
 import { fetchItemTemplates } from '../../api/templates';
 import { buildContainerBreadcrumb } from '../../utils/hierarchy';
 import { useModalEscape } from '../../utils/useModalEscape';
@@ -73,7 +75,8 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   const [customPoints, setCustomPoints] = useState<string>('');
   const [knowledgeStatus, setKnowledgeStatus] = useState<KnowledgeStatus>('DRAFT');
   const [assignmentMode, setAssignmentMode] = useState<AssignmentMode>('BOUNTY_POOL');
-  const [defaultAssigneeId, setDefaultAssigneeId] = useState<string>('');
+  const [defaultAssigneeProfileId, setDefaultAssigneeProfileId] = useState<string>('');
+  const [spacePeople, setSpacePeople] = useState<MemberProfileSummary[]>([]);
   const [createImmediate, setCreateImmediate] = useState<boolean>(true);
 
   // KCS lists + unsubmitted input drafts
@@ -129,7 +132,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       setCustomPoints(definition.base_points !== formulaPts ? String(definition.base_points) : '');
       setKnowledgeStatus(definition.knowledge_status || 'DRAFT');
       setAssignmentMode(definition.default_assignment_mode || 'BOUNTY_POOL');
-      setDefaultAssigneeId(definition.default_assignee_profile_id || definition.default_assignee_id || '');
+      setDefaultAssigneeProfileId(definition.default_assignee_profile_id || '');
       setSteps([...(definition.knowledge_content?.steps || [])]);
       setPitfalls([...(definition.knowledge_content?.pitfalls || [])]);
       setEquipmentNotes([...(definition.knowledge_content?.equipment_notes || [])]);
@@ -172,7 +175,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       setCustomPoints('');
       setKnowledgeStatus('DRAFT');
       setAssignmentMode('BOUNTY_POOL');
-      setDefaultAssigneeId('');
+      setDefaultAssigneeProfileId('');
       setCreateImmediate(true);
       setSteps([]);
       setPitfalls([]);
@@ -197,17 +200,28 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
     setError(null);
     submittingRef.current = false;
 
+    const controller = new AbortController();
     if (spaceId) {
       fetchItemTemplates(spaceId)
-        .then((list) => setTemplates(list))
+        .then((list) => {
+          if (!controller.signal.aborted) setTemplates(list);
+        })
+        .catch(() => {});
+      fetchSpacePeople(spaceId, { includeInactive: false, signal: controller.signal })
+        .then((res) => {
+          if (!controller.signal.aborted) setSpacePeople(res.people || []);
+        })
         .catch(() => {});
     }
 
     const frame = requestAnimationFrame(() => {
       titleInputRef.current?.focus();
     });
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen, mode, definition, initialTitle, initialContainerId, initialAssetId]);
+    return () => {
+      controller.abort();
+      cancelAnimationFrame(frame);
+    };
+  }, [isOpen, mode, definition, initialTitle, initialContainerId, initialAssetId, spaceId]);
 
   // UX-3: Escape closes modal
   useModalEscape(isOpen, onClose, isSubmitting);
@@ -233,6 +247,47 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   const templateById = useMemo(() => {
     return new Map(templates.map((tpl) => [tpl.id, tpl]));
   }, [templates]);
+
+  const assigneeOptions = useMemo(() => {
+    if (spacePeople.length > 0) {
+      return spacePeople
+        .filter((p) => p.status === 'ACTIVE')
+        .map((p) => {
+          const kindBadge = !p.is_linked
+            ? p.profile_kind === 'GUEST'
+              ? ' (Gjest)'
+              : ' (Passiv)'
+            : p.profile_kind === 'GUEST'
+            ? ' (Gjest)'
+            : '';
+          return {
+            profileId: p.id,
+            label: `${p.display_name || 'Ukjent'}${kindBadge}`,
+          };
+        });
+    }
+    return members
+      .filter((m): m is MemberRewardBalance & { profile_id: string } => Boolean(m.profile_id))
+      .map((m) => {
+        const baseName =
+          (m.member_id && actorDisplayNames?.[m.member_id]) || m.display_name;
+        const kindBadge =
+          m.is_linked === false
+            ? m.profile_kind === 'GUEST'
+              ? ' (Gjest)'
+              : ' (Passiv)'
+            : '';
+        return {
+          profileId: m.profile_id,
+          label: `${baseName}${kindBadge}`,
+        };
+      });
+  }, [spacePeople, members, actorDisplayNames]);
+
+  const hasInactiveSelectedAssignee = Boolean(
+    defaultAssigneeProfileId &&
+      !assigneeOptions.some((opt) => opt.profileId === defaultAssigneeProfileId)
+  );
 
   if (!isOpen) return null;
   if (mode === 'edit' && !definition) return null;
@@ -359,6 +414,11 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       };
     }
 
+    if (assignmentMode === 'DIRECT' && !defaultAssigneeProfileId) {
+      setError('Velg en aktiv husstandsprofil når tildelingsmodus er DIRECT.');
+      return;
+    }
+
     const commonPayload = {
       title: cleanedTitle,
       summary: summary.trim() || null,
@@ -373,7 +433,10 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
         equipment_notes: finalEquipment,
       },
       default_assignment_mode: assignmentMode,
-      default_assignee_profile_id: assignmentMode === 'DIRECT' && defaultAssigneeId ? defaultAssigneeId : null,
+      default_assignee_profile_id:
+        assignmentMode === 'DIRECT' && defaultAssigneeProfileId
+          ? defaultAssigneeProfileId
+          : null,
       container_id: containerId || null,
       asset_id: assetId || null,
       recurrence_rule: recurrencePayload,
@@ -620,20 +683,27 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                   </label>
                   <select
                     id="task-def-assignee"
-                    value={defaultAssigneeId}
-                    onChange={(e) => setDefaultAssigneeId(e.target.value)}
+                    value={defaultAssigneeProfileId}
+                    onChange={(e) => setDefaultAssigneeProfileId(e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   >
                     <option value="">Velg medlem...</option>
-                    {members.map((m) => {
-                      const val = m.profile_id || m.member_id || '';
-                      return (
-                        <option key={val || m.display_name} value={val}>
-                          {(m.member_id && actorDisplayNames?.[m.member_id]) || m.display_name}
-                        </option>
-                      );
-                    })}
+                    {hasInactiveSelectedAssignee && (
+                      <option value={defaultAssigneeProfileId}>
+                        Tidligere / inaktiv profil (velg en aktiv profil)
+                      </option>
+                    )}
+                    {assigneeOptions.map((opt) => (
+                      <option key={opt.profileId} value={opt.profileId}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
+                  {hasInactiveSelectedAssignee && (
+                    <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                      Gjeldende tildelte profil er arkivert, utløpt eller slettet. Velg en aktiv profil før lagring.
+                    </p>
+                  )}
                 </div>
               )}
             </div>

@@ -3,8 +3,14 @@ from flask import Blueprint, request, jsonify, abort, make_response
 from pydantic import ValidationError
 from sqlalchemy import select, func
 
-from app.core.auth import get_current_account, get_current_actor
-from app.core.authorization import ROLE_CAPABILITIES, authorize_space_access, get_space_entity
+from app.core.auth import _resolve_auth_mode, get_current_account, get_current_actor, require_current_account
+from app.core.authorization import (
+    ROLE_CAPABILITIES,
+    authorize_space_access,
+    get_space_entity,
+    is_membership_expired,
+    is_membership_guest,
+)
 from app.core.module_registry import (
     UnknownModuleError,
     get_space_module_states,
@@ -13,7 +19,7 @@ from app.core.module_registry import (
     set_space_module_enabled,
 )
 from app.database import get_db_session
-from app.models.identity import Role, Space, SpaceMembership
+from app.models.identity import MemberProfile, Role, Space, SpaceMembership
 from app.models.inventory import Container, Item
 from app.schemas.events import SpaceOwnershipInitializedPayload
 from app.schemas.identity import CreateSpaceSchema, SpaceModulesListOut, SpaceModuleUpdate
@@ -54,9 +60,10 @@ def _serialize_space_summary(
 
 @spaces_bp.route("/api/spaces", methods=["GET"])
 def list_user_spaces():
-    """List only Spaces where the authenticated actor holds an ACTIVE SpaceMembership (or legacy User)."""
+    """List only Spaces where the authenticated actor holds an ACTIVE, unexpired SpaceMembership."""
     session = get_db_session()
     hint_space_id = _parse_optional_space_hint()
+    _, is_production = _resolve_auth_mode()
 
     # Check if caller authenticates as a valid ACTIVE UserAccount (supports 0-membership accounts -> {"spaces": []})
     account = get_current_account(session)
@@ -72,6 +79,8 @@ def list_user_spaces():
             .order_by(Space.created_at.asc())
         )
         rows = session.execute(stmt).all()
+    elif is_production:
+        return jsonify({"error": "Unauthorized: Account not recognized"}), 401
     else:
         actor = get_current_actor(session, hint_space_id)
         stmt = (
@@ -90,8 +99,16 @@ def list_user_spaces():
 
     spaces_out: list[dict] = []
     seen_space_ids: set[uuid.UUID] = set()
-    for sp, _usr, rl in rows:
+    for sp, mem, rl in rows:
         if sp.id in seen_space_ids:
+            continue
+        linked_profile = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == sp.id,
+                MemberProfile.membership_id == mem.id,
+            )
+        ).scalar_one_or_none()
+        if is_membership_expired(mem, linked_profile):
             continue
         seen_space_ids.add(sp.id)
         c_cnt = int(
@@ -121,14 +138,39 @@ def list_user_spaces():
 
 @spaces_bp.route("/api/spaces", methods=["POST"])
 def create_empty_space():
-    """Create a brand-new empty Space (zero demo data) owned by the authenticated actor."""
+    """
+    Create a brand-new empty Space (zero demo data) owned by the authenticated actor.
+    Requires at least one ACTIVE, unexpired, non-GUEST SpaceMembership with `space:write` (`DEC-002`, `BUG-002`).
+    """
     session = get_db_session()
-    hint_space_id = _parse_optional_space_hint()
-    actor = get_current_actor(session, hint_space_id)
+    account = require_current_account(session)
 
-    role = get_space_entity(session, Role, actor.space_id, actor.role_id)
-    role_name = role.name if role else ""
-    if "space:write" not in ROLE_CAPABILITIES.get(role_name, set()):
+    memberships_with_roles = session.execute(
+        select(SpaceMembership, Role)
+        .join(Role, (Role.id == SpaceMembership.role_id) & (Role.space_id == SpaceMembership.space_id))
+        .where(
+            SpaceMembership.user_account_id == account.id,
+            SpaceMembership.status == "ACTIVE",
+        )
+        .order_by(SpaceMembership.created_at.asc(), SpaceMembership.id.asc())
+    ).all()
+
+    can_create_space = False
+    for mem, role in memberships_with_roles:
+        if "space:write" not in ROLE_CAPABILITIES.get(role.name, set()):
+            continue
+        linked_profile = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == mem.space_id,
+                MemberProfile.membership_id == mem.id,
+            )
+        ).scalar_one_or_none()
+        if is_membership_expired(mem, linked_profile) or is_membership_guest(mem, linked_profile):
+            continue
+        can_create_space = True
+        break
+
+    if not can_create_space:
         return jsonify({"error": "Forbidden: Role does not have permission to create spaces"}), 403
 
     payload = request.get_json(silent=True)
@@ -154,9 +196,9 @@ def create_empty_space():
         session=session,
         space_id=new_space.id,
         role_id=owner_role.id,
-        subject_id=actor.subject_id,
-        email=actor.email,
-        identity_provider=actor.user_account.identity_provider if actor.user_account else None,
+        subject_id=account.subject_id,
+        email=account.email,
+        identity_provider=account.identity_provider,
     )
     seed_default_space_modules(session, new_space.id)
 

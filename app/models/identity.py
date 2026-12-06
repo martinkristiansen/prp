@@ -133,6 +133,14 @@ class SpaceMembership(SpaceScopedMixin, Base):
             postgresql_where=text("user_account_id IS NOT NULL"),
             sqlite_where=text("user_account_id IS NOT NULL"),
         ),
+        Index(
+            "uq_space_memberships_space_original_profile",
+            "space_id",
+            "original_profile_id",
+            unique=True,
+            postgresql_where=text("original_profile_id IS NOT NULL"),
+            sqlite_where=text("original_profile_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -142,6 +150,7 @@ class SpaceMembership(SpaceScopedMixin, Base):
     )
     role_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     original_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

@@ -26,7 +26,10 @@
 - Flask + SQLAlchemy 2.0 (`Mapped` / `mapped_column`)
 - Alembic for migrations (`alembic check` must remain zero-drift)
 - Pydantic v2 for payload validation
-- React 18 + TypeScript + Vite (`React.lazy` module splitting)
+- React 18 + TypeScript + Vite (`React.lazy` module splitting) + Vitest (`npm test`)
+
+## Workspace Hygiene
+- Ignore `.obsidian/` folders (including `docs/.obsidian/`): used locally by the Product Owner for Obsidian documentation browsing and excluded via `.gitignore` and `.dockerignore`. Do not read, modify, or commit files inside `.obsidian/`.
 
 ## UX & Interaction Invariants
 1. `UX-1` (Progressive Capture — `P1`): Every creation flow MUST support 1-field Quick Capture (`Enter`) plus an immediately accessible "Details / Advanced" expansion or modal trigger in the same flow.

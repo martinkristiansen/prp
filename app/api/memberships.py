@@ -109,7 +109,12 @@ def revoke_membership(space_id: uuid.UUID, membership_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:admin")
 
-    data = request.get_json(silent=True) or {}
+    from app.schemas.common import parse_optional_json_object
+
+    try:
+        data = parse_optional_json_object(request)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     try:
         payload = SpaceMembershipRevokeInput.model_validate(data)
     except ValidationError as exc:

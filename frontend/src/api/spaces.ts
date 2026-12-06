@@ -3,13 +3,16 @@ import { requestJson } from './http';
 
 const API_BASE = '/api';
 
-export async function fetchUserSpaces(currentSpaceId?: string): Promise<SpaceSummary[]> {
+export async function fetchUserSpaces(
+  currentSpaceId?: string,
+  signal?: AbortSignal
+): Promise<SpaceSummary[]> {
   const query = currentSpaceId?.trim()
     ? `?space_id=${encodeURIComponent(currentSpaceId.trim())}`
     : '';
   const data = await requestJson<{ spaces: SpaceSummary[] }>(
     `${API_BASE}/spaces${query}`,
-    { method: 'GET' },
+    { method: 'GET', signal },
     'Failed to fetch spaces'
   );
   return data.spaces || [];

@@ -155,7 +155,10 @@ export const App: React.FC = () => {
   const [foodAttentionCount, setFoodAttentionCount] = useState(0);
 
   const hasAutoSelectedRef = useRef(false);
-  const authRewardsSeqRef = useRef(0);
+  const selectedContainerIdRef = useRef<string | null>(selectedContainerId);
+  selectedContainerIdRef.current = selectedContainerId;
+  const authSeqRef = useRef(0);
+  const rewardsSeqRef = useRef(0);
   const seedingRef = useRef(false);
   const pendingSelectItemIdRef = useRef<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -255,10 +258,10 @@ export const App: React.FC = () => {
     }, 5000);
   }, []);
 
-  const loadSpaces = useCallback(async (targetSpaceId: string) => {
+  const loadSpaces = useCallback(async (targetSpaceId: string, signal?: AbortSignal) => {
     try {
-      const list = await fetchUserSpaces(targetSpaceId);
-      setSpaces(list);
+      const list = await fetchUserSpaces(targetSpaceId, signal);
+      if (!signal?.aborted) setSpaces(list);
     } catch {
       // non-critical
     }
@@ -271,7 +274,7 @@ export const App: React.FC = () => {
       try {
         const data = await fetchContainerTree(currentSpaceId);
         setTree(data);
-        if (data.length > 0 && !selectedContainerId && !hasAutoSelectedRef.current) {
+        if (data.length > 0 && !selectedContainerIdRef.current && !hasAutoSelectedRef.current) {
           hasAutoSelectedRef.current = true;
           setSelectedContainerId(data[0].id);
         } else if (data.length === 0) {
@@ -284,7 +287,7 @@ export const App: React.FC = () => {
         setIsTreeLoading(false);
       }
     },
-    [selectedContainerId]
+    []
   );
 
   const loadDetail = useCallback(async (currentSpaceId: string, containerId: string) => {
@@ -328,49 +331,57 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const loadAuthAndRewards = useCallback(async (targetSpaceId: string) => {
+  const loadAuthAndRewards = useCallback(async (targetSpaceId: string, signal?: AbortSignal) => {
     const trimmed = targetSpaceId.trim();
-    const seq = ++authRewardsSeqRef.current;
+    const seq = ++authSeqRef.current;
+    const rSeq = ++rewardsSeqRef.current;
     if (!trimmed) {
       setCurrentUser(null);
       setRewardSummary(null);
       setActorDisplayNames({});
+      setEnabledModules([]);
       return;
     }
     setIsRewardsLoading(true);
     try {
       const [userRes, peopleRes, rewardsRes] = await Promise.all([
-        fetchCurrentUser(trimmed).catch(() => null),
-        fetchSpacePeople(trimmed).catch(() => null),
-        fetchRewardSummary(trimmed).catch(() => null),
+        fetchCurrentUser(trimmed, signal).catch(() => null),
+        fetchSpacePeople(trimmed, { signal }).catch(() => null),
+        fetchRewardSummary(trimmed, signal).catch(() => null),
       ]);
-      if (seq !== authRewardsSeqRef.current) return;
+      if (seq !== authSeqRef.current || signal?.aborted) return;
       setCurrentUser(userRes);
-      if (userRes?.enabled_modules && userRes.enabled_modules.length >= 0) {
+      if (userRes && Array.isArray(userRes.enabled_modules)) {
         setEnabledModules(userRes.enabled_modules);
-      } else {
+      } else if (userRes) {
         setEnabledModules(ALL_SPACE_MODULES);
+      } else {
+        setEnabledModules([]);
       }
       setActorDisplayNames(peopleRes?.actor_display_names || {});
-      setRewardSummary(rewardsRes);
+      if (rSeq === rewardsSeqRef.current) {
+        setRewardSummary(rewardsRes);
+      }
     } finally {
-      if (seq === authRewardsSeqRef.current) setIsRewardsLoading(false);
+      if (seq === authSeqRef.current && rSeq === rewardsSeqRef.current) {
+        setIsRewardsLoading(false);
+      }
     }
   }, []);
 
   const loadRewards = useCallback(async (targetSpaceId: string) => {
     const trimmed = targetSpaceId.trim();
     if (!trimmed) return;
-    const seq = ++authRewardsSeqRef.current;
+    const rSeq = ++rewardsSeqRef.current;
     setIsRewardsLoading(true);
     try {
       const rewardsRes = await fetchRewardSummary(trimmed);
-      if (seq !== authRewardsSeqRef.current) return;
+      if (rSeq !== rewardsSeqRef.current) return;
       setRewardSummary(rewardsRes);
     } catch (err) {
       console.error(err);
     } finally {
-      if (seq === authRewardsSeqRef.current) setIsRewardsLoading(false);
+      if (rSeq === rewardsSeqRef.current) setIsRewardsLoading(false);
     }
   }, []);
 
@@ -380,6 +391,7 @@ export const App: React.FC = () => {
   }, [spaceId, loadTree]);
 
   useEffect(() => {
+    const controller = new AbortController();
     setCurrentUser(null);
     setRewardSummary(null);
     setProcurementSummary(null);
@@ -389,10 +401,11 @@ export const App: React.FC = () => {
     setSelectedDetail(null);
     setSelectedItem(null);
     pendingSelectItemIdRef.current = null;
-    loadAuthAndRewards(spaceId);
-    loadSpaces(spaceId);
-    loadProcurementSummary(spaceId);
-    loadFoodAttention(spaceId);
+    void loadAuthAndRewards(spaceId, controller.signal);
+    void loadSpaces(spaceId, controller.signal);
+    void loadProcurementSummary(spaceId);
+    void loadFoodAttention(spaceId);
+    return () => controller.abort();
   }, [spaceId, loadAuthAndRewards, loadSpaces, loadProcurementSummary, loadFoodAttention]);
 
   useEffect(() => {
@@ -658,14 +671,13 @@ export const App: React.FC = () => {
   );
 
   const currentUserBalance = useMemo(() => {
-    if (!rewardSummary?.members?.length) return 0;
+    if (!rewardSummary?.members?.length || !currentUser) return 0;
     const match =
-      (currentUser?.actor_id &&
-        rewardSummary.members.find((m) => m.member_id === currentUser.actor_id)) ||
-      (currentUser?.profile_id &&
-        rewardSummary.members.find((m) => m.profile_id === currentUser.profile_id));
-    if (match) return match.balance;
-    return rewardSummary.members.length === 1 ? rewardSummary.members[0].balance : 0;
+      (currentUser.profile_id &&
+        rewardSummary.members.find((m) => m.profile_id === currentUser.profile_id)) ||
+      (currentUser.actor_id &&
+        rewardSummary.members.find((m) => m.member_id === currentUser.actor_id));
+    return match ? match.balance : 0;
   }, [rewardSummary, currentUser]);
 
   const canWrite = Boolean(currentUser?.capabilities.includes('space:write'));
@@ -772,6 +784,7 @@ export const App: React.FC = () => {
               spaceId={spaceId}
               spaceName={activeSpaceName}
               allContainers={allContainers}
+              enabledModules={enabledModules}
               isTreeLoading={isTreeLoading}
               canWrite={canWrite}
               refreshTrigger={
@@ -882,6 +895,8 @@ export const App: React.FC = () => {
                   onDragEndEntity={() => setActiveDrag(null)}
                   onDropMove={handleDropMove}
                   members={rewardSummary?.members || []}
+                  actorDisplayNames={actorDisplayNames}
+                  tasksEnabled={enabledModules.includes('tasks')}
                   taskRefreshTrigger={taskRefreshCounter}
                   onTaskActivity={handleTaskActivity}
                   onNavigateToTasks={handleNavigateToTasks}
@@ -930,6 +945,7 @@ export const App: React.FC = () => {
                 spaceId={spaceId}
                 members={rewardSummary?.members || []}
                 actorDisplayNames={actorDisplayNames}
+                canWrite={canWrite}
                 refreshTrigger={taskRefreshCounter}
                 onShowToast={showToast}
                 onTaskActivity={handleTaskActivity}

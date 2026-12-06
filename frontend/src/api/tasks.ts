@@ -21,6 +21,7 @@ export async function fetchTaskDefinitions(
     containerId?: string;
     assetId?: string;
     includeSubcontainers?: boolean;
+    signal?: AbortSignal;
   } = {}
 ): Promise<TaskDefinition[]> {
   const query = new URLSearchParams();
@@ -33,8 +34,8 @@ export async function fetchTaskDefinitions(
   const qs = query.toString();
 
   return requestJson<TaskDefinition[]>(
-    `/api/spaces/${spaceId}/tasks/definitions${qs ? `?${qs}` : ''}`,
-    { method: 'GET' },
+    `/api/spaces/${encodeURIComponent(spaceId)}/tasks/definitions${qs ? `?${qs}` : ''}`,
+    { method: 'GET', signal: params.signal },
     'Kunne ikke hente oppgavemaler'
   );
 }
@@ -122,6 +123,7 @@ export async function fetchTaskInstances(
     containerId?: string;
     assetId?: string;
     includeSubcontainers?: boolean;
+    signal?: AbortSignal;
   } = {}
 ): Promise<TaskInstance[]> {
   const query = new URLSearchParams({ view });
@@ -130,8 +132,8 @@ export async function fetchTaskInstances(
   if (params.includeSubcontainers) query.set('include_subcontainers', 'true');
 
   return requestJson<TaskInstance[]>(
-    `/api/spaces/${spaceId}/tasks/instances?${query.toString()}`,
-    { method: 'GET' },
+    `/api/spaces/${encodeURIComponent(spaceId)}/tasks/instances?${query.toString()}`,
+    { method: 'GET', signal: params.signal },
     'Kunne ikke hente oppgaveinstanser'
   );
 }
@@ -183,13 +185,14 @@ export async function skipTaskInstance(
 
 export async function claimTaskInstance(
   spaceId: string,
-  instanceId: string
+  instanceId: string,
+  profileId?: string
 ): Promise<TaskInstance> {
   return requestJson<TaskInstance>(
-    `/api/spaces/${spaceId}/tasks/instances/${instanceId}/claim`,
+    `/api/spaces/${encodeURIComponent(spaceId)}/tasks/instances/${encodeURIComponent(instanceId)}/claim`,
     {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(profileId ? { profile_id: profileId } : {}),
     },
     'Kunne ikke ta oppgaven'
   );
@@ -218,10 +221,13 @@ export async function seedHouseholdTasks(
   );
 }
 
-export async function fetchRewardSummary(spaceId: string): Promise<RewardSummary> {
+export async function fetchRewardSummary(
+  spaceId: string,
+  signal?: AbortSignal
+): Promise<RewardSummary> {
   return requestJson<RewardSummary>(
-    `/api/spaces/${spaceId}/rewards/summary`,
-    { method: 'GET' },
+    `/api/spaces/${encodeURIComponent(spaceId)}/rewards/summary`,
+    { method: 'GET', signal },
     'Kunne ikke hente poengoversikt'
   );
 }
@@ -234,13 +240,17 @@ export async function redeemRewards(
   memberProfileId?: string
 ): Promise<{ new_balance: number }> {
   return requestJson<{ new_balance: number }>(
-    `/api/spaces/${spaceId}/rewards/redeem`,
+    `/api/spaces/${encodeURIComponent(spaceId)}/rewards/redeem`,
     {
       method: 'POST',
       body: JSON.stringify({
         points,
         reason,
-        ...(memberProfileId ? { member_profile_id: memberProfileId } : { member_id: memberId }),
+        ...(memberProfileId
+          ? { member_profile_id: memberProfileId }
+          : memberId
+          ? { member_id: memberId }
+          : {}),
       }),
     },
     'Kunne ikke løse inn poeng'

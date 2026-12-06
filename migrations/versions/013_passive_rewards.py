@@ -5,6 +5,7 @@ Revises: 012_people_backfill
 Create Date: 2026-12-06 10:45:00.000000
 
 """
+import os
 from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
@@ -51,6 +52,16 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    if os.getenv("PRP_ALLOW_UNSAFE_DOWNGRADE") != "1":
+        passive_ledger_count = bind.execute(
+            sa.text("SELECT COUNT(*) FROM reward_ledger WHERE member_id IS NULL")
+        ).scalar_one()
+        if passive_ledger_count > 0:
+            raise RuntimeError(
+                f"Refusing destructive downgrade of 013_passive_rewards: "
+                f"{passive_ledger_count} passive reward_ledger rows have member_id IS NULL. "
+                "Restore from a pre-upgrade backup instead, or set PRP_ALLOW_UNSAFE_DOWNGRADE=1 to override."
+            )
     insp = sa.inspect(bind)
     recreate_mode = "always" if bind.dialect.name == "sqlite" else "auto"
 

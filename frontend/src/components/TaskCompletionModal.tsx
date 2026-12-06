@@ -14,23 +14,26 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { TaskCompletePayload, TaskInstance } from '../types/domain';
+import { MemberRewardBalance, TaskCompletePayload, TaskInstance } from '../types/domain';
 import { useModalEscape } from '../utils/useModalEscape';
 
 interface TaskCompletionModalProps {
   instance: TaskInstance | null;
+  members?: MemberRewardBalance[];
   onClose: () => void;
   onSubmit: (instanceId: string, payload: TaskCompletePayload) => Promise<void>;
 }
 
 export const TaskCompletionModal: React.FC<TaskCompletionModalProps> = ({
   instance,
+  members = [],
   onClose,
   onSubmit,
 }) => {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [actualMinutes, setActualMinutes] = useState<string>('10');
   const [updateEstimate, setUpdateEstimate] = useState<boolean>(false);
+  const [beneficiaryProfileId, setBeneficiaryProfileId] = useState<string>('');
   const [completionNotes, setCompletionNotes] = useState<string>('');
   const [appendStep, setAppendStep] = useState<string>('');
   const [appendPitfall, setAppendPitfall] = useState<string>('');
@@ -45,6 +48,7 @@ export const TaskCompletionModal: React.FC<TaskCompletionModalProps> = ({
       setCheckedSteps({});
       setActualMinutes(String(instance.estimated_minutes || 10));
       setUpdateEstimate(false);
+      setBeneficiaryProfileId(instance.assigned_profile_id || '');
       setCompletionNotes('');
       setAppendStep('');
       setAppendPitfall('');
@@ -87,6 +91,7 @@ export const TaskCompletionModal: React.FC<TaskCompletionModalProps> = ({
     setIsSubmitting(true);
     try {
       const payload: TaskCompletePayload = {
+        beneficiary_profile_id: beneficiaryProfileId || undefined,
         actual_minutes: Number.isNaN(parsedMinutes) ? undefined : parsedMinutes,
         update_estimate: updateEstimate,
         completion_notes: completionNotes.trim() || undefined,
@@ -287,6 +292,33 @@ export const TaskCompletionModal: React.FC<TaskCompletionModalProps> = ({
           )}
 
           {/* Actual Time & Notes */}
+          {members.some((m) => Boolean(m.profile_id)) && (
+            <div>
+              <label
+                htmlFor="task-complete-beneficiary"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Krediter poeng til (valgfritt)
+              </label>
+              <select
+                id="task-complete-beneficiary"
+                value={beneficiaryProfileId}
+                onChange={(e) => setBeneficiaryProfileId(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">Standard (deg selv / tildelt profil)</option>
+                {members
+                  .filter((m): m is MemberRewardBalance & { profile_id: string } => Boolean(m.profile_id))
+                  .map((m) => (
+                    <option key={m.profile_id} value={m.profile_id}>
+                      {m.display_name}
+                      {m.is_linked === false ? ` (${m.profile_kind === 'GUEST' ? 'Gjest' : 'Passiv'})` : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-slate-100 dark:border-slate-800">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import func, select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.authorization import count_effective_active_owners, is_membership_expired, is_membership_guest
 from app.core.lifecycle_hooks import dispatch_profile_deactivated
 from app.models.identity import MemberProfile, Role, Space, SpaceMembership, UserAccount
 from app.schemas.events import (
@@ -53,19 +55,7 @@ def _lock_space_row(session: Session, space_id: uuid.UUID) -> Space:
 
 
 def _count_active_owners(session: Session, space_id: uuid.UUID) -> int:
-    owner_role = session.execute(
-        select(Role).where(Role.space_id == space_id, Role.name == "OWNER")
-    ).scalar_one_or_none()
-    if owner_role is None:
-        return 0
-    count = session.execute(
-        select(func.count(SpaceMembership.id)).where(
-            SpaceMembership.space_id == space_id,
-            SpaceMembership.role_id == owner_role.id,
-            SpaceMembership.status == "ACTIVE",
-        )
-    ).scalar_one()
-    return int(count or 0)
+    return count_effective_active_owners(session, space_id)
 
 
 def serialize_space_membership(
@@ -142,42 +132,57 @@ def grant_space_membership(
     """
     Grants Space access to a verified external subject (`PPL-022`):
     - Resolves or creates `UserAccount` under server-configured `identity_provider` (`D1`).
-    - Creates or reactivates `SpaceMembership` and keeps legacy `users` shadow row in sync.
-    - Links an existing passive `MemberProfile` (enforcing `OD-18`) or creates a default `MemberProfile` (`OD-11`).
+    - Creates or reactivates `SpaceMembership` under deterministic `UserAccount -> Space` lock ordering.
+    - Links an existing passive `MemberProfile` (enforcing bidirectional `OD-18`) or creates a default `MemberProfile` (`OD-11`).
     """
-    _lock_space_row(session, space_id)
     now_utc = datetime.now(timezone.utc)
+    provider = get_configured_identity_provider()
+    bind = session.get_bind()
+    is_pg = bind is not None and bind.dialect.name == "postgresql"
+
+    # Global lock order: UserAccount BEFORE Space (prevents deadlock with delete_user_account)
+    acct_stmt = select(UserAccount).where(
+        UserAccount.identity_provider == provider,
+        UserAccount.subject_id == payload.subject_id,
+    )
+    if is_pg:
+        acct_stmt = acct_stmt.with_for_update()
+    account = session.execute(acct_stmt).scalar_one_or_none()
+
+    if account is not None:
+        if account.status == "ERASED":
+            raise MembershipValidationError("Cannot grant Space membership to an ERASED UserAccount")
+        if account.status == "SUSPENDED":
+            raise MembershipValidationError("Cannot grant Space membership to a SUSPENDED UserAccount")
+        if payload.email and not account.email:
+            account.email = payload.email
+            account.updated_at = now_utc
+    else:
+        try:
+            with session.begin_nested():
+                account = UserAccount(
+                    id=uuid.uuid4(),
+                    identity_provider=provider,
+                    subject_id=payload.subject_id,
+                    email=payload.email,
+                    status="ACTIVE",
+                )
+                session.add(account)
+                session.flush()
+        except IntegrityError:
+            account = session.execute(acct_stmt).scalar_one_or_none()
+            if account is None:
+                raise
+            if account.status in ("ERASED", "SUSPENDED"):
+                raise MembershipValidationError(f"Cannot grant Space membership to a {account.status} UserAccount")
+
+    _lock_space_row(session, space_id)
 
     role = session.execute(
         select(Role).where(Role.space_id == space_id, Role.name == payload.role_name)
     ).scalar_one_or_none()
     if role is None:
         raise MembershipValidationError(f"Role '{payload.role_name}' is not configured in this Space")
-
-    provider = get_configured_identity_provider()
-    account = session.execute(
-        select(UserAccount).where(
-            UserAccount.identity_provider == provider,
-            UserAccount.subject_id == payload.subject_id,
-        )
-    ).scalar_one_or_none()
-
-    if account is not None:
-        if account.status == "ERASED":
-            raise MembershipValidationError("Cannot grant Space membership to an ERASED UserAccount")
-        if payload.email and not account.email:
-            account.email = payload.email
-            account.updated_at = now_utc
-    else:
-        account = UserAccount(
-            id=uuid.uuid4(),
-            identity_provider=provider,
-            subject_id=payload.subject_id,
-            email=payload.email,
-            status="ACTIVE",
-        )
-        session.add(account)
-        session.flush()
 
     existing_mem = session.execute(
         select(SpaceMembership).where(
@@ -189,6 +194,18 @@ def grant_space_membership(
     if existing_mem is not None:
         if existing_mem.status == "ACTIVE":
             raise MembershipConflictError("This account already has an active membership in this Space")
+        # DEC-004 / BUG-004: Reject reactivating a membership whose original profile was ERASED
+        if existing_mem.original_profile_id is not None:
+            orig_prof = session.execute(
+                select(MemberProfile).where(
+                    MemberProfile.id == existing_mem.original_profile_id,
+                    MemberProfile.space_id == space_id,
+                )
+            ).scalar_one_or_none()
+            if orig_prof is not None and orig_prof.status == "ERASED":
+                raise MembershipConflictError(
+                    "Cannot reactivate SpaceMembership whose original MemberProfile was ERASED (OD-18)"
+                )
         membership = existing_mem
         membership.role_id = role.id
         membership.status = "ACTIVE"
@@ -206,21 +223,28 @@ def grant_space_membership(
         session.add(membership)
         session.flush()
 
-    # Link specified passive profile or ensure default MemberProfile (OD-11, OD-18)
+    # Link specified passive profile or ensure default MemberProfile (OD-11, OD-18, DEC-001, DEC-004)
     linked_profile: MemberProfile | None = None
     if payload.link_profile_id is not None:
-        target_profile = session.execute(
-            select(MemberProfile).where(
-                MemberProfile.id == payload.link_profile_id,
-                MemberProfile.space_id == space_id,
-            )
-        ).scalar_one_or_none()
+        prof_stmt = select(MemberProfile).where(
+            MemberProfile.id == payload.link_profile_id,
+            MemberProfile.space_id == space_id,
+        )
+        if is_pg:
+            prof_stmt = prof_stmt.with_for_update()
+        target_profile = session.execute(prof_stmt).scalar_one_or_none()
         if target_profile is None:
             raise MembershipNotFoundError(
                 f"MemberProfile '{payload.link_profile_id}' not found in space '{space_id}'"
             )
         if target_profile.status == "ERASED":
             raise MembershipValidationError("Cannot link an ERASED MemberProfile")
+        if target_profile.status == "ARCHIVED":
+            raise MembershipValidationError("Cannot link an ARCHIVED MemberProfile")
+        if effective_profile_status(target_profile, now_utc) == "EXPIRED":
+            raise MembershipValidationError("Cannot link an EXPIRED GUEST MemberProfile")
+        if role.name == "OWNER" and target_profile.profile_kind == "GUEST":
+            raise MembershipValidationError("Cannot grant OWNER role to a temporary GUEST MemberProfile")
         if target_profile.membership_id is not None and target_profile.membership_id != membership.id:
             raise MembershipConflictError("MemberProfile is already linked to another membership")
         if (
@@ -229,6 +253,17 @@ def grant_space_membership(
         ):
             raise MembershipConflictError(
                 "Membership cannot be relinked to a different MemberProfile (one-human-per-membership invariant)"
+            )
+        prior_owner = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.space_id == space_id,
+                SpaceMembership.original_profile_id == target_profile.id,
+                SpaceMembership.id != membership.id,
+            )
+        ).scalar_one_or_none()
+        if prior_owner is not None:
+            raise MembershipConflictError(
+                "MemberProfile was previously bound to another SpaceMembership and cannot be transferred (OD-18)"
             )
         current_linked = session.execute(
             select(MemberProfile).where(
@@ -243,6 +278,9 @@ def grant_space_membership(
         target_profile.updated_at = now_utc
         if membership.original_profile_id is None:
             membership.original_profile_id = target_profile.id
+        if target_profile.profile_kind == "GUEST" and target_profile.expires_at is not None:
+            membership.access_expires_at = target_profile.expires_at
+            membership.updated_at = now_utc
         session.flush()
         linked_profile = target_profile
 
@@ -266,18 +304,9 @@ def grant_space_membership(
         if existing_profile is not None:
             linked_profile = existing_profile
         elif membership.original_profile_id is not None:
-            orig_profile = session.execute(
-                select(MemberProfile).where(
-                    MemberProfile.id == membership.original_profile_id,
-                    MemberProfile.space_id == space_id,
-                )
-            ).scalar_one_or_none()
-            if orig_profile is not None and orig_profile.status != "ERASED" and orig_profile.membership_id is None:
-                orig_profile.membership_id = membership.id
-                orig_profile.updated_at = now_utc
-                session.flush()
-                linked_profile = orig_profile
-        if linked_profile is None:
+            # BUG-011: Deliberately unlinked profile — do NOT silently re-link or create a duplicate profile
+            linked_profile = None
+        else:
             fallback_label = "Owner" if role.name == "OWNER" else ("Viewer" if role.name == "VIEWER" else "Member")
             resolved_name = (payload.display_name or "").strip()[:100] or derive_default_display_name(
                 account.email, fallback=fallback_label
@@ -293,9 +322,8 @@ def grant_space_membership(
             )
             session.add(linked_profile)
             session.flush()
-            if membership.original_profile_id is None:
-                membership.original_profile_id = linked_profile.id
-                session.flush()
+            membership.original_profile_id = linked_profile.id
+            session.flush()
             emit_event(
                 session=session,
                 space_id=space_id,
@@ -358,6 +386,25 @@ def change_membership_role(
     prev_role_name = current_role.name if current_role is not None else "MEMBER"
     if prev_role_name == target_role.name:
         return membership
+
+    if target_role.name == "OWNER":
+        acct = (
+            session.execute(select(UserAccount).where(UserAccount.id == membership.user_account_id)).scalar_one_or_none()
+            if membership.user_account_id is not None
+            else None
+        )
+        if acct is None or acct.status != "ACTIVE":
+            raise MembershipValidationError("Cannot promote a SUSPENDED or inactive UserAccount to OWNER")
+        linked_prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == space_id,
+                MemberProfile.membership_id == membership.id,
+            )
+        ).scalar_one_or_none()
+        if is_membership_guest(membership, linked_prof) or is_membership_expired(membership, linked_prof):
+            raise MembershipValidationError("Cannot promote a temporary or expired GUEST membership to OWNER")
+        if linked_prof is not None and linked_prof.status in ("ARCHIVED", "ERASED"):
+            raise MembershipValidationError(f"Cannot promote a membership with {linked_prof.status} profile to OWNER")
 
     if prev_role_name == "OWNER" and target_role.name != "OWNER":
         if _count_active_owners(session, space_id) <= 1:

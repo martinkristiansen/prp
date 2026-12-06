@@ -1,7 +1,7 @@
 # ==============================================================================
 # Stage 1: Build React + TypeScript Frontend SPA
 # ==============================================================================
-FROM node:20-alpine AS frontend-builder
+FROM node:20.18-alpine AS frontend-builder
 
 WORKDIR /build/frontend
 
@@ -14,7 +14,7 @@ RUN npm run build
 # ==============================================================================
 # Stage 2: Production Python Runtime (Gunicorn + Flask + Static SPA)
 # ==============================================================================
-FROM python:3.12-slim AS runtime
+FROM python:3.12.10-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

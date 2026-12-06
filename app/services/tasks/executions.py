@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.module_registry import is_module_enabled, module_for_item_domain
@@ -23,6 +23,7 @@ from app.services.tasks.common import (
     _task_def_event_context,
     _validate_space_foreign_keys,
     ensure_utc,
+    resolve_active_participation_profile,
     resolve_assignee_for_definition,
     resolve_assignee_profile_for_definition,
     validate_active_profile,
@@ -47,16 +48,15 @@ def create_task_instance(
 ) -> TaskInstance:
     now_utc = datetime.now(timezone.utc)
     avail = ensure_utc(available_at) or now_utc
-    from app.services.identity_service import get_linked_profile_id_for_membership
-
-    if assigned_profile_id is not None:
-        prof = validate_active_profile(session, space_id, assigned_profile_id)
+    if assigned_profile_id is not None or assigned_to is not None:
+        prof = resolve_active_participation_profile(
+            session,
+            space_id,
+            profile_id=assigned_profile_id,
+            membership_id=assigned_to,
+        )
         resolved_assignee = prof.membership_id
         resolved_profile_id: uuid.UUID | None = prof.id
-    elif assigned_to is not None:
-        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=assigned_to)
-        resolved_assignee = assigned_to
-        resolved_profile_id = get_linked_profile_id_for_membership(session, space_id, assigned_to)
     elif use_default_assignment:
         resolved_assignee, resolved_profile_id = resolve_assignee_profile_for_definition(
             session, space_id, task_def
@@ -122,9 +122,21 @@ def _deduct_consumable_resources(
         )
 
         # Generic template_id / ingredient_key FEFO deduction (EPIC 4)
-        # OD-22: skip automated food deduction when `food` module is disabled
+        # OD-22 / DISC-006: check target template's domain module (default "food" for ingredient_key)
         if req.resource_id is None and (req.template_id is not None or req.ingredient_key):
-            if needed <= Decimal("0.00") or not is_module_enabled(session, space_id, "food"):
+            target_mod = "food"
+            if req.template_id is not None:
+                from app.models.inventory import ItemTemplate
+
+                tpl_domain = session.execute(
+                    select(ItemTemplate.domain).where(
+                        ItemTemplate.id == req.template_id,
+                        ItemTemplate.space_id == space_id,
+                    )
+                ).scalar_one_or_none()
+                if tpl_domain is not None:
+                    target_mod = module_for_item_domain(tpl_domain)
+            if needed <= Decimal("0.00") or not is_module_enabled(session, space_id, target_mod):
                 continue
             _agg, _mixed, matched = compute_aggregate_ingredient_stock(
                 session=session,
@@ -167,9 +179,11 @@ def _deduct_consumable_resources(
         if req.resource_id is None:
             continue
 
-        item = session.execute(
-            select(Item).where(Item.id == req.resource_id, Item.space_id == space_id)
-        ).scalar_one_or_none()
+        item_stmt = select(Item).where(Item.id == req.resource_id, Item.space_id == space_id)
+        bind = session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            item_stmt = item_stmt.with_for_update()
+        item = session.execute(item_stmt).scalar_one_or_none()
         if not item:
             continue
         # OD-22: skip automated stock deduction if target domain's module is disabled
@@ -179,14 +193,18 @@ def _deduct_consumable_resources(
         deduct_in_item_unit = needed
         if req.unit and normalize_unit_key(req.unit) != normalize_unit_key(item.unit):
             converted = convert_quantity(needed, req.unit, item.unit)
-            if converted is not None:
-                deduct_in_item_unit = converted
+            if converted is None:
+                raise TaskValidationError(
+                    f"Incompatible unit '{req.unit}' for consumable item '{item.name}' (unit '{item.unit}')"
+                )
+            deduct_in_item_unit = converted
 
-        old_qty = Decimal(str(item.quantity if item.quantity is not None else 0))
+        old_qty = Decimal(str(item.quantity if item.quantity is not None else 0)).quantize(Decimal("0.01"))
         new_qty = max(Decimal("0.00"), (old_qty - deduct_in_item_unit).quantize(Decimal("0.01")))
+        actual_deducted = (old_qty - new_qty).quantize(Decimal("0.01"))
         old_status = item.status
         item.quantity = new_qty
-        if new_qty == Decimal("0.00") and item.status in ("AVAILABLE", "IN_USE"):
+        if new_qty == Decimal("0.00") and item.status in ("AVAILABLE", "IN_USE", "STORED", "RESERVED"):
             item.status = "CONSUMED"
         session.flush()
 
@@ -219,7 +237,7 @@ def _deduct_consumable_resources(
             {
                 "item_id": str(item.id),
                 "item_name": item.name,
-                "deducted": str(deduct_in_item_unit),
+                "deducted": str(actual_deducted),
                 "new_quantity": str(new_qty),
                 "status": item.status,
             }
@@ -266,29 +284,19 @@ def complete_task_instance(
     if instance.status in ("DONE", "SKIPPED"):
         raise TaskValidationError(f"TaskInstance '{instance_id}' is already closed with status '{instance.status}'")
 
-    from app.services.identity_service import get_linked_profile_id_for_membership
-
     effective_actor_id = actor_id or member_id
     if effective_actor_id is None:
         raise TaskValidationError("An authenticated actor_id or member_id is required to complete a task")
     _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=effective_actor_id)
 
-    target_profile_id: uuid.UUID | None = None
-    target_member_id: uuid.UUID | None = None
-    if beneficiary_profile_id is not None:
-        prof = validate_active_profile(session, space_id, beneficiary_profile_id)
-        target_profile_id = prof.id
-        target_member_id = prof.membership_id
-    elif member_id is not None:
-        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
-        target_member_id = member_id
-        target_profile_id = get_linked_profile_id_for_membership(session, space_id, member_id)
-    else:
-        target_member_id = effective_actor_id
-        target_profile_id = get_linked_profile_id_for_membership(session, space_id, effective_actor_id)
-
-    if target_profile_id is None:
-        raise TaskValidationError("Beneficiary must resolve to a valid MemberProfile in this space")
+    beneficiary_prof = resolve_active_participation_profile(
+        session,
+        space_id,
+        profile_id=beneficiary_profile_id,
+        membership_id=None if beneficiary_profile_id is not None else (member_id or effective_actor_id),
+    )
+    target_profile_id = beneficiary_prof.id
+    target_member_id = beneficiary_prof.membership_id
 
     completed_at = ensure_utc(now) or datetime.now(timezone.utc)
     if actual_minutes is not None and actual_minutes < 1:
@@ -332,7 +340,8 @@ def complete_task_instance(
         points_earned = int(round(points_earned * 1.20))
         bonus_applied = True
 
-    reason = f"Fullført: {task_def.title}" + (" (+20% kjede-tidsfristbonus)" if bonus_applied else "")
+    # OD-17 / BUG-009: Store structured non-PII reason label in append-only RewardLedger
+    reason = "TASK_COMPLETED (+20% chain bonus)" if bonus_applied else "TASK_COMPLETED"
     ledger_entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
@@ -340,7 +349,7 @@ def complete_task_instance(
         instance_id=instance.id,
         points_delta=points_earned,
         reason_code="TASK_COMPLETED",
-        reason=reason[:255],
+        reason=reason,
     )
     session.add(ledger_entry)
     session.flush()
@@ -420,7 +429,7 @@ def complete_task_instance(
             "actual_minutes": actual_minutes,
             "points_earned": points_earned,
             "bonus_applied": bonus_applied,
-            "kcs_applied": kcs_applied,
+            "kcs_applied": {"updated_fields": sorted(kcs_applied.keys())} if isinstance(kcs_applied, dict) else bool(kcs_applied),
             "deducted_resources": deducted_resources,
             "next_recurrence_instance_id": str(next_recurrence.id) if next_recurrence else None,
             "spawned_follow_up_ids": [str(f.id) for f in spawned_follow_ups],
@@ -470,9 +479,21 @@ def snooze_task_instance(
     else:
         target_due = now_utc + timedelta(hours=24)
 
-    instance.due_at = target_due
-    instance.status = "SNOOZED"
-    session.flush()
+    # RISK-001: Atomic conditional update prevents resurrecting concurrently DONE/SKIPPED tasks
+    snooze_res = session.execute(
+        update(TaskInstance)
+        .where(
+            TaskInstance.id == instance_id,
+            TaskInstance.space_id == space_id,
+            TaskInstance.status.notin_(("DONE", "SKIPPED")),
+        )
+        .values(due_at=target_due, status="SNOOZED")
+    )
+    if snooze_res.rowcount != 1:
+        raise TaskValidationError(
+            f"Cannot snooze closed TaskInstance '{instance_id}' (already closed concurrently)"
+        )
+    session.refresh(instance)
 
     emit_event(
         session=session,
@@ -553,7 +574,7 @@ def skip_task_instance(
             "instance_id": str(instance.id),
             "task_def_id": str(instance.task_def_id),
             **_task_def_event_context(instance.task_definition),
-            "reason": reason,
+            "has_reason": bool(reason and reason.strip()),
             "points_earned": 0,
             "chain_broken": True,
             "next_recurrence_instance_id": str(next_recurrence.id) if next_recurrence else None,
@@ -586,29 +607,34 @@ def claim_task_instance(
     if instance.status in ("DONE", "SKIPPED"):
         raise TaskValidationError(f"Cannot claim closed TaskInstance '{instance_id}'")
 
-    from app.services.identity_service import get_linked_profile_id_for_membership
-
     effective_actor_id = actor_id or member_id
     if effective_actor_id is None:
         raise TaskValidationError("actor_id is required to claim a task")
 
-    resolved_membership_id: uuid.UUID | None = None
-    if profile_id is not None:
-        prof = validate_active_profile(session, space_id, profile_id)
-        instance.assigned_profile_id = prof.id
-        resolved_membership_id = prof.membership_id
-    else:
-        target_uid = member_id or effective_actor_id
-        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=target_uid)
-        linked_pid = get_linked_profile_id_for_membership(session, space_id, target_uid)
-        if linked_pid is None:
-            raise TaskValidationError(f"SpaceMembership '{target_uid}' has no linked MemberProfile")
-        instance.assigned_profile_id = linked_pid
-        resolved_membership_id = target_uid
+    prof = resolve_active_participation_profile(
+        session,
+        space_id,
+        profile_id=profile_id,
+        membership_id=None if profile_id is not None else (member_id or effective_actor_id),
+    )
+    resolved_membership_id = prof.membership_id
 
-    if instance.status == "SNOOZED":
-        instance.status = "OPEN"
-    session.flush()
+    # RISK-001: Atomic conditional update prevents resurrecting concurrently DONE/SKIPPED tasks
+    claim_res = session.execute(
+        update(TaskInstance)
+        .where(
+            TaskInstance.id == instance_id,
+            TaskInstance.space_id == space_id,
+            TaskInstance.status.notin_(("DONE", "SKIPPED")),
+        )
+        .values(
+            assigned_profile_id=prof.id,
+            status=case((TaskInstance.status == "SNOOZED", "OPEN"), else_=TaskInstance.status),
+        )
+    )
+    if claim_res.rowcount != 1:
+        raise TaskValidationError(f"Cannot claim closed TaskInstance '{instance_id}' (already closed concurrently)")
+    session.refresh(instance)
 
     emit_event(
         session=session,
@@ -665,33 +691,35 @@ def redeem_rewards(
     if points < 1:
         raise TaskValidationError("Redeem points must be >= 1")
 
-    from app.services.identity_service import get_linked_profile_id_for_membership
-
     role_upper = (actor_role_name or "").upper()
-    target_profile: MemberProfile | None = None
-    target_member_id: uuid.UUID | None = None
+    resolved_prof = resolve_active_participation_profile(
+        session,
+        space_id,
+        profile_id=member_profile_id,
+        membership_id=None if member_profile_id is not None else (member_id or actor_id),
+    )
 
-    if member_profile_id is not None:
-        target_profile = validate_active_profile(session, space_id, member_profile_id)
-        target_member_id = target_profile.membership_id
-    else:
-        target_member_id = member_id or actor_id
-        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=target_member_id)
-        linked_pid = get_linked_profile_id_for_membership(session, space_id, target_member_id)
-        if linked_pid is not None:
-            target_profile = session.execute(
-                select(MemberProfile).where(
-                    MemberProfile.id == linked_pid,
-                    MemberProfile.space_id == space_id,
-                )
-            ).scalar_one_or_none()
+    # Lock MemberProfile FOR UPDATE FIRST on PostgreSQL, then re-validate under lock (BUG-015, RISK-001)
+    bind = session.get_bind()
+    prof_stmt = select(MemberProfile).where(
+        MemberProfile.id == resolved_prof.id,
+        MemberProfile.space_id == space_id,
+    )
+    if bind is not None and bind.dialect.name == "postgresql":
+        prof_stmt = prof_stmt.with_for_update()
+    target_profile = session.execute(prof_stmt.execution_options(populate_existing=True)).scalar_one_or_none()
+    if target_profile is None:
+        raise TaskValidationError("Target member does not have a valid MemberProfile in this space")
 
-    # Enforce PO-approved OD-02 conservative redemption rule
+    target_profile = validate_active_profile(session, space_id, target_profile.id)
+    target_member_id = target_profile.membership_id
+
+    # Enforce PO-approved OD-02 conservative redemption rule (fail-closed when role omitted — BUG-015)
     is_self = target_member_id is not None and target_member_id == actor_id
-    is_passive = target_profile is not None and target_profile.membership_id is None
+    is_passive = target_profile.membership_id is None
     if not is_self:
         if is_passive:
-            if role_upper and role_upper != "OWNER":
+            if role_upper != "OWNER":
                 raise TaskPermissionError(
                     "Forbidden: Only Space OWNER may redeem rewards on behalf of a passive household profile"
                 )
@@ -700,22 +728,12 @@ def redeem_rewards(
                 "Forbidden: Redeeming rewards on behalf of another linked Space member is not permitted"
             )
 
-    if target_profile is None:
-        raise TaskValidationError("Target member does not have a valid MemberProfile in this space")
-
-    # Serialize concurrent redemptions on PostgreSQL via row lock
-    if session.bind is not None and session.bind.dialect.name == "postgresql":
-        session.execute(
-            select(MemberProfile.id)
-            .where(MemberProfile.id == target_profile.id, MemberProfile.space_id == space_id)
-            .with_for_update()
-        ).scalar_one_or_none()
-
     balance = get_profile_reward_balance(session, space_id, target_profile.id)
 
     if balance < points:
         raise TaskValidationError(f"Insufficient reward points: balance is {balance}, requested {points}")
 
+    # OD-17 / BUG-009: Store structured non-PII label in append-only RewardLedger
     entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
@@ -723,7 +741,7 @@ def redeem_rewards(
         instance_id=None,
         points_delta=-points,
         reason_code="REWARD_REDEEMED",
-        reason=reason.strip()[:255],
+        reason="REWARD_REDEEMED",
     )
     session.add(entry)
     session.flush()

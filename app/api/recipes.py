@@ -413,11 +413,18 @@ def shop_missing_meal_plan_route(space_id: uuid.UUID):
     except ValidationError as exc:
         return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
 
-    out = shop_missing_for_meal_plan(
-        session=session,
-        space_id=space_id,
-        actor_id=user.id,
-        payload=payload,
-    )
-    session.commit()
-    return jsonify(out.model_dump(mode="json")), 200
+    try:
+        out = shop_missing_for_meal_plan(
+            session=session,
+            space_id=space_id,
+            actor_id=user.id,
+            payload=payload,
+        )
+        session.commit()
+        return jsonify(out.model_dump(mode="json")), 200
+    except RecipeValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise
