@@ -3,12 +3,14 @@ import { Award, CheckCircle2, Eye, EyeOff, RefreshCw, Sparkles, Trophy, X } from
 import { CurrentUser, DataQualityQuest, RewardSummary } from '../types/domain';
 import { redeemRewards } from '../api/tasks';
 import { claimQuest, fetchQuests } from '../api/quests';
+import { resolveActorDisplayName } from '../features/people';
 import { useI18n } from '../i18n/I18nContext';
 
 interface RewardsPanelProps {
   spaceId: string;
   rewardSummary: RewardSummary | null;
   currentUser: CurrentUser | null;
+  actorDisplayNames?: Record<string, string | null>;
   isLoading: boolean;
   canRedeem: boolean;
   refreshTrigger?: number;
@@ -23,6 +25,7 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
   spaceId,
   rewardSummary,
   currentUser,
+  actorDisplayNames,
   isLoading,
   canRedeem,
   refreshTrigger = 0,
@@ -186,7 +189,9 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
                   <div className="min-w-0 pr-2">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                        {m.email}
+                        {actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, m.member_id)
+                          ? resolveActorDisplayName(m.member_id, actorDisplayNames, t.common.formerMember)
+                          : m.email}
                       </span>
                       {isCurrentUser && (
                         <span className="px-1.5 py-0.5 text-xs font-semibold rounded bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200 shrink-0">
@@ -398,7 +403,9 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
                       {entry.reason}
                     </div>
                     <div className="text-xs text-slate-400 truncate">
-                      {entry.member_email || entry.member_id}
+                      {actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, entry.member_id)
+                        ? resolveActorDisplayName(entry.member_id, actorDisplayNames, t.common.formerMember)
+                        : (entry.member_email || entry.member_id)}
                     </div>
                   </div>
                   <span

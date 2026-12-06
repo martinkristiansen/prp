@@ -65,3 +65,85 @@ class UserSubjectMigratedPayload(BaseModel):
     user_id: str
     had_previous_subject: bool
     migration_type: str
+
+
+# ==============================================================================
+# People & Membership Event Allowlist Payloads (PPL-023, ADR-0004 D5)
+# Strictly pseudonymous internal UUIDs & enums only — zero display_name, email,
+# subject_id, or user-authored free-text permitted.
+# ==============================================================================
+
+
+class MemberProfileCreatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str
+    profile_kind: str
+    is_linked: bool
+    has_expires_at: bool = False
+
+
+class MemberProfileUpdatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str
+    changed_fields: list[str]
+
+
+class MemberProfileArchivedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str
+    previous_status: str
+
+
+class MemberProfileErasedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str
+    previous_status: str
+
+
+class SpaceMembershipGrantedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: str
+    role_name: str
+    linked_profile_id: str | None = None
+
+
+class SpaceMembershipRoleChangedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: str
+    previous_role_name: str
+    new_role_name: str
+
+
+class SpaceMembershipRevokedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: str
+    profile_outcome: str
+
+
+class MemberProfileLinkedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str
+    membership_id: str
+
+
+class MemberProfileUnlinkedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: str
+    previous_membership_id: str
+
+
+class UserAccountStatusChangedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_account_id: str
+    previous_status: str
+    new_status: str

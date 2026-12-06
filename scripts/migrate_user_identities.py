@@ -22,9 +22,10 @@ from sqlalchemy.orm import Session
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.models import User, Space
+from app.models import Space, User, UserAccount
 from app.schemas.events import UserSubjectMigratedPayload
 from app.services.event_service import emit_event
+from app.services.identity_service import audit_legacy_identities, set_user_account_status
 
 
 def list_unmapped_users(session: Session):
@@ -116,11 +117,65 @@ def migrate_user_subject(
     return True
 
 
+def run_preflight_audit(session: Session, strict: bool = False) -> bool:
+    report = audit_legacy_identities(session)
+    print("[PRP Pre-Flight Identity Audit]")
+    print(f"  Total spaces:               {report['total_spaces']}")
+    print(f"  Total legacy users:         {report['total_users']}")
+    print(f"  NULL subject_id users:      {len(report['null_subject_users'])}")
+    print(f"  Cross-space Role refs:      {len(report['cross_space_roles'])}")
+    print(f"  Cross-space domain FK refs: {len(report['cross_space_domain_refs'])}")
+    print(f"  Spaces missing valid OWNER: {len(report['spaces_missing_owner'])}")
+    print(f"  Divergent multi-Space mail: {len(report['divergent_emails'])}")
+    print(f"  Synthetic @prp.local mails: {len(report['synthetic_prp_local_emails'])}")
+    if report["has_blocking_anomalies"]:
+        print(
+            f"[PRP Pre-Flight Audit] Found {report['blocking_count']} blocking anomaly/anomalies.",
+            file=sys.stderr,
+        )
+        return not strict
+    print("[PRP Pre-Flight Audit] PASS: Zero blocking anomalies detected.")
+    return True
+
+
+def _update_account_status_cli(session: Session, identifier: str, new_status: str) -> bool:
+    ident = identifier.strip()
+    account = None
+    try:
+        account_uuid = uuid.UUID(ident)
+        account = session.execute(
+            select(UserAccount).where(UserAccount.id == account_uuid)
+        ).scalar_one_or_none()
+    except ValueError:
+        pass
+    if account is None:
+        account = session.execute(
+            select(UserAccount).where(UserAccount.subject_id == ident)
+        ).scalars().first()
+    if account is None:
+        print(f"[Error] No UserAccount found matching '{ident}'.", file=sys.stderr)
+        return False
+
+    try:
+        updated = set_user_account_status(session, account.id, new_status)
+        session.commit()
+        print(f"[PRP Account Status] UserAccount {updated.id} status set to '{updated.status}'.")
+        return True
+    except ValueError as exc:
+        session.rollback()
+        print(f"[Error] {exc}", file=sys.stderr)
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Explicit, audited user identity migration utility for PRP."
     )
     parser.add_argument("--list-unmapped", action="store_true", help="List all users currently lacking a subject_id.")
+    parser.add_argument("--audit-preflight", action="store_true", help="Run read-only pre-flight identity and FK audit.")
+    parser.add_argument("--strict", action="store_true", help="Exit non-zero if --audit-preflight finds blocking anomalies.")
+    parser.add_argument("--suspend-account", help="Suspend a UserAccount by UUID or subject_id.")
+    parser.add_argument("--reactivate-account", help="Reactivate a suspended UserAccount by UUID or subject_id.")
     parser.add_argument("--email", help="Target user email address.")
     parser.add_argument("--subject", help="New verified provider-issued subject identifier.")
     parser.add_argument("--space-id", help="Optional Space UUID if user belongs to a specific space.")
@@ -136,6 +191,22 @@ def main():
 
     engine = create_engine(db_url)
     with Session(engine) as session:
+        if args.audit_preflight:
+            ok = run_preflight_audit(session, strict=args.strict)
+            if not ok:
+                sys.exit(1)
+            return
+
+        if args.suspend_account:
+            if not _update_account_status_cli(session, args.suspend_account, "SUSPENDED"):
+                sys.exit(1)
+            return
+
+        if args.reactivate_account:
+            if not _update_account_status_cli(session, args.reactivate_account, "ACTIVE"):
+                sys.exit(1)
+            return
+
         if args.list_unmapped:
             list_unmapped_users(session)
             return

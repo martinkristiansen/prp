@@ -52,6 +52,7 @@ import { TaskScheduledTab } from './TaskScheduledTab';
 interface TaskBoardViewProps {
   spaceId: string;
   members?: MemberRewardBalance[];
+  actorDisplayNames?: Record<string, string | null>;
   refreshTrigger?: number;
   contextFilter?: TaskContextFilter | null;
   onClearContextFilter?: () => void;
@@ -66,6 +67,7 @@ type BoardTab = 'ready_now' | 'scheduled_waiting' | 'definitions';
 export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   spaceId,
   members = [],
+  actorDisplayNames,
   refreshTrigger,
   contextFilter = null,
   onClearContextFilter,
@@ -476,6 +478,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
           {activeTab === 'ready_now' && (
             <TaskReadyTab
               instances={readyInstances}
+              actorDisplayNames={actorDisplayNames}
               contextFilter={contextFilter}
               onClearContextFilter={onClearContextFilter}
               onNavigateToInventory={onNavigateToInventory}
@@ -551,6 +554,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
         containers={containers}
         items={inventoryItems}
         members={members}
+        actorDisplayNames={actorDisplayNames}
         onClose={() => setDefModalState((prev) => ({ ...prev, isOpen: false }))}
         onSubmitCreate={handleCreateTaskDefinitionSubmit}
         onSubmitUpdate={handleUpdateTaskDefinitionSubmit}

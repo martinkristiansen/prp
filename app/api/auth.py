@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import os
 import uuid
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from app.core.auth import get_actor_id, get_current_actor
 from app.core.authorization import ROLE_CAPABILITIES, authorize_space_access
 from app.core.module_registry import list_enabled_module_keys
+from app.services.identity_service import derive_default_display_name
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -37,9 +38,21 @@ def get_current_user_info():
         return jsonify({"error": "Invalid space_id format"}), 400
 
     user, role = authorize_space_access(session, space_id, required_capability="space:read")
+    membership = getattr(g, "current_membership", None)
+    account = getattr(g, "current_account", None)
+    profile = getattr(g, "current_profile", None)
+    display_name = (
+        profile.display_name
+        if profile is not None and profile.display_name
+        else derive_default_display_name(user.email, fallback=role.name.title())
+    )
     return jsonify(
         {
             "actor_id": str(user.id),
+            "membership_id": str(membership.id) if membership is not None else str(user.id),
+            "user_account_id": str(account.id) if account is not None else None,
+            "profile_id": str(profile.id) if profile is not None else None,
+            "display_name": display_name,
             "email": user.email,
             "subject_id": user.subject_id,
             "role": role.name,

@@ -15,6 +15,10 @@ export interface SpaceModulesListOut {
 
 export interface CurrentUser {
   actor_id: string;
+  membership_id?: string | null;
+  user_account_id?: string | null;
+  profile_id?: string | null;
+  display_name?: string | null;
   email: string;
   subject_id?: string | null;
   role: string;

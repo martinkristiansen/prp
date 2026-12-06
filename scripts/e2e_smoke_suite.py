@@ -144,7 +144,9 @@ def run_smoke_suite() -> int:
             page.goto(base_url, wait_until="networkidle")
             page.wait_for_selector("[data-testid='current-user-badge']")
             badge_text = page.locator("[data-testid='current-user-badge']").inner_text()
-            assert "dev@prp.local" in badge_text, f"Expected resolved dev user badge, got: {badge_text!r}"
+            assert "Owner" in badge_text and "dev@prp.local" not in badge_text, (
+                f"Expected resolved display_name badge ('Owner') without synthetic email, got: {badge_text!r}"
+            )
 
             # Open More Menu -> New Space and verify SpaceSwitcher updates
             page.locator("[data-testid='header-more-menu-toggle']").click()
@@ -205,8 +207,8 @@ def run_smoke_suite() -> int:
             page.wait_for_selector("main :text('Oat Milk')", timeout=10000)
             print("  [PASS] Procurement item created.")
 
-            # 6. Module Activation & Deactivation (SpaceModulesModal)
-            print("[6/7] Space Modules toggle off & on...")
+            # 6. Module Activation & Deactivation (SpaceModulesModal) + Core People directory check
+            print("[6/7] Space Modules toggle off & on + Core People API decoupling...")
             page.locator("[data-testid='header-more-menu-toggle']").click()
             page.locator("[data-testid='header-more-menu'] button", has_text="Modules").click()
             page.wait_for_selector("[data-testid='space-module-toggle-procurement']", timeout=10000)
@@ -217,8 +219,30 @@ def run_smoke_suite() -> int:
             proc_switch.click()
             page.wait_for_timeout(400)
             assert proc_switch.get_attribute("aria-checked") == "true"
+
+            # Verify Core /people endpoint works with display_name (no email/subject_id) even when tasks is disabled
+            tasks_switch = page.locator("[data-testid='space-module-toggle-tasks']")
+            tasks_switch.click()
+            page.wait_for_timeout(400)
+            assert tasks_switch.get_attribute("aria-checked") == "false"
+            people_check = page.evaluate(
+                """async (sid) => {
+                    const res = await fetch(`/api/spaces/${sid}/people`);
+                    return { status: res.status, body: await res.json() };
+                }""",
+                "11111111-1111-1111-1111-111111111111",
+            )
+            assert people_check["status"] == 200, f"Core /people failed when tasks disabled: {people_check}"
+            assert len(people_check["body"]["people"]) >= 1
+            first_person = people_check["body"]["people"][0]
+            assert first_person.get("display_name")
+            assert "email" not in first_person and "subject_id" not in first_person
+            tasks_switch.click()
+            page.wait_for_timeout(400)
+            assert tasks_switch.get_attribute("aria-checked") == "true"
+
             page.keyboard.press("Escape")
-            print("  [PASS] SpaceModulesModal toggle verified.")
+            print("  [PASS] SpaceModulesModal toggle & Core People API verified.")
 
             assert page_errors == [], f"Uncaught page errors on desktop: {page_errors}"
             ctx.close()

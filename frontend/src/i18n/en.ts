@@ -29,6 +29,7 @@ export const EN_TRANSLATIONS: Translations = {
     yes: 'Yes',
     no: 'No',
     you: 'You',
+    formerMember: 'Former member',
   },
   nav: {
     today: 'Home & Today',

@@ -1,6 +1,6 @@
 # 11 — Product Owner Review Pack: People Foundations
 
-**Status:** Approved by Product Owner (2026-12-06) — Pending GitHub Actions PostgreSQL 16 CI & Live Restore Gate
+**Status:** Approved & Verified (2026-12-06) — All Increment 1 Entry Gates Passed (CI run on commit `f9160a4`)
 **Baseline:** `bfeac6f` + Track A Platform Hardening (see [10_PLATFORM_HARDENING_REPORT.md](10_PLATFORM_HARDENING_REPORT.md))
 **ADR Reference:** [ADR-0004 (Accepted)](../../adr/ADR-0004-PROPOSED-IDENTITY-MEMBERSHIP-AND-PEOPLE.md)
 
@@ -101,7 +101,7 @@ All 22 decisions were **approved by the Product Owner on 2026-12-06** (canonical
 ## 7. Remaining Blockers & Production Readiness Gates
 
 1. ~~**Product Owner decisions (`OD-01`–`OD-22`) & `ADR-0004` approval**~~ — **Completed (2026-12-06).**
-2. **GitHub Actions PostgreSQL 16 CI + live backup/restore verification (`OD-12`)** — `.github/workflows/ci.yml` (`postgres-integration-tests`, including live `scripts/backup_db.sh --once` + `scripts/verify_restore.sh`, and `browser-smoke-tests`) must run and pass on GitHub Actions. *(Because there is no separate production server, this CI run satisfies both PostgreSQL 16 verification and the live restore proof; pre-flight production `users` audit is N/A until a live deployment exists.)*
+2. ~~**GitHub Actions PostgreSQL 16 CI + live backup/restore verification (`OD-12`)**~~ — **Completed on commit `f9160a4` (2026-12-06).** All four GitHub Actions jobs (`backend-tests`, `postgres-integration-tests` including live `postgres:16-alpine` `backup_db.sh --once` + `verify_restore.sh`, `frontend-build`, and `browser-smoke-tests`) passed. *(Because there is no separate production server, this CI run satisfies both PostgreSQL 16 verification and the live restore proof; pre-flight production `users` audit is N/A until a live deployment exists.)*
 
 ---
 
@@ -111,4 +111,4 @@ All 22 decisions were **approved by the Product Owner on 2026-12-06** (canonical
 - [x] Reviewed [12_IMPLEMENTATION_READINESS.md](12_IMPLEMENTATION_READINESS.md) readiness statuses.
 - [x] Recorded explicit decisions for `OD-01` through `OD-22` (at minimum Increment 1 blockers: `OD-01`–`OD-06`, `OD-10`, `OD-13`, `OD-15`, `OD-18`, `OD-19`).
 - [x] Formally approved `ADR-0004` (changing status from `Proposed` to `Accepted` in a subsequent commit).
-- [ ] Confirmed PostgreSQL 16 CI and live restore verification are green before authorizing Increment 1 implementation.
+- [x] Confirmed PostgreSQL 16 CI and live restore verification are green before authorizing Increment 1 implementation.

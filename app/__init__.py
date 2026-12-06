@@ -5,6 +5,7 @@ from flask_cors import CORS
 from app.database import close_db_session
 from app.api.auth import auth_bp
 from app.api.spaces import spaces_bp
+from app.api.people import people_bp
 from app.api.containers import containers_bp
 from app.api.items import items_bp
 from app.api.integrations import integrations_bp
@@ -155,6 +156,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     # Register blueprints
     app.register_blueprint(auth_bp)
     app.register_blueprint(spaces_bp)
+    app.register_blueprint(people_bp)
     app.register_blueprint(containers_bp)
     app.register_blueprint(items_bp)
     app.register_blueprint(integrations_bp)

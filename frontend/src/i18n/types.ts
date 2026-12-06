@@ -29,6 +29,7 @@ export interface Translations {
     yes: string;
     no: string;
     you: string;
+    formerMember: string;
   };
   nav: {
     today: string;

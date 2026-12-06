@@ -22,6 +22,7 @@ import {
   updateContainer,
 } from './api/containers';
 import { fetchCurrentUser } from './api/auth';
+import { fetchSpacePeople } from './api/people';
 import { createSpace, fetchUserSpaces } from './api/spaces';
 import { fetchRewardSummary, seedHouseholdTasks } from './api/tasks';
 import { createProcurementItem, fetchProcurementItems } from './api/procurement';
@@ -142,6 +143,7 @@ export const App: React.FC = () => {
 
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [rewardSummary, setRewardSummary] = useState<RewardSummary | null>(null);
+  const [actorDisplayNames, setActorDisplayNames] = useState<Record<string, string | null>>({});
   const [isRewardsLoading, setIsRewardsLoading] = useState(false);
   const [isSeedingCatalog, setIsSeedingCatalog] = useState(false);
   const [activityRefreshCounter, setActivityRefreshCounter] = useState(0);
@@ -331,12 +333,14 @@ export const App: React.FC = () => {
     if (!trimmed) {
       setCurrentUser(null);
       setRewardSummary(null);
+      setActorDisplayNames({});
       return;
     }
     setIsRewardsLoading(true);
     try {
-      const [userRes, rewardsRes] = await Promise.all([
+      const [userRes, peopleRes, rewardsRes] = await Promise.all([
         fetchCurrentUser(trimmed).catch(() => null),
+        fetchSpacePeople(trimmed).catch(() => null),
         fetchRewardSummary(trimmed).catch(() => null),
       ]);
       if (seq !== authRewardsSeqRef.current) return;
@@ -346,6 +350,7 @@ export const App: React.FC = () => {
       } else {
         setEnabledModules(ALL_SPACE_MODULES);
       }
+      setActorDisplayNames(peopleRes?.actor_display_names || {});
       setRewardSummary(rewardsRes);
     } finally {
       if (seq === authRewardsSeqRef.current) setIsRewardsLoading(false);
@@ -921,6 +926,7 @@ export const App: React.FC = () => {
               <TaskBoardView
                 spaceId={spaceId}
                 members={rewardSummary?.members || []}
+                actorDisplayNames={actorDisplayNames}
                 refreshTrigger={taskRefreshCounter}
                 onShowToast={showToast}
                 onTaskActivity={handleTaskActivity}
@@ -962,6 +968,7 @@ export const App: React.FC = () => {
             spaceId={spaceId}
             rewardSummary={rewardSummary}
             currentUser={currentUser}
+            actorDisplayNames={actorDisplayNames}
             isLoading={isRewardsLoading}
             canRedeem={canWrite}
             refreshTrigger={activityRefreshCounter + taskRefreshCounter + foodRefreshCounter}
@@ -985,6 +992,7 @@ export const App: React.FC = () => {
               spaceId={spaceId}
               selectedContainer={selectedDetail}
               selectedItem={selectedItem}
+              actorDisplayNames={actorDisplayNames}
               onClearSelectedItem={() => setSelectedItem(null)}
               onSelectContainerById={(id) => {
                 setSelectedItem(null);
