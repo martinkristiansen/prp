@@ -8,13 +8,17 @@ from dateutil.rrule import rrulestr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.identity import Role, User
+from app.models.identity import MemberProfile, Role, User
 from app.models.inventory import Container, Item, ItemTemplate
 from app.models.tasks import TaskDefinition
 
 
 class TaskValidationError(ValueError):
     """Raised when task domain validation fails (400/422)."""
+
+
+class TaskPermissionError(PermissionError):
+    """Raised when delegated task/reward authorization fails (403)."""
 
 
 class TaskCycleValidationError(TaskValidationError):
@@ -121,24 +125,96 @@ def _validate_recurrence_payload(mode: str, rrule_string: str | None, interval_d
             raise TaskValidationError("interval_days (>= 1) is required when recurrence mode is FLOATING")
 
 
-def resolve_assignee_for_definition(
+def validate_active_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    profile_id: uuid.UUID,
+) -> MemberProfile:
+    """Validates that `profile_id` exists in `space_id` and has effective status `ACTIVE` (`OD-21`)."""
+    from app.services.people_service import effective_profile_status
+
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise TaskValidationError(f"MemberProfile '{profile_id}' not found in space '{space_id}'")
+    eff = effective_profile_status(profile)
+    if eff != "ACTIVE":
+        raise TaskValidationError(f"MemberProfile '{profile_id}' is not active (status={eff})")
+    return profile
+
+
+def resolve_assignee_profile_for_definition(
     session: Session,
     space_id: uuid.UUID,
     task_def: TaskDefinition,
-) -> uuid.UUID | None:
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
     """
-    Resolves the member UUID for a new instance based on TaskDefinition.default_assignment_mode:
-    - BOUNTY_POOL -> None (unassigned)
-    - DIRECT -> task_def.default_assignee_id
-    - ROUND_ROBIN -> rotates deterministically across Users in space_id ordered by User.id
+    Resolves `(assigned_user_id, assigned_profile_id)` for a new TaskInstance (`PPL-030`, `OD-09`):
+    - BOUNTY_POOL -> (None, None)
+    - DIRECT -> uses `default_assignee_profile_id` (supporting passive profiles!) or falls back to `default_assignee_id`
+    - ROUND_ROBIN -> rotates across effective-ACTIVE `MemberProfile`s with `eligible_for_rotation=True`
+      (falling back to legacy non-VIEWER `User`s only when the Space has no `MemberProfile` rows yet).
     """
+    from app.services.people_service import effective_profile_status
+
     mode = (task_def.default_assignment_mode or "BOUNTY_POOL").upper()
     if mode == "BOUNTY_POOL":
-        return None
+        return None, None
+
     if mode == "DIRECT":
-        return task_def.default_assignee_id
+        if task_def.default_assignee_profile_id is not None:
+            prof = session.execute(
+                select(MemberProfile).where(
+                    MemberProfile.id == task_def.default_assignee_profile_id,
+                    MemberProfile.space_id == space_id,
+                )
+            ).scalar_one_or_none()
+            if prof is not None and effective_profile_status(prof) == "ACTIVE":
+                return prof.membership_id, prof.id
+            return None, None
+        if task_def.default_assignee_id is not None:
+            linked_pid = session.execute(
+                select(MemberProfile.id).where(
+                    MemberProfile.space_id == space_id,
+                    MemberProfile.membership_id == task_def.default_assignee_id,
+                )
+            ).scalar_one_or_none()
+            return task_def.default_assignee_id, linked_pid
+        return None, None
 
     if mode == "ROUND_ROBIN":
+        profiles = list(
+            session.execute(
+                select(MemberProfile)
+                .where(
+                    MemberProfile.space_id == space_id,
+                    MemberProfile.status == "ACTIVE",
+                )
+                .order_by(MemberProfile.id)
+            ).scalars().all()
+        )
+        if profiles:
+            eligible = [
+                p for p in profiles if p.eligible_for_rotation and effective_profile_status(p) == "ACTIVE"
+            ]
+            if not eligible:
+                return None, None
+            eligible_ids = [p.id for p in eligible]
+            last_pid = task_def.last_assigned_profile_id
+            if last_pid in eligible_ids:
+                next_idx = (eligible_ids.index(last_pid) + 1) % len(eligible_ids)
+            else:
+                next_idx = 0
+            chosen_prof = eligible[next_idx]
+            task_def.last_assigned_profile_id = chosen_prof.id
+            task_def.last_assigned_member_id = chosen_prof.membership_id
+            return chosen_prof.membership_id, chosen_prof.id
+
+        # Legacy fallback for unit tests that inserted User rows without MemberProfile
         member_ids = list(
             session.execute(
                 select(User.id)
@@ -151,7 +227,7 @@ def resolve_assignee_for_definition(
             ).scalars().all()
         )
         if not member_ids:
-            return None
+            return None, None
 
         last_id = task_def.last_assigned_member_id
         if last_id in member_ids:
@@ -161,6 +237,16 @@ def resolve_assignee_for_definition(
 
         chosen = member_ids[next_idx]
         task_def.last_assigned_member_id = chosen
-        return chosen
+        return chosen, None
 
-    return None
+    return None, None
+
+
+def resolve_assignee_for_definition(
+    session: Session,
+    space_id: uuid.UUID,
+    task_def: TaskDefinition,
+) -> uuid.UUID | None:
+    """Backward-compatible wrapper returning the resolved membership/user UUID (if linked)."""
+    user_id, _prof_id = resolve_assignee_profile_for_definition(session, space_id, task_def)
+    return user_id

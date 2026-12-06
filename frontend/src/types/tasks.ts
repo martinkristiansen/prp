@@ -92,6 +92,8 @@ export interface TaskInstance {
   space_id: string;
   task_def_id: string;
   assigned_to?: string | null;
+  assigned_profile_id?: string | null;
+  assigned_display_name?: string | null;
   assigned_to_email?: string | null;
   status: TaskInstanceStatus;
   parent_instance_id?: string | null;
@@ -174,6 +176,7 @@ export interface TaskDefinitionCreatePayload {
   knowledge_content?: KnowledgeContent;
   default_assignment_mode?: AssignmentMode;
   default_assignee_id?: string | null;
+  default_assignee_profile_id?: string | null;
   create_immediate_instance?: boolean;
   recurrence_rule?: RecurrenceRuleInputPayload | null;
   resource_requirements?: TaskResourceRequirementInputPayload[];
@@ -192,6 +195,7 @@ export interface TaskDefinitionUpdatePayload {
   knowledge_content?: KnowledgeContent;
   default_assignment_mode?: AssignmentMode;
   default_assignee_id?: string | null;
+  default_assignee_profile_id?: string | null;
   is_archived?: boolean;
   recurrence_rule?: RecurrenceRuleInputPayload | null;
   resource_requirements?: TaskResourceRequirementInputPayload[];
@@ -215,18 +219,22 @@ export interface TaskCompleteResponse {
 export interface RewardLedgerEntry {
   id: string;
   space_id: string;
-  member_id: string;
-  member_email?: string | null;
+  member_id?: string | null;
+  member_profile_id?: string | null;
+  member_display_name?: string | null;
   instance_id?: string | null;
   points_delta: number;
+  reason_code?: string | null;
   reason: string;
   created_at: string;
 }
 
 export interface MemberRewardBalance {
-  member_id: string;
-  email: string;
-  subject_id?: string | null;
+  member_id?: string | null;
+  profile_id?: string | null;
+  display_name: string;
+  profile_kind?: string;
+  is_linked?: boolean;
   role_name?: string | null;
   balance: number;
 }

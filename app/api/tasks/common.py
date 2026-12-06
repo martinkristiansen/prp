@@ -10,7 +10,7 @@ from flask import Blueprint, request
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models.identity import User
+from app.models.identity import MemberProfile, User
 from app.models.inventory import Container, Item, ItemTemplate
 from app.models.tasks import (
     TaskDefinition,
@@ -394,6 +394,26 @@ def _serialize_instance(
 
     out = TaskInstanceOut.model_validate(inst).model_dump(mode="json")
     out["assigned_to_email"] = assignee.email if assignee else None
+    assigned_display_name: str | None = None
+    if inst.assigned_profile_id is not None:
+        prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.id == inst.assigned_profile_id,
+                MemberProfile.space_id == space_id,
+            )
+        ).scalar_one_or_none()
+        if prof is not None and prof.status != "ERASED":
+            assigned_display_name = prof.display_name
+    elif inst.assigned_to is not None:
+        prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.membership_id == inst.assigned_to,
+                MemberProfile.space_id == space_id,
+            )
+        ).scalar_one_or_none()
+        if prof is not None and prof.status != "ERASED":
+            assigned_display_name = prof.display_name
+    out["assigned_display_name"] = assigned_display_name
     out["parent_task_title"] = parent_title
     out["is_chained_deadline_bonus_eligible"] = bonus_eligible
 

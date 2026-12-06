@@ -1,4 +1,4 @@
-import type { PeopleDirectoryResponse } from '../types/people';
+import type { MemberProfileSummary, PeopleDirectoryResponse } from '../types/people';
 import { requestJson } from './http';
 
 export async function fetchSpacePeople(
@@ -10,5 +10,90 @@ export async function fetchSpacePeople(
     `/api/spaces/${encodeURIComponent(spaceId)}/people${qs}`,
     { method: 'GET' },
     'Kunne ikke hente husstandsmedlemmer'
+  );
+}
+
+export async function createSpacePerson(
+  spaceId: string,
+  payload: {
+    display_name: string;
+    profile_kind?: 'RESIDENT' | 'GUEST';
+    household_role?: string | null;
+    eligible_for_rotation?: boolean;
+    expires_at?: string | null;
+  }
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Kunne ikke opprette husstandsprofil'
+  );
+}
+
+export async function updateSpacePerson(
+  spaceId: string,
+  profileId: string,
+  payload: {
+    display_name?: string;
+    household_role?: string | null;
+    eligible_for_rotation?: boolean;
+  }
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Kunne ikke oppdatere husstandsprofil'
+  );
+}
+
+export async function archiveSpacePerson(
+  spaceId: string,
+  profileId: string
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/archive`,
+    { method: 'POST' },
+    'Kunne ikke arkivere profil'
+  );
+}
+
+export async function restoreSpacePerson(
+  spaceId: string,
+  profileId: string
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/restore`,
+    { method: 'POST' },
+    'Kunne ikke gjenopprette profil'
+  );
+}
+
+export async function eraseSpacePerson(
+  spaceId: string,
+  profileId: string
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/erase`,
+    { method: 'POST' },
+    'Kunne ikke slette profildata'
+  );
+}
+
+export async function exportSpacePerson(
+  spaceId: string,
+  profileId: string
+): Promise<Record<string, any>> {
+  return requestJson<Record<string, any>>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/export`,
+    { method: 'GET' },
+    'Kunne ikke eksportere profildata'
   );
 }

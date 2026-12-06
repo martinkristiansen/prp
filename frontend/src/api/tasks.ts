@@ -230,13 +230,18 @@ export async function redeemRewards(
   spaceId: string,
   points: number,
   reason: string,
-  memberId?: string
+  memberId?: string,
+  memberProfileId?: string
 ): Promise<{ new_balance: number }> {
   return requestJson<{ new_balance: number }>(
     `/api/spaces/${spaceId}/rewards/redeem`,
     {
       method: 'POST',
-      body: JSON.stringify({ points, reason, member_id: memberId }),
+      body: JSON.stringify({
+        points,
+        reason,
+        ...(memberProfileId ? { member_profile_id: memberProfileId } : { member_id: memberId }),
+      }),
     },
     'Kunne ikke løse inn poeng'
   );

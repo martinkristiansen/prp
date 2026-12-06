@@ -1,0 +1,431 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Archive,
+  Download,
+  RotateCcw,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  archiveSpacePerson,
+  createSpacePerson,
+  eraseSpacePerson,
+  exportSpacePerson,
+  fetchSpacePeople,
+  restoreSpacePerson,
+  updateSpacePerson,
+} from '../../api/people';
+import { useI18n } from '../../i18n/I18nContext';
+import type { CurrentUser, MemberProfileSummary } from '../../types/domain';
+
+interface PeopleManagementModalProps {
+  isOpen: boolean;
+  spaceId: string;
+  currentUser: CurrentUser | null;
+  canWrite: boolean;
+  canAdmin: boolean;
+  onClose: () => void;
+  onShowToast: (message: string, type?: 'success' | 'error') => void;
+  onPeopleChanged: () => void;
+}
+
+export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
+  isOpen,
+  spaceId,
+  currentUser,
+  canWrite,
+  canAdmin,
+  onClose,
+  onShowToast,
+  onPeopleChanged,
+}) => {
+  const { locale } = useI18n();
+  const isNo = locale === 'no';
+  const [people, setPeople] = useState<MemberProfileSummary[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [profileKind, setProfileKind] = useState<'RESIDENT' | 'GUEST'>('RESIDENT');
+  const [householdRole, setHouseholdRole] = useState('');
+  const [guestDays, setGuestDays] = useState('7');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmEraseId, setConfirmEraseId] = useState<string | null>(null);
+
+  const loadPeople = useCallback(async () => {
+    if (!spaceId.trim()) return;
+    setIsLoading(true);
+    try {
+      const res = await fetchSpacePeople(spaceId, { includeInactive: true });
+      setPeople(res.people || []);
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to load people', 'error');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [spaceId, onShowToast]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setProfileKind(canAdmin ? 'RESIDENT' : 'GUEST');
+    setConfirmEraseId(null);
+    void loadPeople();
+  }, [isOpen, canAdmin, loadPeople]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = displayName.trim();
+    if (!cleaned || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      let expiresAt: string | null = null;
+      if (profileKind === 'GUEST') {
+        const days = Math.max(1, parseInt(guestDays, 10) || 7);
+        expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+      }
+      await createSpacePerson(spaceId, {
+        display_name: cleaned,
+        profile_kind: profileKind,
+        household_role: householdRole.trim() || null,
+        expires_at: expiresAt,
+      });
+      setDisplayName('');
+      setHouseholdRole('');
+      await loadPeople();
+      onPeopleChanged();
+      onShowToast(
+        isNo ? `La til ${cleaned} i husstanden` : `Added ${cleaned} to household`,
+        'success'
+      );
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to add profile', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleToggleRotation = async (p: MemberProfileSummary) => {
+    try {
+      await updateSpacePerson(spaceId, p.id, {
+        eligible_for_rotation: !p.eligible_for_rotation,
+      });
+      await loadPeople();
+      onPeopleChanged();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update profile', 'error');
+    }
+  };
+
+  const handleArchive = async (p: MemberProfileSummary) => {
+    try {
+      await archiveSpacePerson(spaceId, p.id);
+      await loadPeople();
+      onPeopleChanged();
+      onShowToast(isNo ? 'Profil arkivert' : 'Profile archived', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to archive profile', 'error');
+    }
+  };
+
+  const handleRestore = async (p: MemberProfileSummary) => {
+    try {
+      await restoreSpacePerson(spaceId, p.id);
+      await loadPeople();
+      onPeopleChanged();
+      onShowToast(isNo ? 'Profil gjenopprettet' : 'Profile restored', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to restore profile', 'error');
+    }
+  };
+
+  const handleErase = async (p: MemberProfileSummary) => {
+    try {
+      await eraseSpacePerson(spaceId, p.id);
+      setConfirmEraseId(null);
+      await loadPeople();
+      onPeopleChanged();
+      onShowToast(isNo ? 'Profildata slettet' : 'Profile PII erased', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to erase profile', 'error');
+    }
+  };
+
+  const handleExport = async (p: MemberProfileSummary) => {
+    try {
+      const data = await exportSpacePerson(spaceId, p.id);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `prp-profile-${p.id.slice(0, 8)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onShowToast(isNo ? 'JSON-eksport lastet ned' : 'JSON export downloaded', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to export profile', 'error');
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        data-testid="people-management-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isNo ? 'Husstand & personer' : 'Household & People'}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+      >
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <Users className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {isNo ? 'Husstand & personer' : 'Household & People'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isNo
+                  ? 'Legg til husstandsmedlemmer uten innlogging eller midlertidige gjester'
+                  : 'Manage household profiles (including passive members & temporary guests)'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-5">
+          {canWrite && (
+            <form
+              onSubmit={(e) => void handleCreate(e)}
+              data-testid="people-create-form"
+              className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+            >
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <UserPlus className="w-3.5 h-3.5 text-indigo-500" />
+                {isNo ? 'Legg til person' : 'Add household person'}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  data-testid="people-display-name-input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder={isNo ? 'Visningsnavn (f.eks. Emma)' : 'Display name (e.g. Emma)'}
+                  maxLength={100}
+                  required
+                  className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+                <select
+                  data-testid="people-kind-select"
+                  value={profileKind}
+                  onChange={(e) => setProfileKind(e.target.value as 'RESIDENT' | 'GUEST')}
+                  className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                >
+                  {canAdmin && (
+                    <option value="RESIDENT">
+                      {isNo ? 'Fast husstandsmedlem (uten konto)' : 'Household resident (passive)'}
+                    </option>
+                  )}
+                  <option value="GUEST">
+                    {isNo ? 'Midlertidig gjest' : 'Temporary guest'}
+                  </option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  type="text"
+                  value={householdRole}
+                  onChange={(e) => setHouseholdRole(e.target.value)}
+                  placeholder={isNo ? 'Valgfri rolle (f.eks. Barn)' : 'Optional label (e.g. Child)'}
+                  maxLength={30}
+                  className="flex-1 min-w-[140px] px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+                {profileKind === 'GUEST' && (
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                    <span>{isNo ? 'Utløper (dager):' : 'Expires (days):'}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={guestDays}
+                      onChange={(e) => setGuestDays(e.target.value)}
+                      className="w-16 px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                    />
+                  </label>
+                )}
+                <button
+                  type="submit"
+                  data-testid="people-create-submit"
+                  disabled={isSubmitting || !displayName.trim()}
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+                >
+                  {isNo ? 'Legg til' : 'Add'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="space-y-2">
+            {isLoading && people.length === 0 ? (
+              <div className="text-xs text-slate-400 py-4 text-center">
+                {isNo ? 'Laster...' : 'Loading...'}
+              </div>
+            ) : (
+              people.map((p) => {
+                const isSelf = Boolean(currentUser?.actor_id && p.membership_id === currentUser.actor_id);
+                const canManageThis = canAdmin || isSelf;
+                return (
+                  <div
+                    key={p.id}
+                    data-testid={`person-row-${p.id}`}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {p.display_name || (isNo ? 'Tidligere medlem' : 'Former member')}
+                          </span>
+                          <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {p.is_linked
+                              ? p.role_name || 'LINKED'
+                              : p.profile_kind === 'GUEST'
+                                ? (isNo ? 'Gjest' : 'Guest')
+                                : (isNo ? 'Passiv' : 'Passive')}
+                          </span>
+                          {p.status !== 'ACTIVE' && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
+                              {p.status}
+                            </span>
+                          )}
+                          {p.household_role && (
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              · {p.household_role}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {p.status === 'ACTIVE' && canManageThis && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleRotation(p)}
+                            title={isNo ? 'Inkluder i oppgaverotasjon' : 'Include in task rotation'}
+                            className={`px-2 py-1 text-[11px] rounded-md border transition-colors ${
+                              p.eligible_for_rotation
+                                ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-400'
+                            }`}
+                          >
+                            {isNo ? 'Rotasjon' : 'Rotation'}
+                          </button>
+                        )}
+                        {canManageThis && (
+                          <button
+                            type="button"
+                            onClick={() => void handleExport(p)}
+                            title={isNo ? 'Eksporter JSON' : 'Export JSON'}
+                            className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canAdmin && p.status === 'ACTIVE' && !isSelf && (
+                          <button
+                            type="button"
+                            data-testid={`person-archive-${p.id}`}
+                            onClick={() => void handleArchive(p)}
+                            title={isNo ? 'Arkiver' : 'Archive'}
+                            className="p-1.5 rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canAdmin && p.status === 'ARCHIVED' && (
+                          <button
+                            type="button"
+                            data-testid={`person-restore-${p.id}`}
+                            onClick={() => void handleRestore(p)}
+                            title={isNo ? 'Gjenopprett' : 'Restore'}
+                            className="p-1.5 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canManageThis && p.status !== 'ERASED' && !isSelf && (
+                          <button
+                            type="button"
+                            data-testid={`person-erase-${p.id}`}
+                            onClick={() => setConfirmEraseId(confirmEraseId === p.id ? null : p.id)}
+                            title={isNo ? 'Slett profildata permanent' : 'Erase profile PII permanently'}
+                            className="p-1.5 rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {confirmEraseId === p.id && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+                        <div className="flex items-start gap-1.5">
+                          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>
+                            {isNo
+                              ? 'Permanent sletting fjerner visningsnavnet og frigjør åpne oppgaver. Historiske logger endres ikke (vises som «Tidligere medlem»), og sikkerhetskopier utløper etter 14 dager.'
+                              : 'Permanent erasure removes the display name and unassigns open tasks. Append-only history is preserved (shown as "Former member"), and backups expire after 14 days.'}
+                          </span>
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmEraseId(null)}
+                            className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                          >
+                            {isNo ? 'Avbryt' : 'Cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleErase(p)}
+                            className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                          >
+                            {isNo ? 'Bekreft sletting' : 'Confirm erase'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

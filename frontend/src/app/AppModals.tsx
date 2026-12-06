@@ -5,10 +5,12 @@ import { GlobalSearchModal } from '../components/GlobalSearchModal';
 import { HAImportModal } from '../components/HAImportModal';
 import { ItemTemplatesModal } from '../components/ItemTemplatesModal';
 import { SpaceModulesModal } from '../features/spaces/SpaceModulesModal';
-import type { Container, CreateContainerPayload, ItemSearchResult, SpaceModuleKey } from '../types/domain';
+import { PeopleManagementModal } from '../features/people';
+import type { Container, CreateContainerPayload, CurrentUser, ItemSearchResult, SpaceModuleKey } from '../types/domain';
 
 interface AppModalsProps {
   spaceId: string;
+  currentUser: CurrentUser | null;
   allContainers: Container[];
   canWrite: boolean;
   canAdmin: boolean;
@@ -18,12 +20,14 @@ interface AppModalsProps {
   isTemplatesOpen: boolean;
   isCreateSpaceOpen: boolean;
   isSpaceModulesOpen: boolean;
+  isPeopleModalOpen: boolean;
   onCloseAddRoot: () => void;
   onCloseHAImport: () => void;
   onCloseGlobalSearch: () => void;
   onCloseTemplates: () => void;
   onCloseCreateSpace: () => void;
   onCloseSpaceModules: () => void;
+  onClosePeopleModal: () => void;
   onCreateRootContainer: (payload: CreateContainerPayload) => Promise<void>;
   onRefresh: () => void;
   onSelectSearchResult: (item: ItemSearchResult) => void;
@@ -31,10 +35,12 @@ interface AppModalsProps {
   onTemplatesChanged: () => void;
   onCreateSpace: (name: string) => Promise<void>;
   onModulesChanged: (enabledModules: SpaceModuleKey[]) => void;
+  onPeopleChanged: () => void;
 }
 
 export const AppModals: React.FC<AppModalsProps> = ({
   spaceId,
+  currentUser,
   allContainers,
   canWrite,
   canAdmin,
@@ -44,12 +50,14 @@ export const AppModals: React.FC<AppModalsProps> = ({
   isTemplatesOpen,
   isCreateSpaceOpen,
   isSpaceModulesOpen,
+  isPeopleModalOpen,
   onCloseAddRoot,
   onCloseHAImport,
   onCloseGlobalSearch,
   onCloseTemplates,
   onCloseCreateSpace,
   onCloseSpaceModules,
+  onClosePeopleModal,
   onCreateRootContainer,
   onRefresh,
   onSelectSearchResult,
@@ -57,6 +65,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onTemplatesChanged,
   onCreateSpace,
   onModulesChanged,
+  onPeopleChanged,
 }) => {
   return (
     <>
@@ -104,6 +113,17 @@ export const AppModals: React.FC<AppModalsProps> = ({
         canAdmin={canAdmin}
         onClose={onCloseSpaceModules}
         onModulesChanged={onModulesChanged}
+      />
+
+      <PeopleManagementModal
+        isOpen={isPeopleModalOpen}
+        spaceId={spaceId}
+        currentUser={currentUser}
+        canWrite={canWrite}
+        canAdmin={canAdmin}
+        onClose={onClosePeopleModal}
+        onShowToast={onShowToast}
+        onPeopleChanged={onPeopleChanged}
       />
     </>
   );

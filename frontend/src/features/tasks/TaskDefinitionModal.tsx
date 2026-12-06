@@ -625,11 +625,14 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                     className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
                   >
                     <option value="">Velg medlem...</option>
-                    {members.map((m) => (
-                      <option key={m.member_id} value={m.member_id}>
-                        {actorDisplayNames?.[m.member_id] || m.email}
-                      </option>
-                    ))}
+                    {members.map((m) => {
+                      const val = m.member_id || m.profile_id || '';
+                      return (
+                        <option key={val || m.display_name} value={val}>
+                          {(m.member_id && actorDisplayNames?.[m.member_id]) || m.display_name}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}

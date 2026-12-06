@@ -18,7 +18,7 @@ from app.api.tasks.common import (
 from app.core.authorization import authorize_space_access
 from app.core.module_registry import require_module_enabled
 from app.database import get_db_session
-from app.models.identity import User
+from app.models.identity import MemberProfile, Role, SpaceMembership, User
 from app.models.tasks import RewardLedger, TaskInstance
 from app.schemas.tasks import (
     KCSCompletionUpdates,
@@ -31,12 +31,16 @@ from app.schemas.tasks import (
     TaskInstanceSkipInput,
     TaskInstanceSnoozeInput,
 )
+from app.services.identity_service import derive_default_display_name
+from app.services.people_service import effective_profile_status
 from app.services.tasks import (
     TaskNotFoundError,
+    TaskPermissionError,
     TaskValidationError,
     claim_task_instance,
     complete_task_instance,
     get_member_reward_balance,
+    get_profile_reward_balance,
     promote_due_scheduled_instances,
     redeem_rewards,
     skip_task_instance,
@@ -185,7 +189,8 @@ def complete_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | Non
             session=session,
             space_id=target_space_id,
             instance_id=instance_id,
-            member_id=payload.member_id or user.id,
+            member_id=None if payload.beneficiary_profile_id else (payload.member_id or user.id),
+            beneficiary_profile_id=payload.beneficiary_profile_id,
             actor_id=user.id,
             actual_minutes=payload.actual_minutes,
             kcs_updates=merged_kcs,
@@ -380,7 +385,8 @@ def claim_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | None =
             session=session,
             space_id=target_space_id,
             instance_id=instance_id,
-            member_id=payload.member_id or user.id,
+            member_id=None if payload.profile_id else (payload.member_id or user.id),
+            profile_id=payload.profile_id,
             actor_id=user.id,
         )
         session.commit()
@@ -408,28 +414,65 @@ def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
     authorize_space_access(session, target_space_id, required_capability="space:read")
     require_module_enabled(target_space_id, "tasks", session=session)
 
-    members = session.execute(
-        select(User).where(User.space_id == target_space_id).order_by(User.email)
+    roles = session.execute(select(Role).where(Role.space_id == target_space_id)).scalars().all()
+    role_name_by_id = {r.id: r.name for r in roles}
+    memberships = session.execute(
+        select(SpaceMembership).where(SpaceMembership.space_id == target_space_id)
     ).scalars().all()
-    users_map = {m.id: m for m in members}
+    mem_by_id = {m.id: m for m in memberships}
 
-    balances_rows = session.execute(
-        select(RewardLedger.member_id, func.coalesce(func.sum(RewardLedger.points_delta), 0))
-        .where(RewardLedger.space_id == target_space_id)
-        .group_by(RewardLedger.member_id)
-    ).all()
-    balance_map = {member_id: int(total or 0) for member_id, total in balances_rows}
+    profiles = session.execute(
+        select(MemberProfile)
+        .where(MemberProfile.space_id == target_space_id)
+        .order_by(MemberProfile.created_at.asc(), MemberProfile.id.asc())
+    ).scalars().all()
+    prof_by_id = {p.id: p for p in profiles}
+    prof_by_mem_id = {p.membership_id: p for p in profiles if p.membership_id is not None}
 
-    member_summaries = [
-        MemberRewardBalanceOut(
-            member_id=m.id,
-            email=m.email,
-            subject_id=m.subject_id,
-            role_name=m.role.name if m.role else None,
-            balance=balance_map.get(m.id, 0),
+    member_summaries: list[MemberRewardBalanceOut] = []
+    covered_user_ids: set[uuid.UUID] = set()
+
+    for prof in profiles:
+        eff = effective_profile_status(prof)
+        if prof.membership_id is not None:
+            covered_user_ids.add(prof.membership_id)
+        if eff != "ACTIVE":
+            continue
+        mem = mem_by_id.get(prof.membership_id) if prof.membership_id is not None else None
+        is_linked = mem is not None and mem.status == "ACTIVE"
+        role_name = role_name_by_id.get(mem.role_id) if mem is not None else None
+        member_summaries.append(
+            MemberRewardBalanceOut(
+                member_id=prof.membership_id,
+                profile_id=prof.id,
+                display_name=prof.display_name or "Member",
+                profile_kind=prof.profile_kind,
+                is_linked=is_linked,
+                role_name=role_name,
+                balance=get_profile_reward_balance(session, target_space_id, prof.id),
+            )
         )
-        for m in members
-    ]
+
+    # Read-only fallback for legacy test fixtures that inserted User rows without MemberProfile
+    legacy_users = session.execute(
+        select(User).where(User.space_id == target_space_id).order_by(User.id.asc())
+    ).scalars().all()
+    users_by_id = {u.id: u for u in legacy_users}
+    for u in legacy_users:
+        if u.id in covered_user_ids or u.id in mem_by_id:
+            continue
+        r_name = role_name_by_id.get(u.role_id)
+        member_summaries.append(
+            MemberRewardBalanceOut(
+                member_id=u.id,
+                profile_id=None,
+                display_name=derive_default_display_name(u.email, fallback=r_name or "Member"),
+                profile_kind="RESIDENT",
+                is_linked=True,
+                role_name=r_name,
+                balance=get_member_reward_balance(session, target_space_id, u.id),
+            )
+        )
 
     recent_entries = session.execute(
         select(RewardLedger)
@@ -438,19 +481,33 @@ def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
         .limit(50)
     ).scalars().all()
 
-    recent_out = [
-        RewardLedgerOut(
-            id=entry.id,
-            space_id=entry.space_id,
-            member_id=entry.member_id,
-            member_email=users_map[entry.member_id].email if entry.member_id in users_map else None,
-            instance_id=entry.instance_id,
-            points_delta=entry.points_delta,
-            reason=entry.reason,
-            created_at=entry.created_at,
+    recent_out: list[RewardLedgerOut] = []
+    for entry in recent_entries:
+        display_name: str | None = None
+        if entry.member_profile_id is not None and entry.member_profile_id in prof_by_id:
+            p = prof_by_id[entry.member_profile_id]
+            display_name = None if p.status == "ERASED" else p.display_name
+        elif entry.member_id is not None and entry.member_id in prof_by_mem_id:
+            p = prof_by_mem_id[entry.member_id]
+            display_name = None if p.status == "ERASED" else p.display_name
+        elif entry.member_id is not None and entry.member_id in users_by_id:
+            u = users_by_id[entry.member_id]
+            display_name = derive_default_display_name(u.email, fallback="Member")
+
+        recent_out.append(
+            RewardLedgerOut(
+                id=entry.id,
+                space_id=entry.space_id,
+                member_id=entry.member_id,
+                member_profile_id=entry.member_profile_id,
+                member_display_name=display_name,
+                instance_id=entry.instance_id,
+                points_delta=entry.points_delta,
+                reason_code=entry.reason_code,
+                reason=entry.reason,
+                created_at=entry.created_at,
+            )
         )
-        for entry in recent_entries
-    ]
 
     summary = RewardSummaryOut(
         space_id=target_space_id,
@@ -469,7 +526,7 @@ def rewards_redeem_endpoint(space_id: uuid.UUID | None = None):
         return jsonify({"error": "Invalid space_id format"}), 400
 
     session = get_db_session()
-    user, _ = authorize_space_access(session, target_space_id, required_capability="space:write")
+    user, role = authorize_space_access(session, target_space_id, required_capability="space:write")
     require_module_enabled(target_space_id, "tasks", session=session)
 
     data = request.get_json(silent=True)
@@ -481,29 +538,44 @@ def rewards_redeem_endpoint(space_id: uuid.UUID | None = None):
     except ValidationError as exc:
         return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
 
-    target_member_id = payload.member_id or user.id
-
     try:
         entry = redeem_rewards(
             session=session,
             space_id=target_space_id,
             actor_id=user.id,
-            member_id=target_member_id,
+            member_id=None if payload.member_profile_id else (payload.member_id or user.id),
+            member_profile_id=payload.member_profile_id,
+            actor_role_name=role.name,
             points=payload.points,
             reason=payload.reason,
         )
         session.commit()
-        new_balance = get_member_reward_balance(session, target_space_id, target_member_id)
-        member = session.execute(
-            select(User).where(User.id == target_member_id, User.space_id == target_space_id)
-        ).scalar_one_or_none()
+
+        if entry.member_profile_id is not None:
+            new_balance = get_profile_reward_balance(session, target_space_id, entry.member_profile_id)
+            prof = session.execute(
+                select(MemberProfile).where(
+                    MemberProfile.id == entry.member_profile_id,
+                    MemberProfile.space_id == target_space_id,
+                )
+            ).scalar_one_or_none()
+            display_name = prof.display_name if (prof and prof.status != "ERASED") else None
+        else:
+            new_balance = get_member_reward_balance(session, target_space_id, entry.member_id)  # type: ignore[arg-type]
+            member = session.execute(
+                select(User).where(User.id == entry.member_id, User.space_id == target_space_id)
+            ).scalar_one_or_none()
+            display_name = derive_default_display_name(member.email) if member else None
+
         ledger_out = RewardLedgerOut(
             id=entry.id,
             space_id=entry.space_id,
             member_id=entry.member_id,
-            member_email=member.email if member else None,
+            member_profile_id=entry.member_profile_id,
+            member_display_name=display_name,
             instance_id=entry.instance_id,
             points_delta=entry.points_delta,
+            reason_code=entry.reason_code,
             reason=entry.reason,
             created_at=entry.created_at,
         )
@@ -513,6 +585,9 @@ def rewards_redeem_endpoint(space_id: uuid.UUID | None = None):
                 "new_balance": new_balance,
             }
         ), 201
+    except TaskPermissionError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 403
     except TaskValidationError as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 400

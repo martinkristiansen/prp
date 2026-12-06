@@ -5,10 +5,11 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.identity import User
+from app.core.module_registry import is_module_enabled, module_for_item_domain
+from app.models.identity import MemberProfile, User
 from app.models.inventory import Item
 from app.models.tasks import RewardLedger, TaskDefinition, TaskInstance
 from app.schemas.food import FoodConsumeRequest
@@ -17,11 +18,14 @@ from app.services.event_service import emit_event
 from app.services.tasks.chaining import _spawn_next_recurrence_if_needed
 from app.services.tasks.common import (
     TaskNotFoundError,
+    TaskPermissionError,
     TaskValidationError,
     _task_def_event_context,
     _validate_space_foreign_keys,
     ensure_utc,
     resolve_assignee_for_definition,
+    resolve_assignee_profile_for_definition,
+    validate_active_profile,
 )
 from app.services.tasks.knowledge import _apply_kcs_updates
 from app.services.unit_service import convert_quantity, normalize_unit_key
@@ -39,24 +43,34 @@ def create_task_instance(
     due_at: datetime | None = None,
     parent_instance_id: uuid.UUID | None = None,
     chain_root_id: uuid.UUID | None = None,
+    assigned_profile_id: uuid.UUID | None = None,
 ) -> TaskInstance:
     now_utc = datetime.now(timezone.utc)
     avail = ensure_utc(available_at) or now_utc
-    if assigned_to is not None:
-        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=assigned_to)
-    resolved_assignee = (
-        assigned_to
-        if (assigned_to is not None or not use_default_assignment)
-        else resolve_assignee_for_definition(session, space_id, task_def)
-    )
     from app.services.identity_service import get_linked_profile_id_for_membership
+
+    if assigned_profile_id is not None:
+        prof = validate_active_profile(session, space_id, assigned_profile_id)
+        resolved_assignee = prof.membership_id
+        resolved_profile_id: uuid.UUID | None = prof.id
+    elif assigned_to is not None:
+        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=assigned_to)
+        resolved_assignee = assigned_to
+        resolved_profile_id = get_linked_profile_id_for_membership(session, space_id, assigned_to)
+    elif use_default_assignment:
+        resolved_assignee, resolved_profile_id = resolve_assignee_profile_for_definition(
+            session, space_id, task_def
+        )
+    else:
+        resolved_assignee = None
+        resolved_profile_id = None
 
     instance = TaskInstance(
         id=uuid.uuid4(),
         space_id=space_id,
         task_def_id=task_def.id,
         assigned_to=resolved_assignee,
-        assigned_profile_id=get_linked_profile_id_for_membership(session, space_id, resolved_assignee),
+        assigned_profile_id=resolved_profile_id,
         status=status,
         parent_instance_id=parent_instance_id,
         chain_root_id=chain_root_id,
@@ -108,8 +122,9 @@ def _deduct_consumable_resources(
         )
 
         # Generic template_id / ingredient_key FEFO deduction (EPIC 4)
+        # OD-22: skip automated food deduction when `food` module is disabled
         if req.resource_id is None and (req.template_id is not None or req.ingredient_key):
-            if needed <= Decimal("0.00"):
+            if needed <= Decimal("0.00") or not is_module_enabled(session, space_id, "food"):
                 continue
             _agg, _mixed, matched = compute_aggregate_ingredient_stock(
                 session=session,
@@ -156,6 +171,9 @@ def _deduct_consumable_resources(
             select(Item).where(Item.id == req.resource_id, Item.space_id == space_id)
         ).scalar_one_or_none()
         if not item:
+            continue
+        # OD-22: skip automated stock deduction if target domain's module is disabled
+        if not is_module_enabled(session, space_id, module_for_item_domain(item.domain)):
             continue
 
         deduct_in_item_unit = needed
@@ -213,20 +231,22 @@ def complete_task_instance(
     session: Session,
     space_id: uuid.UUID,
     instance_id: uuid.UUID,
-    member_id: uuid.UUID,
+    member_id: uuid.UUID | None = None,
     actual_minutes: int | None = None,
     kcs_updates: KCSCompletionUpdates | dict[str, Any] | None = None,
     triggered_optional_rules: list[uuid.UUID] | None = None,
     completion_notes: str | None = None,
     now: datetime | None = None,
     actor_id: uuid.UUID | None = None,
+    beneficiary_profile_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """
     Atomically completes a TaskInstance:
     - Marks status DONE, sets completed_at, actual_minutes, completion_notes
     - Applies inline KCS updates to TaskDefinition
-    - Deducts consumable TaskResourceRequirement quantities from Item inventory & emits ITEM_UPDATED
+    - Deducts consumable TaskResourceRequirement quantities (respecting OD-22 enabled modules)
     - Awards base_points (+20% bonus for chained follow-up completed within due_at) in RewardLedger
+      attributed to `beneficiary_profile_id` (passive or linked!) while keeping `Event.actor_id == caller`
     - Generates next RecurrenceRule instance if active
     - Spawns TaskFollowUpRule chained instances (mandatory + selected optional)
     - Emits TASK_INSTANCE_COMPLETED event
@@ -246,10 +266,26 @@ def complete_task_instance(
     if instance.status in ("DONE", "SKIPPED"):
         raise TaskValidationError(f"TaskInstance '{instance_id}' is already closed with status '{instance.status}'")
 
+    from app.services.identity_service import get_linked_profile_id_for_membership
+
     effective_actor_id = actor_id or member_id
-    _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
-    if effective_actor_id != member_id:
-        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=effective_actor_id)
+    if effective_actor_id is None:
+        raise TaskValidationError("An authenticated actor_id or member_id is required to complete a task")
+    _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=effective_actor_id)
+
+    target_profile_id: uuid.UUID | None = None
+    target_member_id: uuid.UUID | None = None
+    if beneficiary_profile_id is not None:
+        prof = validate_active_profile(session, space_id, beneficiary_profile_id)
+        target_profile_id = prof.id
+        target_member_id = prof.membership_id
+    elif member_id is not None:
+        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
+        target_member_id = member_id
+        target_profile_id = get_linked_profile_id_for_membership(session, space_id, member_id)
+    else:
+        target_member_id = effective_actor_id
+        target_profile_id = get_linked_profile_id_for_membership(session, space_id, effective_actor_id)
 
     completed_at = ensure_utc(now) or datetime.now(timezone.utc)
     if actual_minutes is not None and actual_minutes < 1:
@@ -259,7 +295,8 @@ def complete_task_instance(
     claim_values: dict[str, Any] = {
         "status": "DONE",
         "completed_at": completed_at,
-        "assigned_to": member_id,
+        "assigned_to": target_member_id,
+        "assigned_profile_id": target_profile_id,
     }
     if actual_minutes is not None:
         claim_values["actual_minutes"] = actual_minutes
@@ -293,14 +330,12 @@ def complete_task_instance(
         points_earned = int(round(points_earned * 1.20))
         bonus_applied = True
 
-    from app.services.identity_service import get_linked_profile_id_for_membership
-
     reason = f"Fullført: {task_def.title}" + (" (+20% kjede-tidsfristbonus)" if bonus_applied else "")
     ledger_entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
-        member_id=member_id,
-        member_profile_id=get_linked_profile_id_for_membership(session, space_id, member_id),
+        member_id=target_member_id,
+        member_profile_id=target_profile_id,
         instance_id=instance.id,
         points_delta=points_earned,
         reason_code="TASK_COMPLETED",
@@ -378,7 +413,8 @@ def complete_task_instance(
         payload={
             "instance_id": str(instance.id),
             "task_def_id": str(task_def.id),
-            "beneficiary_member_id": str(member_id),
+            "beneficiary_member_id": str(target_member_id) if target_member_id else None,
+            "beneficiary_profile_id": str(target_profile_id) if target_profile_id else None,
             **_task_def_event_context(task_def),
             "actual_minutes": actual_minutes,
             "points_earned": points_earned,
@@ -534,8 +570,9 @@ def claim_task_instance(
     session: Session,
     space_id: uuid.UUID,
     instance_id: uuid.UUID,
-    member_id: uuid.UUID,
-    actor_id: uuid.UUID,
+    member_id: uuid.UUID | None = None,
+    actor_id: uuid.UUID | None = None,
+    profile_id: uuid.UUID | None = None,
 ) -> TaskInstance:
     instance = session.execute(
         select(TaskInstance)
@@ -550,9 +587,20 @@ def claim_task_instance(
 
     from app.services.identity_service import get_linked_profile_id_for_membership
 
-    _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
-    instance.assigned_to = member_id
-    instance.assigned_profile_id = get_linked_profile_id_for_membership(session, space_id, member_id)
+    effective_actor_id = actor_id or member_id
+    if effective_actor_id is None:
+        raise TaskValidationError("actor_id is required to claim a task")
+
+    if profile_id is not None:
+        prof = validate_active_profile(session, space_id, profile_id)
+        instance.assigned_profile_id = prof.id
+        instance.assigned_to = prof.membership_id
+    else:
+        target_uid = member_id or effective_actor_id
+        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=target_uid)
+        instance.assigned_to = target_uid
+        instance.assigned_profile_id = get_linked_profile_id_for_membership(session, space_id, target_uid)
+
     if instance.status == "SNOOZED":
         instance.status = "OPEN"
     session.flush()
@@ -560,13 +608,14 @@ def claim_task_instance(
     emit_event(
         session=session,
         space_id=space_id,
-        actor_id=actor_id,
+        actor_id=effective_actor_id,
         event_type="TASK_INSTANCE_CLAIMED",
         payload={
             "instance_id": str(instance.id),
             "task_def_id": str(instance.task_def_id),
             **_task_def_event_context(instance.task_definition),
-            "assigned_to": str(member_id),
+            "assigned_to": str(instance.assigned_to) if instance.assigned_to else None,
+            "assigned_profile_id": str(instance.assigned_profile_id) if instance.assigned_profile_id else None,
         },
     )
     return instance
@@ -582,37 +631,114 @@ def get_member_reward_balance(session: Session, space_id: uuid.UUID, member_id: 
     return int(total or 0)
 
 
+def get_profile_reward_balance(session: Session, space_id: uuid.UUID, profile_id: uuid.UUID) -> int:
+    """Computes total reward balance for a `MemberProfile` (linked or passive)."""
+    prof = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if prof is None:
+        return 0
+    if prof.membership_id is not None:
+        cond = or_(
+            RewardLedger.member_profile_id == prof.id,
+            (RewardLedger.member_profile_id.is_(None)) & (RewardLedger.member_id == prof.membership_id),
+        )
+    else:
+        cond = RewardLedger.member_profile_id == prof.id
+    total = session.execute(
+        select(func.coalesce(func.sum(RewardLedger.points_delta), 0)).where(
+            RewardLedger.space_id == space_id,
+            cond,
+        )
+    ).scalar_one()
+    return int(total or 0)
+
+
 def redeem_rewards(
     session: Session,
     space_id: uuid.UUID,
     actor_id: uuid.UUID,
-    member_id: uuid.UUID,
-    points: int,
-    reason: str,
+    member_id: uuid.UUID | None = None,
+    points: int = 1,
+    reason: str = "",
+    member_profile_id: uuid.UUID | None = None,
+    actor_role_name: str | None = None,
 ) -> RewardLedger:
+    """
+    Redeems reward points enforcing the Product Owner's approved `OD-02` delegation policy:
+    - Self-redemption: allowed for `OWNER` and `MEMBER`.
+    - Passive profile (`membership_id IS NULL`): allowed for `OWNER` only (`MEMBER` -> 403).
+    - Another linked member (`membership_id != actor_id`): denied (`403`) for BOTH `OWNER` and `MEMBER`.
+    """
     if points < 1:
         raise TaskValidationError("Redeem points must be >= 1")
-    _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
-
-    # Serialize concurrent redemptions for the same member on PostgreSQL via row lock
-    if session.bind is not None and session.bind.dialect.name == "postgresql":
-        session.execute(
-            select(User.id)
-            .where(User.id == member_id, User.space_id == space_id)
-            .with_for_update()
-        ).scalar_one_or_none()
-
-    balance = get_member_reward_balance(session, space_id, member_id)
-    if balance < points:
-        raise TaskValidationError(f"Insufficient reward points: balance is {balance}, requested {points}")
 
     from app.services.identity_service import get_linked_profile_id_for_membership
+
+    role_upper = (actor_role_name or "").upper()
+    target_profile: MemberProfile | None = None
+    target_member_id: uuid.UUID | None = None
+
+    if member_profile_id is not None:
+        target_profile = validate_active_profile(session, space_id, member_profile_id)
+        target_member_id = target_profile.membership_id
+    else:
+        target_member_id = member_id or actor_id
+        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=target_member_id)
+        linked_pid = get_linked_profile_id_for_membership(session, space_id, target_member_id)
+        if linked_pid is not None:
+            target_profile = session.execute(
+                select(MemberProfile).where(
+                    MemberProfile.id == linked_pid,
+                    MemberProfile.space_id == space_id,
+                )
+            ).scalar_one_or_none()
+
+    # Enforce PO-approved OD-02 conservative redemption rule
+    is_self = target_member_id is not None and target_member_id == actor_id
+    is_passive = target_profile is not None and target_profile.membership_id is None
+    if not is_self:
+        if is_passive:
+            if role_upper and role_upper != "OWNER":
+                raise TaskPermissionError(
+                    "Forbidden: Only Space OWNER may redeem rewards on behalf of a passive household profile"
+                )
+        else:
+            raise TaskPermissionError(
+                "Forbidden: Redeeming rewards on behalf of another linked Space member is not permitted"
+            )
+
+    # Serialize concurrent redemptions on PostgreSQL via row lock
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        if target_profile is not None:
+            session.execute(
+                select(MemberProfile.id)
+                .where(MemberProfile.id == target_profile.id, MemberProfile.space_id == space_id)
+                .with_for_update()
+            ).scalar_one_or_none()
+        elif target_member_id is not None:
+            session.execute(
+                select(User.id)
+                .where(User.id == target_member_id, User.space_id == space_id)
+                .with_for_update()
+            ).scalar_one_or_none()
+
+    if target_profile is not None:
+        balance = get_profile_reward_balance(session, space_id, target_profile.id)
+    else:
+        balance = get_member_reward_balance(session, space_id, target_member_id)  # type: ignore[arg-type]
+
+    if balance < points:
+        raise TaskValidationError(f"Insufficient reward points: balance is {balance}, requested {points}")
 
     entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
-        member_id=member_id,
-        member_profile_id=get_linked_profile_id_for_membership(session, space_id, member_id),
+        member_id=target_member_id,
+        member_profile_id=target_profile.id if target_profile is not None else None,
         instance_id=None,
         points_delta=-points,
         reason_code="REWARD_REDEEMED",
@@ -628,10 +754,11 @@ def redeem_rewards(
         event_type="REWARD_REDEEMED",
         payload={
             "ledger_id": str(entry.id),
-            "member_id": str(member_id),
+            "member_id": str(target_member_id) if target_member_id else None,
+            "member_profile_id": str(target_profile.id) if target_profile is not None else None,
             "points_redeemed": points,
+            "reason_code": "REWARD_REDEEMED",
             "new_balance": balance - points,
-            "reason": entry.reason,
         },
     )
     return entry
