@@ -172,14 +172,15 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
           </div>
           {rewardSummary?.members.length ? (
             rewardSummary.members.map((m) => {
+              const rowKey = m.profile_id || m.member_id || m.display_name;
               const isCurrentUser =
-                Boolean(currentUser?.actor_id && m.member_id === currentUser.actor_id) ||
-                Boolean(currentUser?.email && m.email === currentUser.email);
+                Boolean(currentUser?.actor_id && m.member_id && m.member_id === currentUser.actor_id) ||
+                Boolean(currentUser?.profile_id && m.profile_id && m.profile_id === currentUser.profile_id);
 
               return (
                 <div
-                  key={m.member_id}
-                  data-testid={`reward-member-${m.member_id}`}
+                  key={rowKey}
+                  data-testid={`reward-member-${rowKey}`}
                   className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
                     isCurrentUser
                       ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800'
@@ -189,9 +190,9 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
                   <div className="min-w-0 pr-2">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                        {actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, m.member_id)
+                        {m.member_id && actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, m.member_id)
                           ? resolveActorDisplayName(m.member_id, actorDisplayNames, t.common.formerMember)
-                          : m.email}
+                          : m.display_name}
                       </span>
                       {isCurrentUser && (
                         <span className="px-1.5 py-0.5 text-xs font-semibold rounded bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200 shrink-0">
@@ -200,7 +201,7 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
                       )}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {m.role_name || 'MEMBER'}
+                      {m.is_linked === false ? (m.profile_kind || 'RESIDENT') : (m.role_name || 'MEMBER')}
                     </div>
                   </div>
                   <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold shrink-0">
@@ -403,9 +404,10 @@ export const RewardsPanel: React.FC<RewardsPanelProps> = ({
                       {entry.reason}
                     </div>
                     <div className="text-xs text-slate-400 truncate">
-                      {actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, entry.member_id)
-                        ? resolveActorDisplayName(entry.member_id, actorDisplayNames, t.common.formerMember)
-                        : (entry.member_email || entry.member_id)}
+                      {entry.member_display_name ||
+                        (entry.member_id && actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, entry.member_id)
+                          ? resolveActorDisplayName(entry.member_id, actorDisplayNames, t.common.formerMember)
+                          : t.common.formerMember)}
                     </div>
                   </div>
                   <span

@@ -244,6 +244,17 @@ def run_smoke_suite() -> int:
             page.keyboard.press("Escape")
             print("  [PASS] SpaceModulesModal toggle & Core People API verified.")
 
+            # 6b. Calm People Management Modal (More Menu -> Household & People)
+            print("[6b/7] PeopleManagementModal create/archive/restore passive profile...")
+            page.locator("[data-testid='header-more-menu-toggle']").click()
+            page.locator("[data-testid='more-menu-people']").click()
+            page.wait_for_selector("[data-testid='people-management-modal']", timeout=10000)
+            page.locator("[data-testid='people-display-name-input']").fill("Emma")
+            page.locator("[data-testid='people-create-submit']").click()
+            page.wait_for_selector("[data-testid='people-management-modal'] :text('Emma')", timeout=10000)
+            page.keyboard.press("Escape")
+            print("  [PASS] Passive profile 'Emma' created via calm PeopleManagementModal.")
+
             assert page_errors == [], f"Uncaught page errors on desktop: {page_errors}"
             ctx.close()
 

@@ -114,6 +114,7 @@ export const App: React.FC = () => {
   const [enabledModules, setEnabledModules] = useState<SpaceModuleKey[]>(ALL_SPACE_MODULES);
   const [isCreateSpaceOpen, setIsCreateSpaceOpen] = useState(false);
   const [isSpaceModulesOpen, setIsSpaceModulesOpen] = useState(false);
+  const [isPeopleModalOpen, setIsPeopleModalOpen] = useState(false);
 
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -661,7 +662,8 @@ export const App: React.FC = () => {
     const match =
       (currentUser?.actor_id &&
         rewardSummary.members.find((m) => m.member_id === currentUser.actor_id)) ||
-      (currentUser?.email && rewardSummary.members.find((m) => m.email === currentUser.email));
+      (currentUser?.profile_id &&
+        rewardSummary.members.find((m) => m.profile_id === currentUser.profile_id));
     if (match) return match.balance;
     return rewardSummary.members.length === 1 ? rewardSummary.members[0].balance : 0;
   }, [rewardSummary, currentUser]);
@@ -739,6 +741,7 @@ export const App: React.FC = () => {
         onRefreshAll={() => void handleRefresh()}
         onOpenCreateSpace={() => setIsCreateSpaceOpen(true)}
         onOpenSpaceModules={() => setIsSpaceModulesOpen(true)}
+        onOpenPeople={() => setIsPeopleModalOpen(true)}
         onOpenHAImport={() => setIsHAImportOpen(true)}
         onSeedCatalog={() => void handleSeedCatalog()}
         onOpenItemTemplates={() => setIsTemplatesOpen(true)}
@@ -1042,6 +1045,7 @@ export const App: React.FC = () => {
 
       <AppModals
         spaceId={spaceId}
+        currentUser={currentUser}
         allContainers={allContainers}
         canWrite={canWrite}
         canAdmin={canAdmin}
@@ -1051,12 +1055,14 @@ export const App: React.FC = () => {
         isTemplatesOpen={isTemplatesOpen}
         isCreateSpaceOpen={isCreateSpaceOpen}
         isSpaceModulesOpen={isSpaceModulesOpen}
+        isPeopleModalOpen={isPeopleModalOpen}
         onCloseAddRoot={() => setIsAddRootOpen(false)}
         onCloseHAImport={() => setIsHAImportOpen(false)}
         onCloseGlobalSearch={() => setIsGlobalSearchOpen(false)}
         onCloseTemplates={() => setIsTemplatesOpen(false)}
         onCloseCreateSpace={() => setIsCreateSpaceOpen(false)}
         onCloseSpaceModules={() => setIsSpaceModulesOpen(false)}
+        onClosePeopleModal={() => setIsPeopleModalOpen(false)}
         onCreateRootContainer={handleCreateRootContainer}
         onRefresh={() => void handleRefresh()}
         onSelectSearchResult={handleSelectSearchResult}
@@ -1066,6 +1072,11 @@ export const App: React.FC = () => {
         onModulesChanged={(nextModules) => {
           setEnabledModules(nextModules);
           showToast(t.modules.updatedToast, 'success');
+          setActivityRefreshCounter((c) => c + 1);
+        }}
+        onPeopleChanged={() => {
+          void loadAuthAndRewards(spaceId);
+          setTaskRefreshCounter((c) => c + 1);
           setActivityRefreshCounter((c) => c + 1);
         }}
       />

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderPlus, Globe, Home, Layers, MoreVertical, RefreshCw, Sliders, Sparkles } from 'lucide-react';
+import { FolderPlus, Globe, Home, Layers, MoreVertical, RefreshCw, Sliders, Sparkles, Users } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import type { SpaceModuleKey } from '../types/identity';
 
@@ -12,6 +12,7 @@ interface HeaderMoreMenuProps {
   onRefreshAll: () => void | Promise<void>;
   onOpenCreateSpace?: () => void;
   onOpenSpaceModules?: () => void;
+  onOpenPeople?: () => void;
   onOpenHAImport: () => void;
   onSeedCatalog: () => void | Promise<void>;
   onOpenItemTemplates?: () => void;
@@ -26,6 +27,7 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
   onRefreshAll,
   onOpenCreateSpace,
   onOpenSpaceModules,
+  onOpenPeople,
   onOpenHAImport,
   onSeedCatalog,
   onOpenItemTemplates,
@@ -184,6 +186,29 @@ export const HeaderMoreMenu: React.FC<HeaderMoreMenuProps> = ({
             role="separator"
             className="my-1 border-t border-slate-100 dark:border-slate-800"
           />
+
+          {onOpenPeople && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="more-menu-people"
+              onClick={() => {
+                setIsOpen(false);
+                onOpenPeople();
+              }}
+              className="w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
+            >
+              <Users className="w-4 h-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {locale === 'no' ? 'Husstand & personer' : 'Household & People'}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  {locale === 'no' ? 'Profiler uten konto og gjester' : 'Passive profiles & guests'}
+                </div>
+              </div>
+            </button>
+          )}
 
           {onOpenSpaceModules && (
             <button

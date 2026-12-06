@@ -5,15 +5,40 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.lifecycle_hooks import dispatch_profile_deactivated
 from app.models.identity import MemberProfile, Role, SpaceMembership, User
-from app.schemas.people import MemberProfileDirectoryOut, PeopleDirectoryOut
+from app.schemas.events import (
+    MemberProfileArchivedPayload,
+    MemberProfileCreatedPayload,
+    MemberProfileUpdatedPayload,
+)
+from app.schemas.people import (
+    MemberProfileCreateInput,
+    MemberProfileDirectoryOut,
+    MemberProfileUpdateInput,
+    PeopleDirectoryOut,
+)
+from app.services.event_service import emit_event
 from app.services.identity_service import derive_default_display_name
 
 
-def _effective_profile_status(profile: MemberProfile, now_utc: datetime) -> str:
+class PeopleValidationError(ValueError):
+    """Raised when People domain validation fails (400)."""
+
+
+class PeopleNotFoundError(LookupError):
+    """Raised when a MemberProfile is not found in the active space (404)."""
+
+
+class PeoplePermissionError(PermissionError):
+    """Raised when the caller lacks permission for a People operation (403)."""
+
+
+def effective_profile_status(profile: MemberProfile, now_utc: datetime | None = None) -> str:
     """
     Enforces lazy validation-time guest expiration (`OD-21`) without requiring background cron jobs.
     """
+    now = now_utc or datetime.now(timezone.utc)
     if (
         profile.profile_kind == "GUEST"
         and profile.status == "ACTIVE"
@@ -22,9 +47,46 @@ def _effective_profile_status(profile: MemberProfile, now_utc: datetime) -> str:
         exp = profile.expires_at
         if exp.tzinfo is None:
             exp = exp.replace(tzinfo=timezone.utc)
-        if exp <= now_utc:
+        if exp <= now:
             return "EXPIRED"
     return profile.status
+
+
+def serialize_member_profile(
+    session: Session,
+    profile: MemberProfile,
+    now_utc: datetime | None = None,
+) -> MemberProfileDirectoryOut:
+    eff_status = effective_profile_status(profile, now_utc)
+    is_linked = False
+    role_name: str | None = None
+    if profile.membership_id is not None:
+        mem = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.id == profile.membership_id,
+                SpaceMembership.space_id == profile.space_id,
+            )
+        ).scalar_one_or_none()
+        if mem is not None:
+            is_linked = mem.status == "ACTIVE"
+            role = session.execute(
+                select(Role).where(Role.id == mem.role_id, Role.space_id == profile.space_id)
+            ).scalar_one_or_none()
+            role_name = role.name if role else None
+
+    return MemberProfileDirectoryOut(
+        id=profile.id,
+        space_id=profile.space_id,
+        membership_id=profile.membership_id,
+        display_name=None if eff_status == "ERASED" else profile.display_name,
+        profile_kind=profile.profile_kind,
+        household_role=profile.household_role,
+        eligible_for_rotation=bool(profile.eligible_for_rotation),
+        status=eff_status,
+        is_linked=is_linked,
+        expires_at=profile.expires_at,
+        role_name=role_name,
+    )
 
 
 def list_space_people(
@@ -59,14 +121,13 @@ def list_space_people(
     covered_membership_ids: set[uuid.UUID] = set()
 
     for prof in profiles:
-        eff_status = _effective_profile_status(prof, now_utc)
+        eff_status = effective_profile_status(prof, now_utc)
         mem = membership_by_id.get(prof.membership_id) if prof.membership_id is not None else None
         is_linked = mem is not None and mem.status == "ACTIVE"
         role_name = role_name_by_id.get(mem.role_id) if mem is not None else None
 
         if prof.membership_id is not None:
             covered_membership_ids.add(prof.membership_id)
-            # ERASED profiles resolve to None so UI displays localized "Former member"
             actor_display_names[str(prof.membership_id)] = (
                 None if eff_status == "ERASED" else prof.display_name
             )
@@ -90,7 +151,6 @@ def list_space_people(
             )
         )
 
-    # Ensure unlinked/revoked memberships without a profile still map to None ("Former member")
     for mem in memberships:
         if mem.id not in covered_membership_ids:
             actor_display_names[str(mem.id)] = None
@@ -127,3 +187,204 @@ def list_space_people(
         people=people_out,
         actor_display_names=actor_display_names,
     )
+
+
+def create_member_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    actor_role_name: str,
+    payload: MemberProfileCreateInput,
+) -> MemberProfile:
+    """
+    Creates a passive `RESIDENT` or bounded temporary `GUEST` `MemberProfile` (`OD-01`):
+    - `RESIDENT` passive profile: `OWNER` only.
+    - `GUEST` profile: `OWNER` or `MEMBER`; requires a future `expires_at` timestamp.
+    """
+    role_upper = (actor_role_name or "").upper()
+    kind = payload.profile_kind.upper()
+    now_utc = datetime.now(timezone.utc)
+
+    if kind == "RESIDENT":
+        if role_upper != "OWNER":
+            raise PeoplePermissionError("Only Space OWNER may create permanent RESIDENT profiles")
+        eligible = True if payload.eligible_for_rotation is None else bool(payload.eligible_for_rotation)
+        expires_at = payload.expires_at
+    else:
+        # GUEST
+        if role_upper not in ("OWNER", "MEMBER"):
+            raise PeoplePermissionError("Forbidden: Role cannot create GUEST profiles")
+        if payload.expires_at is None:
+            raise PeopleValidationError("Temporary GUEST profiles require an expires_at timestamp")
+        exp = payload.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp <= now_utc:
+            raise PeopleValidationError("expires_at must be in the future")
+        expires_at = exp
+        eligible = False if payload.eligible_for_rotation is None else bool(payload.eligible_for_rotation)
+
+    profile = MemberProfile(
+        id=uuid.uuid4(),
+        space_id=space_id,
+        membership_id=None,
+        display_name=payload.display_name,
+        profile_kind=kind,
+        household_role=payload.household_role,
+        eligible_for_rotation=eligible,
+        status="ACTIVE",
+        expires_at=expires_at,
+    )
+    session.add(profile)
+    session.flush()
+
+    ev_payload = MemberProfileCreatedPayload(
+        profile_id=str(profile.id),
+        profile_kind=profile.profile_kind,
+        is_linked=False,
+        has_expires_at=profile.expires_at is not None,
+    ).model_dump()
+    emit_event(
+        session=session,
+        space_id=space_id,
+        actor_id=actor_id,
+        event_type="MEMBER_PROFILE_CREATED",
+        payload=ev_payload,
+    )
+    return profile
+
+
+def update_member_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    actor_role_name: str,
+    profile_id: uuid.UUID,
+    payload: MemberProfileUpdateInput,
+) -> MemberProfile:
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise PeopleNotFoundError(f"MemberProfile '{profile_id}' not found in space '{space_id}'")
+
+    is_self = profile.membership_id == actor_id
+    if (actor_role_name or "").upper() != "OWNER" and not is_self:
+        raise PeoplePermissionError("Only Space OWNER or the linked profile owner may update this profile")
+
+    if profile.status == "ERASED":
+        raise PeopleValidationError("Cannot update an ERASED MemberProfile")
+
+    changed_fields: list[str] = []
+    if payload.display_name is not None and payload.display_name != profile.display_name:
+        profile.display_name = payload.display_name
+        changed_fields.append("display_name")
+    if "household_role" in payload.model_fields_set and payload.household_role != profile.household_role:
+        profile.household_role = payload.household_role
+        changed_fields.append("household_role")
+    if payload.eligible_for_rotation is not None and bool(payload.eligible_for_rotation) != bool(profile.eligible_for_rotation):
+        profile.eligible_for_rotation = bool(payload.eligible_for_rotation)
+        changed_fields.append("eligible_for_rotation")
+
+    if changed_fields:
+        profile.updated_at = datetime.now(timezone.utc)
+        session.flush()
+        ev_payload = MemberProfileUpdatedPayload(
+            profile_id=str(profile.id),
+            changed_fields=changed_fields,
+        ).model_dump()
+        emit_event(
+            session=session,
+            space_id=space_id,
+            actor_id=actor_id,
+            event_type="MEMBER_PROFILE_UPDATED",
+            payload=ev_payload,
+        )
+    return profile
+
+
+def archive_member_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    profile_id: uuid.UUID,
+) -> MemberProfile:
+    """Reversibly archives a `MemberProfile` and runs synchronous lifecycle cleanup (`PPL-041`, `OD-16`)."""
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise PeopleNotFoundError(f"MemberProfile '{profile_id}' not found in space '{space_id}'")
+
+    if profile.status == "ERASED":
+        raise PeopleValidationError("Cannot archive an ERASED MemberProfile")
+    if profile.status == "ARCHIVED":
+        return profile
+
+    previous_status = profile.status
+    now_utc = datetime.now(timezone.utc)
+    profile.status = "ARCHIVED"
+    profile.archived_at = now_utc
+    profile.updated_at = now_utc
+    session.flush()
+
+    dispatch_profile_deactivated(session, space_id, profile.id, reason="ARCHIVED")
+
+    ev_payload = MemberProfileArchivedPayload(
+        profile_id=str(profile.id),
+        previous_status=previous_status,
+    ).model_dump()
+    emit_event(
+        session=session,
+        space_id=space_id,
+        actor_id=actor_id,
+        event_type="MEMBER_PROFILE_ARCHIVED",
+        payload=ev_payload,
+    )
+    return profile
+
+
+def restore_member_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    profile_id: uuid.UUID,
+) -> MemberProfile:
+    """Restores an `ARCHIVED` `MemberProfile` back to `ACTIVE` (`PPL-041`)."""
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise PeopleNotFoundError(f"MemberProfile '{profile_id}' not found in space '{space_id}'")
+
+    if profile.status == "ERASED":
+        raise PeopleValidationError("Cannot restore an ERASED MemberProfile")
+    if profile.status != "ARCHIVED":
+        raise PeopleValidationError(f"MemberProfile '{profile_id}' is not ARCHIVED (status={profile.status})")
+
+    profile.status = "ACTIVE"
+    profile.archived_at = None
+    profile.updated_at = datetime.now(timezone.utc)
+    session.flush()
+
+    ev_payload = MemberProfileUpdatedPayload(
+        profile_id=str(profile.id),
+        changed_fields=["status"],
+    ).model_dump()
+    emit_event(
+        session=session,
+        space_id=space_id,
+        actor_id=actor_id,
+        event_type="MEMBER_PROFILE_UPDATED",
+        payload=ev_payload,
+    )
+    return profile

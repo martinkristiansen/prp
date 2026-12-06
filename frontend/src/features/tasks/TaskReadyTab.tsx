@@ -104,9 +104,10 @@ export const TaskReadyTab: React.FC<TaskReadyTabProps> = ({
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       <UserCheck className="w-3 h-3 text-slate-400" />
-                      {inst.assigned_to && actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, inst.assigned_to)
-                        ? resolveActorDisplayName(inst.assigned_to, actorDisplayNames, t.common.formerMember)
-                        : (inst.assigned_to_email || 'Assigned')}
+                      {inst.assigned_display_name ||
+                        (inst.assigned_to && actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, inst.assigned_to)
+                          ? resolveActorDisplayName(inst.assigned_to, actorDisplayNames, t.common.formerMember)
+                          : (inst.assigned_to_email || 'Assigned'))}
                     </span>
                   )}
                   {inst.status === 'SNOOZED' && (

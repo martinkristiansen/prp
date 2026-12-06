@@ -684,22 +684,28 @@ def complete_shopping_trip(
         row.purchased_at = now
 
         if payload.auto_receive:
-            dest_cid = (
-                (ov.target_container_id if ov else None)
-                or row.preferred_container_id
-                or payload.default_container_id
-            )
-            received = _receive_row_into_inventory(
-                session=session,
-                space_id=space_id,
-                actor_id=actor_id,
-                row=row,
-                target_container_id=dest_cid,
-                trip_id=trip.id,
-                now=now,
-                expiry_date=ov.expiry_date if ov else None,
-                create_new_lot=bool(ov.create_new_lot) if ov else False,
-            )
+            from app.core.module_registry import is_module_enabled, module_for_item_domain
+
+            target_mod = module_for_item_domain(row.domain)
+            if is_module_enabled(session, space_id, target_mod):
+                dest_cid = (
+                    (ov.target_container_id if ov else None)
+                    or row.preferred_container_id
+                    or payload.default_container_id
+                )
+                received = _receive_row_into_inventory(
+                    session=session,
+                    space_id=space_id,
+                    actor_id=actor_id,
+                    row=row,
+                    target_container_id=dest_cid,
+                    trip_id=trip.id,
+                    now=now,
+                    expiry_date=ov.expiry_date if ov else None,
+                    create_new_lot=bool(ov.create_new_lot) if ov else False,
+                )
+            else:
+                received = False
             if received:
                 received_count += 1
             else:

@@ -18,6 +18,7 @@ from app.services.tasks.common import (
     _validate_space_foreign_keys,
     calculate_base_points,
     ensure_utc,
+    validate_active_profile,
 )
 from app.services.tasks.executions import create_task_instance
 from app.services.tasks.knowledge import _normalize_knowledge_content
@@ -60,6 +61,17 @@ def create_task_definition(
         else calculate_base_points(data.estimated_minutes, data.difficulty_weight)
     )
 
+    resolved_default_assignee_id = data.default_assignee_id
+    resolved_default_profile_id = data.default_assignee_profile_id
+    if resolved_default_profile_id is not None:
+        prof = validate_active_profile(session, space_id, resolved_default_profile_id)
+        resolved_default_assignee_id = prof.membership_id
+    elif resolved_default_assignee_id is not None:
+        from app.services.identity_service import get_linked_profile_id_for_membership
+        resolved_default_profile_id = get_linked_profile_id_for_membership(
+            session, space_id, resolved_default_assignee_id
+        )
+
     task_def = TaskDefinition(
         id=uuid.uuid4(),
         space_id=space_id,
@@ -74,7 +86,8 @@ def create_task_definition(
         knowledge_status=data.knowledge_status,
         knowledge_content=_normalize_knowledge_content(data.knowledge_content),
         default_assignment_mode=data.default_assignment_mode,
-        default_assignee_id=data.default_assignee_id,
+        default_assignee_id=resolved_default_assignee_id,
+        default_assignee_profile_id=resolved_default_profile_id,
     )
     session.add(task_def)
     session.flush()
@@ -197,6 +210,24 @@ def update_task_definition(
         else None,
     )
 
+    if "default_assignee_profile_id" in updates:
+        pid = updates["default_assignee_profile_id"]
+        if pid is not None:
+            prof = validate_active_profile(session, space_id, pid)
+            task_def.default_assignee_profile_id = prof.id
+            task_def.default_assignee_id = prof.membership_id
+        else:
+            task_def.default_assignee_profile_id = None
+            if "default_assignee_id" not in updates:
+                task_def.default_assignee_id = None
+    elif "default_assignee_id" in updates:
+        uid = updates["default_assignee_id"]
+        if uid is not None:
+            from app.services.identity_service import get_linked_profile_id_for_membership
+            task_def.default_assignee_profile_id = get_linked_profile_id_for_membership(session, space_id, uid)
+        else:
+            task_def.default_assignee_profile_id = None
+
     for simple_field in (
         "title",
         "summary",
@@ -208,7 +239,6 @@ def update_task_definition(
         "base_points",
         "knowledge_status",
         "default_assignment_mode",
-        "default_assignee_id",
         "is_archived",
     ):
         if simple_field in updates:
@@ -216,6 +246,8 @@ def update_task_definition(
             if simple_field == "category" and isinstance(val, str):
                 val = val.strip() or None
             setattr(task_def, simple_field, val)
+    if "default_assignee_id" in updates and "default_assignee_profile_id" not in updates:
+        task_def.default_assignee_id = updates["default_assignee_id"]
 
     # Recompute base_points if timing/difficulty changed and base_points wasn't explicitly specified in patch
     if "base_points" not in updates and ("estimated_minutes" in updates or "difficulty_weight" in updates):

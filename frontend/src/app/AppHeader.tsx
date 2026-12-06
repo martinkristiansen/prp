@@ -45,6 +45,7 @@ interface AppHeaderProps {
   onRefreshAll: () => void;
   onOpenCreateSpace: () => void;
   onOpenSpaceModules: () => void;
+  onOpenPeople: () => void;
   onOpenHAImport: () => void;
   onSeedCatalog: () => void;
   onOpenItemTemplates: () => void;
@@ -77,6 +78,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onRefreshAll,
   onOpenCreateSpace,
   onOpenSpaceModules,
+  onOpenPeople,
   onOpenHAImport,
   onSeedCatalog,
   onOpenItemTemplates,
@@ -286,6 +288,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           onRefreshAll={onRefreshAll}
           onOpenCreateSpace={onOpenCreateSpace}
           onOpenSpaceModules={onOpenSpaceModules}
+          onOpenPeople={onOpenPeople}
           onOpenHAImport={onOpenHAImport}
           onSeedCatalog={onSeedCatalog}
           onOpenItemTemplates={onOpenItemTemplates}

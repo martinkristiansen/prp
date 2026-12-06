@@ -339,11 +339,16 @@ class RewardLedger(SpaceScopedMixin, Base):
     __tablename__ = "reward_ledger"
     __table_args__ = (
         Index("idx_reward_ledger_member", "space_id", "member_id", "created_at"),
+        Index("idx_reward_ledger_profile", "space_id", "member_profile_id", "created_at"),
         ForeignKeyConstraint(
             ["space_id", "member_profile_id"],
             ["member_profiles.space_id", "member_profiles.id"],
             name="fk_reward_ledger_member_profile",
             ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "member_id IS NOT NULL OR member_profile_id IS NOT NULL",
+            name="ck_reward_ledger_target_present",
         ),
         CheckConstraint(
             "reason_code IS NULL OR reason_code IN ('TASK_COMPLETED', 'QUEST_CLAIMED', 'REWARD_REDEEMED', 'MANUAL_ADJUSTMENT')",
@@ -352,7 +357,7 @@ class RewardLedger(SpaceScopedMixin, Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     member_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     instance_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("task_instances.id", ondelete="SET NULL"), nullable=True
@@ -362,7 +367,7 @@ class RewardLedger(SpaceScopedMixin, Base):
     reason: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    member: Mapped["User"] = relationship("User", foreign_keys=[member_id])
+    member: Mapped["User | None"] = relationship("User", foreign_keys=[member_id])
     instance: Mapped["TaskInstance | None"] = relationship("TaskInstance", foreign_keys=[instance_id])
 
 

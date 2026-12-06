@@ -7,6 +7,71 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.schemas.common import ensure_utc_datetime
 
 
+class MemberProfileCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(..., min_length=1, max_length=100)
+    profile_kind: str = Field(default="RESIDENT", max_length=20)
+    household_role: str | None = Field(default=None, max_length=30)
+    eligible_for_rotation: bool | None = None
+    expires_at: datetime | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _val_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("display_name cannot be empty")
+        return cleaned
+
+    @field_validator("profile_kind")
+    @classmethod
+    def _val_kind(cls, v: str) -> str:
+        cleaned = v.strip().upper()
+        if cleaned not in ("RESIDENT", "GUEST"):
+            raise ValueError("profile_kind must be 'RESIDENT' or 'GUEST'")
+        return cleaned
+
+    @field_validator("household_role")
+    @classmethod
+    def _val_household_role(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+    @field_validator("expires_at", mode="after")
+    @classmethod
+    def _val_exp_utc(cls, v: datetime | None) -> datetime | None:
+        return ensure_utc_datetime(v) if v is not None else None
+
+
+class MemberProfileUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    household_role: str | None = Field(default=None, max_length=30)
+    eligible_for_rotation: bool | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _val_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("display_name cannot be empty")
+        return cleaned
+
+    @field_validator("household_role")
+    @classmethod
+    def _val_household_role(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+
 class MemberProfileDirectoryOut(BaseModel):
     """
     Space-local People directory entry (`PPL-021`, `OD-08`).

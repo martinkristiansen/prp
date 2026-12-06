@@ -4,7 +4,16 @@ export type {
   MemberProfileSummary,
   PeopleDirectoryResponse,
 } from '../../types/people';
-export { fetchSpacePeople } from '../../api/people';
+export {
+  archiveSpacePerson,
+  createSpacePerson,
+  eraseSpacePerson,
+  exportSpacePerson,
+  fetchSpacePeople,
+  restoreSpacePerson,
+  updateSpacePerson,
+} from '../../api/people';
+export { PeopleManagementModal } from './PeopleManagementModal';
 
 /**
  * Resolves a human-friendly display name for a membership/actor UUID from the Core People directory,

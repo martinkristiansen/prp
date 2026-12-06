@@ -314,6 +314,7 @@ def trigger_task_instance_endpoint(task_def_id: uuid.UUID, space_id: uuid.UUID |
     data = request.get_json(silent=True) or {}
     due_at: datetime | None = None
     assigned_to: uuid.UUID | None = None
+    assigned_profile_id: uuid.UUID | None = None
 
     if data.get("due_at"):
         try:
@@ -325,6 +326,11 @@ def trigger_task_instance_endpoint(task_def_id: uuid.UUID, space_id: uuid.UUID |
             assigned_to = uuid.UUID(str(data["assigned_to"]))
         except ValueError:
             return jsonify({"error": "Invalid assigned_to UUID"}), 400
+    if data.get("assigned_profile_id"):
+        try:
+            assigned_profile_id = uuid.UUID(str(data["assigned_profile_id"]))
+        except ValueError:
+            return jsonify({"error": "Invalid assigned_profile_id UUID"}), 400
 
     try:
         inst = create_task_instance(
@@ -333,7 +339,8 @@ def trigger_task_instance_endpoint(task_def_id: uuid.UUID, space_id: uuid.UUID |
             actor_id=user.id,
             task_def=task_def,
             assigned_to=assigned_to,
-            use_default_assignment=(assigned_to is None),
+            assigned_profile_id=assigned_profile_id,
+            use_default_assignment=(assigned_to is None and assigned_profile_id is None),
             status="OPEN",
             due_at=due_at,
         )

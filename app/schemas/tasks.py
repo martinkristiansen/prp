@@ -191,6 +191,7 @@ class TaskDefinitionCreate(BaseModel):
     knowledge_content: KnowledgeContentSchema = Field(default_factory=KnowledgeContentSchema)
     default_assignment_mode: str = Field(default="BOUNTY_POOL", max_length=20)
     default_assignee_id: uuid.UUID | None = None
+    default_assignee_profile_id: uuid.UUID | None = None
     create_immediate_instance: bool = False
     initial_due_at: datetime | None = None
     recurrence_rule: RecurrenceRuleInput | None = None
@@ -234,6 +235,7 @@ class TaskDefinitionUpdate(BaseModel):
     knowledge_content: KnowledgeContentSchema | None = None
     default_assignment_mode: str | None = Field(default=None, max_length=20)
     default_assignee_id: uuid.UUID | None = None
+    default_assignee_profile_id: uuid.UUID | None = None
     is_archived: bool | None = None
     recurrence_rule: RecurrenceRuleInput | None = None
     resource_requirements: list[TaskResourceRequirementInput] | None = None
@@ -288,7 +290,9 @@ class TaskDefinitionOut(BaseModel):
     knowledge_content: KnowledgeContentSchema = Field(default_factory=KnowledgeContentSchema)
     default_assignment_mode: str
     default_assignee_id: uuid.UUID | None = None
+    default_assignee_profile_id: uuid.UUID | None = None
     last_assigned_member_id: uuid.UUID | None = None
+    last_assigned_profile_id: uuid.UUID | None = None
     is_archived: bool
     created_at: datetime
     updated_at: datetime
@@ -316,6 +320,7 @@ class KCSCompletionUpdates(BaseModel):
 
 class TaskInstanceCompleteInput(BaseModel):
     member_id: uuid.UUID | None = None
+    beneficiary_profile_id: uuid.UUID | None = None
     actual_minutes: int | None = Field(default=None, ge=1)
     completion_notes: str | None = None
     kcs_updates: KCSCompletionUpdates | None = None
@@ -338,6 +343,7 @@ class TaskInstanceSkipInput(BaseModel):
 
 class TaskInstanceClaimInput(BaseModel):
     member_id: uuid.UUID | None = None
+    profile_id: uuid.UUID | None = None
 
 
 class TaskInstanceOut(BaseModel):
@@ -345,6 +351,8 @@ class TaskInstanceOut(BaseModel):
     space_id: uuid.UUID
     task_def_id: uuid.UUID
     assigned_to: uuid.UUID | None = None
+    assigned_profile_id: uuid.UUID | None = None
+    assigned_display_name: str | None = None
     assigned_to_email: str | None = None
     status: str
     parent_instance_id: uuid.UUID | None = None
@@ -391,6 +399,7 @@ class TaskInstanceOut(BaseModel):
 
 class RewardRedeemInput(BaseModel):
     member_id: uuid.UUID | None = None
+    member_profile_id: uuid.UUID | None = None
     points: int = Field(..., ge=1)
     reason: str = Field(..., min_length=1, max_length=255)
 
@@ -398,10 +407,12 @@ class RewardRedeemInput(BaseModel):
 class RewardLedgerOut(BaseModel):
     id: uuid.UUID
     space_id: uuid.UUID
-    member_id: uuid.UUID
-    member_email: str | None = None
+    member_id: uuid.UUID | None = None
+    member_profile_id: uuid.UUID | None = None
+    member_display_name: str | None = None
     instance_id: uuid.UUID | None = None
     points_delta: int
+    reason_code: str | None = None
     reason: str
     created_at: datetime
 
@@ -414,9 +425,16 @@ class RewardLedgerOut(BaseModel):
 
 
 class MemberRewardBalanceOut(BaseModel):
-    member_id: uuid.UUID
-    email: str
-    subject_id: str | None = None
+    """
+    Household participant reward balance (`PPL-031`, `OD-08`).
+    Strictly excludes `email` and `subject_id` — uses `display_name` & `profile_id`.
+    """
+
+    member_id: uuid.UUID | None = None
+    profile_id: uuid.UUID | None = None
+    display_name: str
+    profile_kind: str = "RESIDENT"
+    is_linked: bool = True
     role_name: str | None = None
     balance: int
 
