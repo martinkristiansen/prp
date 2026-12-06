@@ -203,12 +203,20 @@ The container entrypoint automatically runs any new Alembic migrations (`alembic
     sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-acl' \
     < /opt/prp/backups/<backup_file>.dump
   ```
-  Restore the matching uploaded media archive (`prp_uploads_<timestamp>.tar.gz`):
+  Restore the matching uploaded media archive (`prp_uploads_<timestamp>.tar.gz`) and restore ownership to the unprivileged container user (`10001:10001`):
   ```bash
   docker run --rm -v prp_prp_uploads_data:/data -v /opt/prp/backups:/backups alpine \
-    sh -c 'rm -rf /data/* && tar xzf /backups/<uploads_archive>.tar.gz -C /data'
+    sh -c 'rm -rf /data/* && tar xzf /backups/<uploads_archive>.tar.gz -C /data && chown -R 10001:10001 /data'
   docker compose -f docker-compose.prod.yml start prp-app
   ```
+- **Maintenance-Window Migration Procedure (`OD-13` / `RISK-003`):**
+  For major schema upgrades (e.g., pre-`011` -> `head` or any migration touching identity/ledger tables):
+  1. Stop `prp-app` (`docker compose -f docker-compose.prod.yml stop prp-app`).
+  2. Trigger a zero-skew backup (`docker compose -f docker-compose.prod.yml exec prp-backup /tmp/backup_db.sh --once`).
+  3. Run pre-flight identity audit (`python scripts/migrate_user_identities.py --audit-preflight --strict`).
+  4. Apply migrations (`alembic upgrade head && alembic check`).
+  5. Note: Destructive downgrades on `013_passive_rewards` and `015_drop_legacy_users` fail closed when passive or lifecycle data exists; restore from the pre-upgrade `.dump` backup instead of downgrading in place.
+  6. Start `prp-app` (`docker compose -f docker-compose.prod.yml start prp-app`).
 - **Legacy Pre-Hardening `.sql.gz` Restore (for older dumps created before custom-format migration):**
   ```bash
   gunzip -c /opt/prp/backups/<legacy_backup>.sql.gz | \
@@ -216,4 +224,4 @@ The container entrypoint automatically runs any new Alembic migrations (`alembic
     sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'
   ```
 - **Repeatable Disposable Restore Verification:**
-  Use `scripts/verify_restore.sh <backup_file>` against a **disposable** PostgreSQL database (target DB name must include `test`, `verify`, or `restore`; the script refuses production DB names) to validate restore integrity, core tables, and the `prevent_event_update_delete` trigger.
+  Use `scripts/verify_restore.sh <backup_file>` against a **disposable** PostgreSQL database (target DB name must include `test`, `verify`, or `restore`; the script refuses production DB names) to validate restore integrity, `alembic_version`, core tables, and both `events` and `reward_ledger` append-only triggers (update/delete + truncate + negative DML assertions).

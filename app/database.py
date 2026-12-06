@@ -142,25 +142,40 @@ def bootstrap_production_database(
             )
 
         from app.core.module_registry import seed_default_space_modules
-        from app.services.identity_service import create_membership_with_identity
+        from app.services.identity_service import create_membership_with_identity, get_configured_identity_provider
 
+        provider = get_configured_identity_provider()
         created_user = False
         if matching_owner:
             owner_membership = matching_owner
         else:
+            existing_acct = session.execute(
+                select(UserAccount).where(
+                    UserAccount.identity_provider == provider,
+                    UserAccount.subject_id == resolved_subject,
+                )
+            ).scalar_one_or_none()
+            if existing_acct is not None and existing_acct.status != "ACTIVE":
+                raise RuntimeError(
+                    f"FATAL SECURITY REFUSAL: Cannot bootstrap OWNER with {existing_acct.status} UserAccount '{resolved_subject}'."
+                )
+
             existing_mem = session.execute(
                 select(SpaceMembership)
                 .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
                 .where(
                     SpaceMembership.space_id == space.id,
+                    UserAccount.identity_provider == provider,
                     UserAccount.subject_id == resolved_subject,
                 )
             ).scalar_one_or_none()
 
             if existing_mem is not None:
+                if existing_mem.status == "REVOKED":
+                    raise RuntimeError(
+                        f"FATAL SECURITY REFUSAL: Cannot reactivate REVOKED membership for '{resolved_subject}' during bootstrap."
+                    )
                 existing_mem.role_id = owner_role.id
-                existing_mem.status = "ACTIVE"
-                existing_mem.revoked_at = None
                 owner_membership = existing_mem
                 session.flush()
             else:
@@ -170,6 +185,7 @@ def bootstrap_production_database(
                     role_id=owner_role.id,
                     subject_id=resolved_subject,
                     email=resolved_email,
+                    identity_provider=provider,
                 )
                 created_user = True
 
@@ -224,10 +240,11 @@ def transfer_space_ownership(
     - Atomically demotes the current owner to MEMBER and promotes/creates the new OWNER.
     - Emits an immutable audit event 'SPACE_OWNERSHIP_TRANSFERRED' into the events log.
     """
-    from app.models import Space, Role, SpaceMembership, UserAccount
+    from app.core.authorization import is_membership_expired, is_membership_guest
+    from app.models import MemberProfile, Space, Role, SpaceMembership, UserAccount
     from app.schemas.events import SpaceOwnershipTransferredPayload
     from app.services.event_service import emit_event
-    from app.services.identity_service import create_membership_with_identity
+    from app.services.identity_service import create_membership_with_identity, get_configured_identity_provider
 
     curr_sub = (current_owner_subject or "").strip()
     new_sub = (new_owner_subject or "").strip()
@@ -237,6 +254,8 @@ def transfer_space_ownership(
         raise RuntimeError("FATAL SECURITY REFUSAL: New owner subject identifier is required.")
     if curr_sub == new_sub:
         raise RuntimeError("FATAL REFUSAL: New owner subject must be different from current owner subject.")
+
+    provider = get_configured_identity_provider()
 
     with Session(engine) as session:
         space_stmt = select(Space).where(Space.id == space_id)
@@ -256,12 +275,15 @@ def transfer_space_ownership(
         owner_role = role_map["OWNER"]
         member_role = role_map["MEMBER"]
 
-        # Verify current owner
+        # Verify current owner (scoped to configured identity_provider — BUG-016)
         existing_owners = session.execute(
-            select(SpaceMembership).where(
+            select(SpaceMembership)
+            .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+            .where(
                 SpaceMembership.space_id == space.id,
                 SpaceMembership.role_id == owner_role.id,
                 SpaceMembership.status == "ACTIVE",
+                UserAccount.identity_provider == provider,
             )
         ).scalars().all()
 
@@ -273,20 +295,49 @@ def transfer_space_ownership(
                 f"the active owner of space '{space.id}' (active owner(s): {owner_subs})."
             )
 
-        # Find or create new owner membership
+        # Enforce equivalent domain invariants on target identity (BUG-016)
+        target_account = session.execute(
+            select(UserAccount).where(
+                UserAccount.identity_provider == provider,
+                UserAccount.subject_id == new_sub,
+            )
+        ).scalar_one_or_none()
+        if target_account is not None and target_account.status != "ACTIVE":
+            raise RuntimeError(
+                f"FATAL SECURITY REFUSAL: Cannot transfer ownership to {target_account.status} UserAccount '{new_sub}'."
+            )
+
+        # Find or create new owner membership under configured identity_provider
         new_owner = session.execute(
             select(SpaceMembership)
             .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
             .where(
                 SpaceMembership.space_id == space.id,
+                UserAccount.identity_provider == provider,
                 UserAccount.subject_id == new_sub,
             )
         ).scalar_one_or_none()
 
         if new_owner is not None:
+            if new_owner.status != "ACTIVE":
+                raise RuntimeError(
+                    f"FATAL SECURITY REFUSAL: Cannot transfer ownership to {new_owner.status} SpaceMembership for '{new_sub}'."
+                )
+            linked_prof = session.execute(
+                select(MemberProfile).where(
+                    MemberProfile.space_id == space.id,
+                    MemberProfile.membership_id == new_owner.id,
+                )
+            ).scalar_one_or_none()
+            if is_membership_guest(new_owner, linked_prof) or is_membership_expired(new_owner, linked_prof):
+                raise RuntimeError(
+                    f"FATAL SECURITY REFUSAL: Cannot transfer ownership to temporary or expired GUEST '{new_sub}'."
+                )
+            if linked_prof is not None and linked_prof.status in ("ARCHIVED", "ERASED"):
+                raise RuntimeError(
+                    f"FATAL SECURITY REFUSAL: Cannot transfer ownership to membership with {linked_prof.status} profile."
+                )
             new_owner.role_id = owner_role.id
-            new_owner.status = "ACTIVE"
-            new_owner.revoked_at = None
         else:
             _, new_owner, _ = create_membership_with_identity(
                 session=session,
@@ -294,7 +345,26 @@ def transfer_space_ownership(
                 role_id=owner_role.id,
                 subject_id=new_sub,
                 email=new_owner_email,
+                identity_provider=provider,
             )
+
+        # Resolve optional admin_actor_subject if it corresponds to an active member of this Space (BUG-016)
+        audit_actor_id = new_owner.id
+        if admin_actor_subject and admin_actor_subject.strip():
+            admin_sub = admin_actor_subject.strip()
+            admin_mem = session.execute(
+                select(SpaceMembership)
+                .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+                .where(
+                    SpaceMembership.space_id == space.id,
+                    SpaceMembership.status == "ACTIVE",
+                    UserAccount.identity_provider == provider,
+                    UserAccount.subject_id == admin_sub,
+                    UserAccount.status == "ACTIVE",
+                )
+            ).scalar_one_or_none()
+            if admin_mem is not None:
+                audit_actor_id = admin_mem.id
 
         # Demote current owner to MEMBER
         current_owner.role_id = member_role.id
@@ -310,7 +380,7 @@ def transfer_space_ownership(
         audit_event = emit_event(
             session=session,
             space_id=space.id,
-            actor_id=new_owner.id,
+            actor_id=audit_actor_id,
             event_type="SPACE_OWNERSHIP_TRANSFERRED",
             payload=transfer_payload,
         )
@@ -406,6 +476,10 @@ def _ensure_dev_sqlite_columns(engine) -> None:
         if "original_profile_id" not in sm_cols:
             alter_statements.append(
                 "ALTER TABLE space_memberships ADD COLUMN original_profile_id TEXT NULL"
+            )
+        if "access_expires_at" not in sm_cols:
+            alter_statements.append(
+                "ALTER TABLE space_memberships ADD COLUMN access_expires_at DATETIME NULL"
             )
 
     if alter_statements:

@@ -18,6 +18,7 @@ import {
   ProcurementItem,
   ProcurementSummary,
   Recipe,
+  SpaceModuleKey,
   TaskInstance,
 } from '../types/domain';
 import { fetchLifecycleAlerts } from '../api/lifecycle';
@@ -33,6 +34,7 @@ interface TodayViewProps {
   spaceId: string;
   spaceName: string;
   allContainers: Container[];
+  enabledModules?: SpaceModuleKey[];
   isTreeLoading: boolean;
   canWrite: boolean;
   refreshTrigger: number;
@@ -50,6 +52,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   spaceId,
   spaceName,
   allContainers,
+  enabledModules = ['inventory', 'tasks', 'procurement', 'food', 'integrations'],
   isTreeLoading,
   canWrite,
   refreshTrigger,
@@ -69,24 +72,46 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [shoppingItems, setShoppingItems] = useState<ProcurementItem[]>([]);
   const [shoppingSummary, setShoppingSummary] = useState<ProcurementSummary | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [quickShopTitle, setQuickShopTitle] = useState('');
   const [isQuickShopSaving, setIsQuickShopSaving] = useState(false);
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const hasTasks = enabledModules.includes('tasks');
+  const hasFood = enabledModules.includes('food');
+  const hasProcurement = enabledModules.includes('procurement');
+  const hasInventoryOrFood = enabledModules.includes('inventory') || hasFood;
 
   const loadTodayOverview = useCallback(async () => {
     if (!spaceId.trim() || allContainers.length === 0) return;
+    setLoadError(null);
+    const failures: string[] = [];
+    const safeFetch = async <T, F = T>(promise: Promise<T>, fallback: F, label: string): Promise<T | F> => {
+      try {
+        return await promise;
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          failures.push(label);
+        }
+        return fallback;
+      }
+    };
     const [alertsRes, tasksRes, mealsRes, recipesRes, shopRes] = await Promise.all([
-      fetchLifecycleAlerts(spaceId, { domain: 'ALL' }).catch(() => ({ alerts: [] as LifecycleAlert[] })),
-      fetchTaskInstances(spaceId, 'ready_now').catch(() => [] as TaskInstance[]),
-      fetchMealPlanEntries(spaceId, { dateFrom: todayIso, dateTo: todayIso }).catch(
-        () => [] as MealPlanEntry[]
-      ),
-      fetchRecipes(spaceId, { sort: 'suggested' }).catch(() => [] as Recipe[]),
-      fetchProcurementItems(spaceId, { activeOnly: true }).catch(() => ({
-        items: [] as ProcurementItem[],
-        summary: null,
-      })),
+      hasInventoryOrFood
+        ? safeFetch(fetchLifecycleAlerts(spaceId, { domain: 'ALL' }), { alerts: [] as LifecycleAlert[] }, 'alerts')
+        : Promise.resolve({ alerts: [] as LifecycleAlert[] }),
+      hasTasks
+        ? safeFetch(fetchTaskInstances(spaceId, 'ready_now'), [] as TaskInstance[], 'tasks')
+        : Promise.resolve([] as TaskInstance[]),
+      hasFood
+        ? safeFetch(fetchMealPlanEntries(spaceId, { dateFrom: todayIso, dateTo: todayIso }), [] as MealPlanEntry[], 'meals')
+        : Promise.resolve([] as MealPlanEntry[]),
+      hasFood
+        ? safeFetch(fetchRecipes(spaceId, { sort: 'suggested' }), [] as Recipe[], 'recipes')
+        : Promise.resolve([] as Recipe[]),
+      hasProcurement
+        ? safeFetch(fetchProcurementItems(spaceId, { activeOnly: true }), { items: [] as ProcurementItem[], summary: null }, 'procurement')
+        : Promise.resolve({ items: [] as ProcurementItem[], summary: null }),
     ]);
     setAlerts(alertsRes.alerts || []);
     setReadyTasks(tasksRes);
@@ -94,7 +119,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
     setRecipes(recipesRes);
     setShoppingItems(shopRes.items || []);
     setShoppingSummary(shopRes.summary || null);
-  }, [spaceId, allContainers.length, todayIso]);
+    if (failures.length > 0) {
+      setLoadError(
+        locale === 'no'
+          ? `Kunne ikke hente alle oversiktsdata (${failures.join(', ')}).`
+          : `Could not load all overview data (${failures.join(', ')}).`
+      );
+    }
+  }, [spaceId, allContainers.length, todayIso, hasInventoryOrFood, hasTasks, hasFood, hasProcurement, locale]);
 
   useEffect(() => {
     void loadTodayOverview();
@@ -160,6 +192,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
             </p>
           </div>
         </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+        )}
 
         {/* 2x2 Calm Overview Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

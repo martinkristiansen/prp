@@ -72,24 +72,67 @@ psql -h "${VERIFY_PG_HOST}" -p "${VERIFY_PG_PORT}" -U "${VERIFY_PG_USER}" -d "${
     SELECT 'items=' || COUNT(*) FROM items;
     SELECT 'reward_ledger=' || COUNT(*) FROM reward_ledger;
     SELECT 'space_modules=' || COUNT(*) FROM space_modules;
+    SELECT 'alembic_version=' || COALESCE((SELECT version_num FROM alembic_version LIMIT 1), 'MISSING');
 "
 
-echo "[PRP Restore Verify] Verifying append-only Event immutability trigger on restored database..."
+echo "[PRP Restore Verify] Verifying append-only Event immutability triggers on restored database..."
 TRIGGER_COUNT="$(psql -h "${VERIFY_PG_HOST}" -p "${VERIFY_PG_PORT}" -U "${VERIFY_PG_USER}" -d "${VERIFY_PG_DB}" \
-    -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM pg_trigger WHERE tgname = 'prevent_event_update_delete' AND NOT tgisinternal;")"
+    -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM pg_trigger WHERE tgname IN ('prevent_event_update_delete', 'prevent_event_truncate') AND NOT tgisinternal;")"
 
-if [ "${TRIGGER_COUNT}" -lt 1 ]; then
-    echo "[PRP Restore Verify] FAIL: prevent_event_update_delete trigger missing after restore!" >&2
+if [ "${TRIGGER_COUNT}" -lt 2 ]; then
+    echo "[PRP Restore Verify] FAIL: Event immutability triggers (update/delete + truncate) missing after restore (found ${TRIGGER_COUNT})!" >&2
     exit 1
 fi
 
-echo "[PRP Restore Verify] Verifying append-only RewardLedger immutability trigger on restored database..."
+echo "[PRP Restore Verify] Verifying append-only RewardLedger immutability triggers on restored database..."
 LEDGER_TRIGGER_COUNT="$(psql -h "${VERIFY_PG_HOST}" -p "${VERIFY_PG_PORT}" -U "${VERIFY_PG_USER}" -d "${VERIFY_PG_DB}" \
-    -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM pg_trigger WHERE tgname = 'prevent_reward_ledger_update_delete' AND NOT tgisinternal;")"
+    -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM pg_trigger WHERE tgname IN ('prevent_reward_ledger_update_delete', 'prevent_reward_ledger_truncate') AND NOT tgisinternal;")"
 
-if [ "${LEDGER_TRIGGER_COUNT}" -lt 1 ]; then
-    echo "[PRP Restore Verify] FAIL: prevent_reward_ledger_update_delete trigger missing after restore!" >&2
+if [ "${LEDGER_TRIGGER_COUNT}" -lt 2 ]; then
+    echo "[PRP Restore Verify] FAIL: RewardLedger immutability triggers (update/delete + truncate) missing after restore (found ${LEDGER_TRIGGER_COUNT})!" >&2
     exit 1
 fi
 
-echo "[PRP Restore Verify] PASS: Restore integrity, core tables, and Event + RewardLedger immutability triggers verified."
+echo "[PRP Restore Verify] Executing negative DML assertions against append-only tables..."
+psql -h "${VERIFY_PG_HOST}" -p "${VERIFY_PG_PORT}" -U "${VERIFY_PG_USER}" -d "${VERIFY_PG_DB}" \
+    -v ON_ERROR_STOP=1 -c "
+DO \$\$
+DECLARE
+    v_ev_id uuid;
+    v_rl_id uuid;
+BEGIN
+    SELECT id INTO v_ev_id FROM events LIMIT 1;
+    IF v_ev_id IS NOT NULL THEN
+        BEGIN
+            UPDATE events SET event_type = event_type WHERE id = v_ev_id;
+            RAISE EXCEPTION 'PRP_VERIFY_FAIL: events UPDATE succeeded!';
+        EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM LIKE 'PRP_VERIFY_FAIL:%' THEN RAISE; END IF;
+        END;
+        BEGIN
+            DELETE FROM events WHERE id = v_ev_id;
+            RAISE EXCEPTION 'PRP_VERIFY_FAIL: events DELETE succeeded!';
+        EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM LIKE 'PRP_VERIFY_FAIL:%' THEN RAISE; END IF;
+        END;
+    END IF;
+
+    SELECT id INTO v_rl_id FROM reward_ledger LIMIT 1;
+    IF v_rl_id IS NOT NULL THEN
+        BEGIN
+            UPDATE reward_ledger SET points_delta = points_delta WHERE id = v_rl_id;
+            RAISE EXCEPTION 'PRP_VERIFY_FAIL: reward_ledger UPDATE succeeded!';
+        EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM LIKE 'PRP_VERIFY_FAIL:%' THEN RAISE; END IF;
+        END;
+        BEGIN
+            DELETE FROM reward_ledger WHERE id = v_rl_id;
+            RAISE EXCEPTION 'PRP_VERIFY_FAIL: reward_ledger DELETE succeeded!';
+        EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM LIKE 'PRP_VERIFY_FAIL:%' THEN RAISE; END IF;
+        END;
+    END IF;
+END \$\$;
+"
+
+echo "[PRP Restore Verify] PASS: Restore integrity, alembic_version, core tables, and Event + RewardLedger immutability triggers (catalog + negative DML) verified."

@@ -245,7 +245,10 @@ def create_image_attachment(
         for row in existing_rows:
             row.is_primary = False
 
-    clean_filename = os.path.basename((filename or "").strip())[:255] or None
+    import re
+    from sqlalchemy import event as sa_event
+
+    clean_filename = re.split(r"[/\\]", (filename or "").strip())[-1][:255] or None
     att = MediaAttachment(
         id=media_id,
         space_id=space_id,
@@ -263,27 +266,35 @@ def create_image_attachment(
         is_primary=should_be_primary,
         uploaded_by=actor_id,
     )
-    session.add(att)
-    session.flush()
+    try:
+        session.add(att)
+        session.flush()
 
-    emit_event(
-        session=session,
-        space_id=space_id,
-        actor_id=actor_id,
-        event_type="MEDIA_UPLOADED",
-        payload={
-            "media_id": str(att.id),
-            "target_type": target_kind,
-            "target_id": str(target_id),
-            "item_id": str(item_id) if item_id else None,
-            "container_id": str(container_id) if container_id else None,
-            "recipe_id": str(recipe_id) if recipe_id else None,
-            "byte_size": att.byte_size,
-            "width": width,
-            "height": height,
-            "original_filename": clean_filename,
-        },
-    )
+        emit_event(
+            session=session,
+            space_id=space_id,
+            actor_id=actor_id,
+            event_type="MEDIA_UPLOADED",
+            payload={
+                "media_id": str(att.id),
+                "target_type": target_kind,
+                "target_id": str(target_id),
+                "item_id": str(item_id) if item_id else None,
+                "container_id": str(container_id) if container_id else None,
+                "recipe_id": str(recipe_id) if recipe_id else None,
+                "byte_size": att.byte_size,
+                "width": width,
+                "height": height,
+                "has_original_filename": bool(clean_filename),
+            },
+        )
+    except Exception:
+        for rel in (main_relpath, thumb_relpath):
+            try:
+                backend.delete(rel)
+            except Exception:
+                pass
+        raise
     return att
 
 
@@ -382,12 +393,44 @@ def delete_media_attachment(
     )
 
     backend = storage or get_storage_backend()
-    try:
-        backend.delete(main_rel)
-        if thumb_rel:
-            backend.delete(thumb_rel)
-    except (OSError, StoragePathError):
-        pass
+    schedule_post_commit_storage_delete(session, backend, [main_rel, thumb_rel])
+
+
+def schedule_post_commit_storage_delete(
+    session: Session,
+    backend: StorageBackend,
+    relpaths: Iterable[str | None],
+) -> None:
+    """
+    Defers physical storage file deletion until AFTER `session.commit()` succeeds (`DISC-012`),
+    preventing dangling DB rows if a transaction rolls back.
+    """
+    from sqlalchemy import event as sa_event
+
+    paths = [p for p in relpaths if p]
+    if not paths:
+        return
+
+    pending: list[tuple[StorageBackend, str]] = session.info.setdefault("pending_storage_deletes", [])
+    for p in paths:
+        pending.append((backend, p))
+
+    if not session.info.get("_storage_delete_hooks_installed"):
+        session.info["_storage_delete_hooks_installed"] = True
+
+        def _on_after_commit(sess: Session) -> None:
+            items = sess.info.pop("pending_storage_deletes", [])
+            for b, rel in items:
+                try:
+                    b.delete(rel)
+                except (OSError, StoragePathError):
+                    pass
+
+        def _on_after_rollback(sess: Session) -> None:
+            sess.info.pop("pending_storage_deletes", None)
+
+        sa_event.listen(session, "after_commit", _on_after_commit)
+        sa_event.listen(session, "after_rollback", _on_after_rollback)
 
 
 def build_primary_media_maps(

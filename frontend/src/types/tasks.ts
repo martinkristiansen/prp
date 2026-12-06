@@ -137,6 +137,7 @@ export interface TaskContextFilter {
 
 export interface TaskCompletePayload {
   member_id?: string;
+  beneficiary_profile_id?: string | null;
   actual_minutes?: number;
   completion_notes?: string;
   update_estimate?: boolean;

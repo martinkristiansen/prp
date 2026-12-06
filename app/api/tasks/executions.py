@@ -435,7 +435,6 @@ def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
         .order_by(MemberProfile.created_at.asc(), MemberProfile.id.asc())
     ).scalars().all()
     prof_by_id = {p.id: p for p in profiles}
-    prof_by_mem_id = {p.membership_id: p for p in profiles if p.membership_id is not None}
 
     member_summaries: list[MemberRewardBalanceOut] = []
     for prof in profiles:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import select
+from sqlalchemy import inspect as sa_inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.events import Event
@@ -151,6 +151,15 @@ def create_membership_with_identity(
     ).scalar_one_or_none()
 
     if profile is None:
+        if membership.original_profile_id is not None:
+            # BUG-011: Preserve intentional unlink/erasure — do not recreate a duplicate MemberProfile
+            orig = session.execute(
+                select(MemberProfile).where(
+                    MemberProfile.id == membership.original_profile_id,
+                    MemberProfile.space_id == space_id,
+                )
+            ).scalar_one_or_none()
+            return account, membership, orig
         fallback_label = "Owner" if role_name == "OWNER" else ("Viewer" if role_name == "VIEWER" else "Member")
         resolved_name = (display_name or "").strip()[:100] or derive_default_display_name(
             email or (account.email if account else None), fallback=fallback_label
@@ -194,22 +203,60 @@ def set_user_account_status(
     session: Session,
     user_account_id: uuid.UUID,
     new_status: str,
+    enforce_last_owner: bool = False,
 ) -> UserAccount:
     """
     Transitions a `UserAccount` between `ACTIVE` and `SUSPENDED` (`PPL-025`, `OD-14`).
     Erased accounts cannot be reactivated.
+    When `enforce_last_owner=True`, blocks suspending the sole active OWNER of any Space (`BUG-006`).
+    Emergency operator suspension (`enforce_last_owner=False`, default) remains reversible while
+    `count_effective_active_owners` excludes suspended accounts from last-OWNER counts.
     """
+    from app.core.authorization import count_effective_active_owners
+
     normalized = (new_status or "").strip().upper()
     if normalized not in ("ACTIVE", "SUSPENDED"):
         raise ValueError("new_status must be 'ACTIVE' or 'SUSPENDED'")
 
-    account = session.execute(
-        select(UserAccount).where(UserAccount.id == user_account_id)
-    ).scalar_one_or_none()
+    bind = session.get_bind()
+    is_pg = bind is not None and bind.dialect.name == "postgresql"
+
+    acct_stmt = select(UserAccount).where(UserAccount.id == user_account_id)
+    if is_pg:
+        acct_stmt = acct_stmt.with_for_update()
+    account = session.execute(acct_stmt).scalar_one_or_none()
     if account is None:
         raise LookupError(f"UserAccount '{user_account_id}' not found")
     if account.status == "ERASED":
         raise ValueError("Cannot change status of an ERASED UserAccount")
+
+    if enforce_last_owner and normalized == "SUSPENDED" and account.status == "ACTIVE":
+        memberships = session.execute(
+            select(SpaceMembership)
+            .where(
+                SpaceMembership.user_account_id == account.id,
+                SpaceMembership.status == "ACTIVE",
+            )
+            .order_by(SpaceMembership.space_id.asc(), SpaceMembership.id.asc())
+        ).scalars().all()
+
+        space_ids = sorted({m.space_id for m in memberships})
+        for sid in space_ids:
+            s_stmt = select(Space).where(Space.id == sid)
+            if is_pg:
+                s_stmt = s_stmt.with_for_update()
+            session.execute(s_stmt).scalar_one_or_none()
+
+        for mem in memberships:
+            role = session.execute(
+                select(Role).where(Role.id == mem.role_id, Role.space_id == mem.space_id)
+            ).scalar_one_or_none()
+            if role is not None and role.name == "OWNER":
+                if count_effective_active_owners(session, mem.space_id) <= 1:
+                    raise RuntimeError(
+                        "Cannot suspend UserAccount while it is the sole active OWNER of a Space. "
+                        "Transfer ownership or promote another OWNER first."
+                    )
 
     account.status = normalized
     account.updated_at = datetime.now(timezone.utc)
@@ -217,11 +264,119 @@ def set_user_account_status(
     return account
 
 
+def _audit_pre_011_legacy_users(session: Session, existing_tables: set[str]) -> dict:
+    """
+    Pre-011 raw-SQL audit mode (`RISK-003`): audits legacy `users` schema before
+    `user_accounts`/`space_memberships`/`member_profiles` tables exist.
+    """
+    spaces_rows = session.execute(text("SELECT id, name FROM spaces")).mappings().all()
+    roles_rows = session.execute(text("SELECT id, space_id, name FROM roles")).mappings().all()
+    users_rows = session.execute(
+        text("SELECT id, space_id, role_id, subject_id, email FROM users")
+    ).mappings().all()
+
+    role_by_id = {str(r["id"]): r for r in roles_rows}
+    user_by_id = {str(u["id"]): u for u in users_rows}
+
+    null_subject_users: list[dict] = []
+    cross_space_roles: list[dict] = []
+    synthetic_emails: list[dict] = []
+    emails_by_subject: dict[str, set[str]] = {}
+
+    for u in users_rows:
+        uid = str(u["id"])
+        u_space = str(u["space_id"])
+        subj = (u["subject_id"] or "").strip()
+        email = (u["email"] or "").strip()
+        if not subj:
+            null_subject_users.append({"user_id": uid, "space_id": u_space})
+        elif email:
+            emails_by_subject.setdefault(subj, set()).add(email.lower())
+        if email.lower().endswith("@prp.local"):
+            synthetic_emails.append({"user_id": uid})
+
+        r = role_by_id.get(str(u["role_id"]))
+        if r is None or str(r["space_id"]) != u_space:
+            cross_space_roles.append(
+                {
+                    "user_id": uid,
+                    "user_space_id": u_space,
+                    "role_id": str(u["role_id"]),
+                    "role_space_id": str(r["space_id"]) if r else None,
+                }
+            )
+
+    divergent_emails = [
+        {"subject_id": subj, "email_count": len(emails)}
+        for subj, emails in emails_by_subject.items()
+        if len(emails) > 1
+    ]
+
+    cross_space_domain_refs: list[dict] = []
+    if "events" in existing_tables:
+        for ev in session.execute(text("SELECT id, space_id, actor_id FROM events")).mappings().all():
+            target = user_by_id.get(str(ev["actor_id"]))
+            if target is None or str(target["space_id"]) != str(ev["space_id"]):
+                cross_space_domain_refs.append(
+                    {"table": "events", "id": str(ev["id"]), "field": "actor_id"}
+                )
+    if "reward_ledger" in existing_tables:
+        rl_cols = {c["name"] for c in sa_inspect(session.get_bind()).get_columns("reward_ledger")}
+        if "member_id" in rl_cols:
+            for rl in session.execute(
+                text("SELECT id, space_id, member_id FROM reward_ledger WHERE member_id IS NOT NULL")
+            ).mappings().all():
+                target = user_by_id.get(str(rl["member_id"]))
+                if target is None or str(target["space_id"]) != str(rl["space_id"]):
+                    cross_space_domain_refs.append(
+                        {"table": "reward_ledger", "id": str(rl["id"]), "field": "member_id"}
+                    )
+
+    spaces_missing_owner: list[dict] = []
+    for sp in spaces_rows:
+        sp_id = str(sp["id"])
+        owner_role_ids = {
+            str(r["id"]) for r in roles_rows if str(r["space_id"]) == sp_id and r["name"] == "OWNER"
+        }
+        has_valid_owner = any(
+            str(u["space_id"]) == sp_id
+            and str(u["role_id"]) in owner_role_ids
+            and bool((u["subject_id"] or "").strip())
+            for u in users_rows
+        )
+        if not has_valid_owner:
+            spaces_missing_owner.append({"space_id": sp_id, "space_name": sp["name"]})
+
+    blocking_count = (
+        len(null_subject_users)
+        + len(cross_space_roles)
+        + len(cross_space_domain_refs)
+        + len(spaces_missing_owner)
+    )
+    return {
+        "schema_mode": "pre_011_legacy",
+        "total_spaces": len(spaces_rows),
+        "total_users": len(users_rows),
+        "blocking_count": blocking_count,
+        "has_blocking_anomalies": blocking_count > 0,
+        "null_subject_users": null_subject_users,
+        "cross_space_roles": cross_space_roles,
+        "cross_space_domain_refs": cross_space_domain_refs,
+        "spaces_missing_owner": spaces_missing_owner,
+        "divergent_emails": divergent_emails,
+        "synthetic_prp_local_emails": synthetic_emails,
+    }
+
+
 def audit_legacy_identities(session: Session) -> dict:
     """
-    Read-only identity & Space FK integrity audit (`PPL-010`, updated post-`PPL-061`).
-    Validates `UserAccount`, `SpaceMembership`, `MemberProfile`, and Space-scoped domain references.
+    Read-only identity & Space FK integrity audit (`PPL-010`, updated post-`PPL-061` & `RISK-003`).
+    Supports both pre-`011` legacy `users` databases (raw SQL) and canonical post-`015` databases.
     """
+    existing_tables = set(sa_inspect(session.get_bind()).get_table_names())
+    if "users" in existing_tables and "user_accounts" not in existing_tables:
+        return _audit_pre_011_legacy_users(session, existing_tables)
+
     spaces = session.execute(select(Space)).scalars().all()
     roles = session.execute(select(Role)).scalars().all()
     accounts = session.execute(select(UserAccount)).scalars().all()
@@ -323,6 +478,7 @@ def audit_legacy_identities(session: Session) -> dict:
     )
 
     return {
+        "schema_mode": "canonical",
         "total_spaces": len(spaces),
         "total_users": len(memberships),
         "blocking_count": blocking_count,

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.authorization import authorize_space_access
+from app.core.module_registry import ModuleDisabledError, abort_module_disabled
 from app.database import get_db_session
 from app.schemas.procurement import (
     CompleteTripRequest,
@@ -147,6 +148,9 @@ def complete_trip(space_id: uuid.UUID):
         )
         session.commit()
         return jsonify(out.model_dump(mode="json")), 200
+    except ModuleDisabledError as exc:
+        session.rollback()
+        abort_module_disabled(exc.space_id, exc.module_key)
     except (ProcurementNotFoundError, InventoryNotFoundError) as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 404
@@ -186,6 +190,9 @@ def receive_procurement(space_id: uuid.UUID, item_id: uuid.UUID):
         )
         session.commit()
         return jsonify(out.model_dump(mode="json")), 200
+    except ModuleDisabledError as exc:
+        session.rollback()
+        abort_module_disabled(exc.space_id, exc.module_key)
     except (ProcurementNotFoundError, InventoryNotFoundError) as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 404

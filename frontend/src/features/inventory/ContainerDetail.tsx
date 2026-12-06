@@ -54,6 +54,8 @@ interface ContainerDetailProps {
   onDragEndEntity?: () => void;
   onDropMove?: (payload: DragPayload, targetContainerId: string | null) => void;
   members?: MemberRewardBalance[];
+  actorDisplayNames?: Record<string, string | null>;
+  tasksEnabled?: boolean;
   taskRefreshTrigger?: number;
   onTaskActivity?: () => void | Promise<void>;
   onNavigateToTasks?: (filter: TaskContextFilter) => void;
@@ -83,6 +85,8 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
   onDragEndEntity,
   onDropMove,
   members = [],
+  actorDisplayNames,
+  tasksEnabled = true,
   taskRefreshTrigger = 0,
   onTaskActivity,
   onNavigateToTasks,
@@ -567,20 +571,24 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         </div>
       </div>
 
-      <div ref={tasksSectionRef}>
-        <ContainerTasksSection
-          spaceId={spaceId}
-          container={container}
-          selectedItem={selectedItemObj}
-          allContainers={allContainers}
-          members={members}
-          refreshTrigger={taskRefreshTrigger}
-          onShowToast={onShowToast}
-          onTaskActivity={onTaskActivity ?? (() => onRefresh(container.id))}
-          onNavigateToTasks={onNavigateToTasks}
-          onLinkedTaskCountsChange={handleLinkedTaskCountsChange}
-        />
-      </div>
+      {tasksEnabled && (
+        <div ref={tasksSectionRef}>
+          <ContainerTasksSection
+            spaceId={spaceId}
+            container={container}
+            selectedItem={selectedItemObj}
+            allContainers={allContainers}
+            members={members}
+            actorDisplayNames={actorDisplayNames}
+            canWrite={canWrite}
+            refreshTrigger={taskRefreshTrigger}
+            onShowToast={onShowToast}
+            onTaskActivity={onTaskActivity ?? (() => onRefresh(container.id))}
+            onNavigateToTasks={onNavigateToTasks}
+            onLinkedTaskCountsChange={handleLinkedTaskCountsChange}
+          />
+        </div>
+      )}
 
       <AddContainerModal
         isOpen={isAddContainerOpen}

@@ -3,11 +3,18 @@
  * Note: Identity headers (such as Remote-User) are strictly managed by the
  * authenticating reverse proxy / server and must never be injected by the client.
  */
-export function getHeaders(): HeadersInit {
-  return {
-    'Content-Type': 'application/json',
+export function getHeaders(includeJsonContentType = true): HeadersInit {
+  const headers: Record<string, string> = {
     'X-Requested-With': 'XMLHttpRequest',
   };
+  if (includeJsonContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return headers;
+}
+
+export function encodePathSegment(value: string): string {
+  return encodeURIComponent(value);
 }
 
 /**
@@ -42,10 +49,11 @@ export async function requestJson<T>(
   options: RequestInit,
   defaultErrorMessage: string
 ): Promise<T> {
+  const hasJsonBody = options.body !== undefined && options.body !== null && !(options.body instanceof FormData);
   const response = await fetch(url, {
     ...options,
     headers: {
-      ...getHeaders(),
+      ...getHeaders(hasJsonBody),
       ...(options.headers || {}),
     },
   });
@@ -54,7 +62,15 @@ export async function requestJson<T>(
     throw new Error(await parseErrorMessage(response, defaultErrorMessage));
   }
 
-  return response.json();
+  if (response.status === 204 || response.status === 205) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
 }
 
 /**

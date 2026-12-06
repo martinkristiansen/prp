@@ -4,9 +4,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from dateutil.rrule import rrulestr
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.models.identity import Space
 from app.models.tasks import RecurrenceRule, TaskDefinition, TaskFollowUpRule, TaskInstance
 from app.services.event_service import emit_event
 from app.services.tasks.common import TaskCycleValidationError, TaskNotFoundError, ensure_utc
@@ -78,6 +79,13 @@ def add_follow_up_rule(
     if not target_def:
         raise TaskNotFoundError(f"Target TaskDefinition '{target_task_def_id}' not found in space '{space_id}'")
 
+    # RISK-001: Lock Space row on PG before DAG cycle DFS to prevent concurrent A->B / B->A cycles
+    space_stmt = select(Space.id).where(Space.id == space_id)
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        space_stmt = space_stmt.with_for_update()
+    session.execute(space_stmt).scalar_one_or_none()
+
     validate_followup_dag(session, space_id, source_task_def_id, target_task_def_id)
 
     rule = TaskFollowUpRule(
@@ -136,7 +144,19 @@ def promote_due_scheduled_instances(
     for inst in scheduled:
         avail = ensure_utc(inst.available_at)
         if avail is not None and avail <= now_utc:
-            inst.status = "OPEN"
+            # RISK-001: Atomic conditional update prevents resurrecting concurrently DONE/SKIPPED tasks
+            res = session.execute(
+                update(TaskInstance)
+                .where(
+                    TaskInstance.id == inst.id,
+                    TaskInstance.space_id == space_id,
+                    TaskInstance.status == "SCHEDULED",
+                )
+                .values(status="OPEN")
+            )
+            if res.rowcount != 1:
+                continue
+            session.refresh(inst)
             promoted.append(inst)
             if actor_id is not None:
                 emit_event(
@@ -175,12 +195,19 @@ def compute_next_recurrence_due_at(
         if not rule.rrule_string:
             return None
         anchor = ensure_utc(previous_due_at) or comp_utc
-        # Build rrule anchored at scheduled due date (or completed_at if first run)
-        rrule_obj = rrulestr(rule.rrule_string, dtstart=anchor.replace(tzinfo=None))
-        next_naive = rrule_obj.after(anchor.replace(tzinfo=None), inc=False)
-        if next_naive is None:
-            return None
-        return next_naive.replace(tzinfo=timezone.utc)
+        raw_rule = rule.rrule_string.strip()
+        # DISC-007: Support both UTC-aware (UNTIL=...Z) and naive RFC 5545 RRULE strings without 500 ValueError
+        try:
+            rrule_obj = rrulestr(raw_rule, dtstart=anchor)
+            next_dt = rrule_obj.after(anchor, inc=False)
+            return ensure_utc(next_dt)
+        except ValueError:
+            anchor_naive = anchor.replace(tzinfo=None)
+            rrule_obj = rrulestr(raw_rule, dtstart=anchor_naive)
+            next_naive = rrule_obj.after(anchor_naive, inc=False)
+            if next_naive is None:
+                return None
+            return next_naive.replace(tzinfo=timezone.utc)
     return None
 
 

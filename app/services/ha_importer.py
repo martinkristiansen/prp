@@ -48,7 +48,7 @@ def get_ha_trusted_endpoints() -> set[str]:
     raw = os.getenv("PRP_HA_TRUSTED_ENDPOINTS", "")
     endpoints = {e.strip().lower() for e in raw.split(",") if e.strip()}
     is_testing = os.getenv("TESTING") == "true"
-    app_env = os.getenv("APP_ENV", "development").lower()
+    app_env = os.getenv("APP_ENV", os.getenv("FLASK_ENV", "development")).lower()
     if is_testing or app_env == "development":
         endpoints.update({"ha.local", "homeassistant.local"})
     return endpoints
@@ -79,7 +79,7 @@ def validate_ha_destination_ip(hostname: str, ip: ipaddress.IPv4Address | ipaddr
     time to prevent DNS rebinding TOCTOU attacks.
     """
     is_testing = os.getenv("TESTING") == "true"
-    app_env = os.getenv("APP_ENV", "development").lower()
+    app_env = os.getenv("APP_ENV", os.getenv("FLASK_ENV", "development")).lower()
     is_dev = app_env in ("development", "dev")
     allow_private = os.getenv("PRP_ALLOW_PRIVATE_HA", "0").lower() in ("1", "true", "yes")
 
@@ -96,11 +96,24 @@ def validate_ha_destination_ip(hostname: str, ip: ipaddress.IPv4Address | ipaddr
             else:
                 msg = f"Access to loopback address '{hostname}' ({ip}) is forbidden."
             raise HomeAssistantValidationError(msg)
+        return
+    if ip.is_reserved:
+        if not is_trusted_ha_endpoint(hostname, ip):
+            raise HomeAssistantValidationError(f"Access to reserved address '{ip}' is forbidden.")
+        return
     if ip.is_private:
         if not (allow_private or is_testing or is_dev or is_trusted_ha_endpoint(hostname, ip)):
             raise HomeAssistantValidationError(
                 f"Access to private network address '{hostname}' ({ip}) is forbidden by default. "
                 "Add to PRP_HA_TRUSTED_ENDPOINTS or set PRP_ALLOW_PRIVATE_HA=1 to allow."
+            )
+        return
+    # RISK-002: Block non-global addresses such as RFC 6598 CGNAT (100.64.0.0/10, e.g. Tailscale / cloud metadata)
+    if not ip.is_global:
+        if not is_trusted_ha_endpoint(hostname, ip):
+            raise HomeAssistantValidationError(
+                f"Access to non-global network address '{hostname}' ({ip}) is forbidden. "
+                "Add explicitly to PRP_HA_TRUSTED_ENDPOINTS if intended."
             )
 
 
@@ -193,7 +206,8 @@ def validate_ha_url(ha_url: str) -> str:
                 validate_ha_destination_ip(hostname, resolved_ip)
 
     port_str = f":{parsed.port}" if parsed.port else ""
-    return f"{scheme}://{parsed.hostname}{port_str}"
+    host_out = f"[{parsed.hostname}]" if parsed.hostname and ":" in parsed.hostname else parsed.hostname
+    return f"{scheme}://{host_out}{port_str}"
 
 
 import urllib3.connection
@@ -273,11 +287,22 @@ class SafeHTTPSConnection(urllib3.connection.HTTPSConnection):
         )
 
 
+class SafeHTTPConnectionPool(urllib3.connectionpool.HTTPConnectionPool):
+    ConnectionCls = SafeHTTPConnection
+
+
+class SafeHTTPSConnectionPool(urllib3.connectionpool.HTTPSConnectionPool):
+    ConnectionCls = SafeHTTPSConnection
+
+
 class SafeHAPoolManager(urllib3.poolmanager.PoolManager):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.pool_classes_by_scheme["http"].ConnectionCls = SafeHTTPConnection
-        self.pool_classes_by_scheme["https"].ConnectionCls = SafeHTTPSConnection
+        # RISK-002: Assign isolated pool subclasses without mutating global urllib3 classes
+        self.pool_classes_by_scheme = {
+            "http": SafeHTTPConnectionPool,
+            "https": SafeHTTPSConnectionPool,
+        }
 
 
 class SafeHAAdapter(HTTPAdapter):
@@ -285,9 +310,50 @@ class SafeHAAdapter(HTTPAdapter):
         self.poolmanager = SafeHAPoolManager(num_pools=connections, maxsize=maxsize, block=block, **pool_kwargs)
 
 
+MAX_HA_RESPONSE_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap (RISK-002)
+
+
+def _read_bounded_response_text(res: Any, max_bytes: int = MAX_HA_RESPONSE_BYTES) -> str:
+    """Reads an HTTP response body with a strict upper bound to prevent OOM DoS."""
+    raw_content = getattr(res, "_content", None)
+    if isinstance(raw_content, (bytes, bytearray)):
+        if len(raw_content) > max_bytes:
+            raise HomeAssistantImportError("Home Assistant response exceeded maximum allowed size.")
+        return raw_content.decode("utf-8", errors="replace")
+
+    iter_content = getattr(res, "iter_content", None)
+    if callable(iter_content):
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            for chunk in iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                if isinstance(chunk, str):
+                    chunk = chunk.encode("utf-8")
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HomeAssistantImportError("Home Assistant response exceeded maximum allowed size.")
+                chunks.append(chunk)
+            if chunks:
+                return b"".join(chunks).decode("utf-8", errors="replace")
+        except HomeAssistantImportError:
+            raise
+        except Exception:
+            pass
+
+    text_val = getattr(res, "text", None)
+    if isinstance(text_val, str):
+        if len(text_val.encode("utf-8", errors="replace")) > max_bytes:
+            raise HomeAssistantImportError("Home Assistant response exceeded maximum allowed size.")
+        return text_val
+    return ""
+
+
 def get_safe_ha_session() -> requests.Session:
-    """Returns a requests.Session configured with DNS-rebinding-safe connection adapters."""
+    """Returns a requests.Session configured with DNS-rebinding-safe connection adapters and trust_env=False."""
     session = requests.Session()
+    session.trust_env = False  # RISK-002: Prevent HTTP_PROXY/HTTPS_PROXY bypass of destination IP checks
     adapter = SafeHAAdapter()
     session.mount("http://", adapter)
     session.mount("https://", adapter)
@@ -396,7 +462,10 @@ def fetch_ha_config(ha_url: str, ha_token: str, timeout: int = 10) -> dict[str, 
             raise HomeAssistantImportError("Forbidden: Insufficient permissions for Home Assistant API.")
         res.raise_for_status()
         try:
-            data = res.json()
+            bounded_text = _read_bounded_response_text(res)
+            data = json.loads(bounded_text) if bounded_text else res.json()
+        except HomeAssistantImportError:
+            raise
         except Exception as e:
             raise HomeAssistantImportError(f"Malformed response from Home Assistant /api/config: invalid JSON: {e}") from None
         if not isinstance(data, dict):
@@ -447,7 +516,10 @@ def fetch_ha_areas_and_devices(ha_url: str, ha_token: str, timeout: int = 15) ->
             logger.warning("Home Assistant /api/template returned 404. Falling back to /api/states.")
         elif tpl_res.ok or tpl_res.status_code == 200:
             try:
-                data = json.loads(tpl_res.text)
+                bounded_text = _read_bounded_response_text(tpl_res)
+                data = json.loads(bounded_text)
+            except HomeAssistantImportError:
+                raise
             except Exception as e:
                 raise HomeAssistantImportError(
                     f"Malformed response from Home Assistant /api/template: invalid JSON: {e}"
@@ -485,7 +557,10 @@ def fetch_ha_areas_and_devices(ha_url: str, ha_token: str, timeout: int = 15) ->
             raise HomeAssistantImportError("Forbidden: Insufficient permissions for Home Assistant API.")
         states_res.raise_for_status()
         try:
-            states = states_res.json()
+            bounded_text = _read_bounded_response_text(states_res)
+            states = json.loads(bounded_text) if bounded_text else states_res.json()
+        except HomeAssistantImportError:
+            raise
         except Exception as e:
             raise HomeAssistantImportError(
                 f"Malformed response from Home Assistant /api/states: invalid JSON: {e}"

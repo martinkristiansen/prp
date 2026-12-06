@@ -5,6 +5,7 @@ Revises: 014_ledger_triggers_relink
 Create Date: 2026-12-06 12:20:00.000000
 
 """
+import os
 from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
@@ -368,6 +369,33 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    if os.getenv("PRP_ALLOW_UNSAFE_DOWNGRADE") != "1":
+        non_active_accounts = bind.execute(
+            sa.text("SELECT COUNT(*) FROM user_accounts WHERE status <> 'ACTIVE'")
+        ).scalar_one()
+        revoked_memberships = bind.execute(
+            sa.text("SELECT COUNT(*) FROM space_memberships WHERE status <> 'ACTIVE' AND user_account_id IS NOT NULL")
+        ).scalar_one()
+        provider_count = bind.execute(
+            sa.text("SELECT COUNT(DISTINCT identity_provider) FROM user_accounts")
+        ).scalar_one()
+        passive_rewards = bind.execute(
+            sa.text(
+                """
+                SELECT COUNT(*)
+                FROM reward_ledger rl
+                LEFT JOIN member_profiles mp ON mp.id = rl.member_profile_id
+                WHERE mp.membership_id IS NULL
+                """
+            )
+        ).scalar_one()
+        if non_active_accounts > 0 or revoked_memberships > 0 or provider_count > 1 or passive_rewards > 0:
+            raise RuntimeError(
+                "Refusing lossy downgrade of 015_drop_legacy_users: database contains "
+                f"non_active_accounts={non_active_accounts}, revoked_memberships={revoked_memberships}, "
+                f"identity_providers={provider_count}, passive_rewards={passive_rewards}. "
+                "Restore from a pre-upgrade backup instead, or set PRP_ALLOW_UNSAFE_DOWNGRADE=1 to override."
+            )
     dialect = bind.dialect.name
     is_sqlite = dialect == "sqlite"
     insp = sa.inspect(bind)

@@ -27,6 +27,12 @@ def _resolve_auth_mode() -> tuple[str, bool]:
             "Production authentication requires stable provider-issued subject identifiers."
         )
 
+    if is_production and os.getenv("PRP_ALLOW_LEGACY_UUID_AUTH", "0").lower() in ("1", "true", "yes"):
+        raise RuntimeError(
+            f"FATAL SECURITY REFUSAL: PRP_ALLOW_LEGACY_UUID_AUTH is strictly forbidden in '{app_env}' environment. "
+            "Production authentication requires stable provider-issued subject identifiers."
+        )
+
     if configured_mode == "development" and not is_production:
         return "development", is_production
     return "proxy", is_production
@@ -55,7 +61,13 @@ def _resolve_membership_for_account(
         SpaceMembership.status == "ACTIVE",
     )
     if space_id is not None:
-        stmt = stmt.order_by((SpaceMembership.space_id == space_id).desc())
+        stmt = stmt.order_by(
+            (SpaceMembership.space_id == space_id).desc(),
+            SpaceMembership.created_at.asc(),
+            SpaceMembership.id.asc(),
+        )
+    else:
+        stmt = stmt.order_by(SpaceMembership.created_at.asc(), SpaceMembership.id.asc())
     membership = session.execute(stmt).scalars().first()
     if membership is None:
         return None
@@ -94,9 +106,11 @@ def _resolve_by_uuid(
     session: Session,
     target_uuid: uuid.UUID,
     space_id: uuid.UUID | None = None,
+    provider: str | None = None,
 ) -> tuple[UserAccount | None, SpaceMembership | None]:
     """
-    Resolves a UUID sent in Remote-User/Remote-Subject against `space_memberships.id`.
+    Non-production compatibility helper resolving a UUID sent in Remote-User against `space_memberships.id`.
+    Strictly enforces `UserAccount.identity_provider == provider` when `provider` is supplied (`BUG-005`).
     """
     membership = session.execute(
         select(SpaceMembership).where(SpaceMembership.id == target_uuid)
@@ -110,9 +124,14 @@ def _resolve_by_uuid(
         account = session.execute(
             select(UserAccount).where(UserAccount.id == membership.user_account_id)
         ).scalar_one_or_none()
-        if account is not None:
-            _enforce_account_status(account)
-            g.current_account = account
+        if account is None:
+            return None, None
+        if provider is not None and account.identity_provider != provider:
+            return None, None
+        _enforce_account_status(account)
+        g.current_account = account
+    elif provider is not None:
+        return None, None
 
     # If caller asked for a different space, check if this account has an ACTIVE membership there
     if space_id is not None and membership.space_id != space_id and account is not None:
@@ -131,6 +150,29 @@ def _resolve_by_uuid(
 
     g.current_membership = membership
     return account, membership
+
+
+def _resolve_unique_account_by_email(
+    session: Session,
+    provider: str,
+    email_str: str,
+) -> UserAccount | None:
+    """
+    Non-production legacy email lookup strictly scoped to `identity_provider` (`BUG-005`).
+    Refuses ambiguous matches when more than one account shares the same email.
+    """
+    matches = session.execute(
+        select(UserAccount).where(
+            UserAccount.identity_provider == provider,
+            UserAccount.email == email_str,
+        )
+    ).scalars().all()
+    if len(matches) != 1:
+        return None
+    acct = matches[0]
+    _enforce_account_status(acct)
+    g.current_account = acct
+    return acct
 
 
 def get_current_account(session: Session) -> UserAccount | None:
@@ -182,6 +224,64 @@ def get_current_account(session: Session) -> UserAccount | None:
         _enforce_account_status(acct)
         g.current_account = acct
     return acct
+
+
+def require_current_account(session: Session) -> UserAccount:
+    """
+    Authenticates the caller as an `ACTIVE` `UserAccount` without requiring any Space membership (`BUG-012`).
+    - In production: resolves strictly via `(identity_provider, subject_id)`.
+    - In non-production: supports dev fallback and provider-scoped legacy `Remote-User` UUID/unique-email compat.
+    """
+    auth_mode, is_production = _resolve_auth_mode()
+    provider = get_configured_identity_provider(auth_mode)
+
+    acct = get_current_account(session)
+    if acct is not None:
+        return acct
+
+    if not is_production:
+        if auth_mode == "development":
+            remote_user = (request.headers.get("Remote-User") or "").strip()
+            if remote_user:
+                try:
+                    target_uuid = uuid.UUID(remote_user)
+                    acct_u, _ = _resolve_by_uuid(session, target_uuid, provider=provider)
+                    if acct_u is not None:
+                        return acct_u
+                except ValueError:
+                    pass
+                if "@" in remote_user:
+                    acct_e = _resolve_unique_account_by_email(session, provider, remote_user)
+                    if acct_e is not None:
+                        return acct_e
+                abort(make_response(jsonify({"error": f"Unauthorized: User '{remote_user}' not found"}), 401))
+
+            dev_mem = _find_dev_fallback_membership(session)
+            if dev_mem is not None and dev_mem.user_account is not None:
+                _enforce_account_status(dev_mem.user_account)
+                g.current_account = dev_mem.user_account
+                return dev_mem.user_account
+        else:
+            # Non-production proxy mode (proxy secret already verified by get_current_account)
+            remote_subject = (request.headers.get("Remote-Subject") or request.headers.get("X-Authentik-Uid") or "").strip()
+            remote_user = (request.headers.get("Remote-User") or request.headers.get("X-Authentik-Username") or "").strip()
+            if not remote_subject and remote_user:
+                allow_legacy_uuid = os.getenv("PRP_ALLOW_LEGACY_UUID_AUTH", "1").lower() in ("1", "true", "yes")
+                if allow_legacy_uuid:
+                    try:
+                        target_uuid = uuid.UUID(remote_user)
+                        acct_u, _ = _resolve_by_uuid(session, target_uuid, provider=provider)
+                        if acct_u is not None:
+                            return acct_u
+                    except ValueError:
+                        pass
+                allow_legacy_email = os.getenv("PRP_ALLOW_LEGACY_EMAIL_AUTH", "1").lower() in ("1", "true", "yes")
+                if allow_legacy_email and "@" in remote_user:
+                    acct_e = _resolve_unique_account_by_email(session, provider, remote_user)
+                    if acct_e is not None:
+                        return acct_e
+
+    abort(make_response(jsonify({"error": "Unauthorized: Account not recognized"}), 401))
 
 
 def _find_dev_fallback_membership(
@@ -254,10 +354,10 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Sp
         remote_user = request.headers.get("Remote-User")
         if remote_user:
             remote_user_str = remote_user.strip()
-            # 1. Try UUID lookup (SpaceMembership.id)
+            # 1. Try UUID lookup (SpaceMembership.id, scoped to provider)
             try:
                 target_uuid = uuid.UUID(remote_user_str)
-                _acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id)
+                _acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id, provider=provider)
                 if mem is not None:
                     return mem
             except ValueError:
@@ -268,10 +368,8 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Sp
             if mem is not None:
                 return mem
 
-            # 3. Try email lookup (dev mode only)
-            acct_by_email = session.execute(
-                select(UserAccount).where(UserAccount.email == remote_user_str)
-            ).scalars().first()
+            # 3. Try email lookup (dev mode only, provider-scoped and unambiguous)
+            acct_by_email = _resolve_unique_account_by_email(session, provider, remote_user_str)
             if acct_by_email is not None:
                 mem = _resolve_membership_for_account(session, acct_by_email, space_id=space_id)
                 if mem is not None:
@@ -283,6 +381,7 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Sp
         dev_mem = _find_dev_fallback_membership(session, space_id=space_id)
         if dev_mem is not None:
             if dev_mem.user_account is not None:
+                _enforce_account_status(dev_mem.user_account)
                 g.current_account = dev_mem.user_account
             g.current_membership = dev_mem
             return dev_mem
@@ -305,24 +404,17 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Sp
                      "Stable identity mapping requires Remote-Subject, X-Authentik-Uid, or Remote-User."
         }), 401))
 
-    # Case A: An explicit stable subject was provided via Remote-Subject
+    # Case A: An explicit stable subject was provided via Remote-Subject (NEVER falls back to UUID or email — BUG-005)
     if remote_subject:
         subj_str = remote_subject.strip()
         acct, mem = _resolve_by_subject(session, provider, subj_str, space_id=space_id)
-
-        if mem is None and acct is None:
-            try:
-                target_uuid = uuid.UUID(subj_str)
-                acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id)
-            except ValueError:
-                pass
 
         if mem is None:
             if acct is not None and space_id is not None:
                 abort(make_response(jsonify({"error": "Space not found"}), 404))
             abort(make_response(jsonify({
                 "error": "Unauthorized: User not recognized (Subject identifier not recognized). "
-                         "Silent fallback to email is strictly forbidden."
+                         "Silent fallback to email is strictly forbidden; internal UUID fallback is disabled."
             }), 401))
 
         return mem
@@ -333,20 +425,20 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Sp
 
         acct, mem = _resolve_by_subject(session, provider, remote_user_str, space_id=space_id)
 
-        if mem is None and acct is None:
-            try:
-                target_uuid = uuid.UUID(remote_user_str)
-                acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id)
-            except ValueError:
-                pass
+        # Non-production compatibility fallbacks ONLY (strictly forbidden in production — BUG-005, DEC-006)
+        if mem is None and acct is None and not is_production:
+            allow_legacy_uuid = os.getenv("PRP_ALLOW_LEGACY_UUID_AUTH", "1").lower() in ("1", "true", "yes")
+            if allow_legacy_uuid:
+                try:
+                    target_uuid = uuid.UUID(remote_user_str)
+                    acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id, provider=provider)
+                except ValueError:
+                    pass
 
-        # Backward-compatible email lookup (strictly non-production only)
         if mem is None and acct is None and "@" in remote_user_str:
             allow_legacy_email = (not is_production) and os.getenv("PRP_ALLOW_LEGACY_EMAIL_AUTH", "1").lower() in ("1", "true", "yes")
             if allow_legacy_email:
-                acct_by_email = session.execute(
-                    select(UserAccount).where(UserAccount.email == remote_user_str)
-                ).scalars().first()
+                acct_by_email = _resolve_unique_account_by_email(session, provider, remote_user_str)
                 if acct_by_email is not None:
                     acct = acct_by_email
                     mem = _resolve_membership_for_account(session, acct_by_email, space_id=space_id)
@@ -356,7 +448,7 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Sp
                 abort(make_response(jsonify({"error": "Space not found"}), 404))
             abort(make_response(jsonify({
                 "error": "Unauthorized: User not recognized (Subject identifier not recognized). "
-                         "Silent fallback to email is strictly forbidden."
+                         "Silent fallback to email is strictly forbidden; internal UUID fallback is disabled."
             }), 401))
 
         return mem
@@ -368,7 +460,11 @@ def get_actor_id(session: Session | None = None, space_id: uuid.UUID | None = No
     """
     Retrieves the verified actor `SpaceMembership.id` for the current request context.
     """
-    if hasattr(g, "current_user") and g.current_user is not None:
+    if (
+        hasattr(g, "current_user")
+        and g.current_user is not None
+        and (space_id is None or g.current_user.space_id == space_id)
+    ):
         return g.current_user.id
 
     if session is None:

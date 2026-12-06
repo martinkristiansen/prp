@@ -30,8 +30,10 @@ from sqlalchemy.orm import Session
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.models import Space, Role, SpaceMembership, UserAccount
+from app.core.authorization import is_membership_expired, is_membership_guest
+from app.models import MemberProfile, Space, Role, SpaceMembership, UserAccount
 from app.database import transfer_space_ownership
+from app.services.identity_service import get_configured_identity_provider
 
 
 def main():
@@ -101,8 +103,9 @@ def main():
 
     engine = create_engine(db_url, echo=False)
 
-    # If dry-run, validate without committing
+    # If dry-run, validate without committing (enforce same target & provider invariants as live transfer — BUG-016)
     if args.dry_run:
+        provider = get_configured_identity_provider()
         with Session(engine) as session:
             space = session.execute(select(Space).where(Space.id == space_uuid)).scalar_one_or_none()
             if not space:
@@ -121,16 +124,20 @@ def main():
                     SpaceMembership.space_id == space.id,
                     SpaceMembership.role_id == owner_role.id,
                     SpaceMembership.status == "ACTIVE",
+                    UserAccount.identity_provider == provider,
                     UserAccount.subject_id == curr_sub,
                 )
             ).scalar_one_or_none()
 
             if not current_owner:
                 existing_owners = session.execute(
-                    select(SpaceMembership).where(
+                    select(SpaceMembership)
+                    .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+                    .where(
                         SpaceMembership.space_id == space.id,
                         SpaceMembership.role_id == owner_role.id,
                         SpaceMembership.status == "ACTIVE",
+                        UserAccount.identity_provider == provider,
                     )
                 ).scalars().all()
                 owner_subs = [m.subject_id for m in existing_owners]
@@ -140,6 +147,74 @@ def main():
                     file=sys.stderr,
                 )
                 sys.exit(1)
+
+            target_account = session.execute(
+                select(UserAccount).where(
+                    UserAccount.identity_provider == provider,
+                    UserAccount.subject_id == new_sub,
+                )
+            ).scalar_one_or_none()
+            if target_account is not None and target_account.status != "ACTIVE":
+                print(
+                    f"[PRP Ownership Security Error] Cannot transfer ownership to {target_account.status} UserAccount '{new_sub}'.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+            target_mem = session.execute(
+                select(SpaceMembership)
+                .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+                .where(
+                    SpaceMembership.space_id == space.id,
+                    UserAccount.identity_provider == provider,
+                    UserAccount.subject_id == new_sub,
+                )
+            ).scalar_one_or_none()
+            if target_mem is not None:
+                if target_mem.status != "ACTIVE":
+                    print(
+                        f"[PRP Ownership Security Error] Cannot transfer ownership to {target_mem.status} SpaceMembership '{new_sub}'.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+                linked_prof = session.execute(
+                    select(MemberProfile).where(
+                        MemberProfile.space_id == space.id,
+                        MemberProfile.membership_id == target_mem.id,
+                    )
+                ).scalar_one_or_none()
+                if is_membership_guest(target_mem, linked_prof) or is_membership_expired(target_mem, linked_prof):
+                    print(
+                        f"[PRP Ownership Security Error] Cannot transfer ownership to temporary or expired GUEST '{new_sub}'.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+                if linked_prof is not None and linked_prof.status in ("ARCHIVED", "ERASED"):
+                    print(
+                        f"[PRP Ownership Security Error] Cannot transfer ownership to membership with {linked_prof.status} profile.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+
+            if args.admin_actor_subject and args.admin_actor_subject.strip():
+                admin_sub = args.admin_actor_subject.strip()
+                admin_mem = session.execute(
+                    select(SpaceMembership)
+                    .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+                    .where(
+                        SpaceMembership.space_id == space.id,
+                        SpaceMembership.status == "ACTIVE",
+                        UserAccount.identity_provider == provider,
+                        UserAccount.subject_id == admin_sub,
+                        UserAccount.status == "ACTIVE",
+                    )
+                ).scalar_one_or_none()
+                if admin_mem is None:
+                    print(
+                        f"[PRP Ownership Security Error] admin_actor_subject '{admin_sub}' is not an active member of space '{space.id}'.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
 
             print("[PRP Ownership Dry Run] Validation successful:")
             print(f"  Space:          {space.name} ({space.id})")

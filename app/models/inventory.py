@@ -29,6 +29,7 @@ class Container(SpaceScopedMixin, Base):
     __tablename__ = "containers"
     __table_args__ = (
         UniqueConstraint("space_id", "code", name="uq_space_container_code"),
+        CheckConstraint("parent_id IS NULL OR parent_id <> id", name="ck_containers_no_self_parent"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

@@ -78,6 +78,8 @@ uploads/
 Thumbs.db
 .idea/
 .vscode/
+.obsidian/
+docs/.obsidian/
 *.swp
 *.swo
 *~

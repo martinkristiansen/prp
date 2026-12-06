@@ -5,6 +5,7 @@ import uuid
 from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.authorization import authorize_space_access
 from app.database import get_db_session
@@ -25,7 +26,11 @@ from app.services.people_service import (
     unlink_member_profile,
     update_member_profile,
 )
-from app.services.privacy_service import erase_member_profile, export_member_profile_data
+from app.services.privacy_service import (
+    AccountDeletionConflictError,
+    erase_member_profile,
+    export_member_profile_data,
+)
 
 people_bp = Blueprint("people", __name__)
 
@@ -154,9 +159,9 @@ def restore_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
 
 @people_bp.route("/api/spaces/<uuid:space_id>/people/<uuid:profile_id>/erase", methods=["POST"])
 def erase_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
-    """Irreversibly erase Space-local PII on a MemberProfile (OWNER or linked self, `PPL-042`)."""
+    """Irreversibly erase Space-local PII on a MemberProfile (OWNER or linked self, including VIEWER, `PPL-042`, `DEC-003`)."""
     session = get_db_session()
-    user, role = authorize_space_access(session, space_id, required_capability="space:write")
+    user, role = authorize_space_access(session, space_id, required_capability="space:read")
 
     target = session.execute(
         select(MemberProfile).where(
@@ -174,6 +179,9 @@ def erase_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
         out = serialize_member_profile(session, profile)
         session.commit()
         return jsonify(out.model_dump(mode="json")), 200
+    except AccountDeletionConflictError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 409
     except LookupError as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 404
@@ -231,6 +239,9 @@ def link_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
     except PeopleConflictError as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 409
+    except IntegrityError:
+        session.rollback()
+        return jsonify({"error": "Conflict: MemberProfile or SpaceMembership linking invariant violated"}), 409
     except PeopleValidationError as exc:
         session.rollback()
         return jsonify({"error": str(exc)}), 400

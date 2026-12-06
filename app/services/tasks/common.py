@@ -85,10 +85,11 @@ def _validate_space_foreign_keys(
             select(SpaceMembership.id).where(
                 SpaceMembership.id == assignee_id,
                 SpaceMembership.space_id == space_id,
+                SpaceMembership.status == "ACTIVE",
             )
         ).scalar_one_or_none()
         if not member:
-            raise TaskValidationError(f"SpaceMembership '{assignee_id}' not found in space '{space_id}'")
+            raise TaskValidationError(f"Active SpaceMembership '{assignee_id}' not found in space '{space_id}'")
 
     if resource_ids:
         existing_ids = set(
@@ -119,8 +120,14 @@ def _validate_recurrence_payload(mode: str, rrule_string: str | None, interval_d
     if mode == "FIXED":
         if not rrule_string or not rrule_string.strip():
             raise TaskValidationError("rrule_string is required when recurrence mode is FIXED")
+        raw = rrule_string.strip()
         try:
-            rrulestr(rrule_string.strip(), dtstart=datetime(2026, 1, 1, tzinfo=timezone.utc))
+            rrulestr(raw, dtstart=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        except ValueError:
+            try:
+                rrulestr(raw, dtstart=datetime(2026, 1, 1))
+            except Exception as exc:
+                raise TaskValidationError(f"Invalid RFC 5545 rrule_string '{rrule_string}': {exc}") from exc
         except Exception as exc:
             raise TaskValidationError(f"Invalid RFC 5545 rrule_string '{rrule_string}': {exc}") from exc
     elif mode == "FLOATING":
@@ -133,7 +140,11 @@ def validate_active_profile(
     space_id: uuid.UUID,
     profile_id: uuid.UUID,
 ) -> MemberProfile:
-    """Validates that `profile_id` exists in `space_id` and has effective status `ACTIVE` (`OD-21`)."""
+    """
+    Validates that `profile_id` exists in `space_id`, has effective status `ACTIVE` (`OD-21`),
+    and if linked to a `SpaceMembership`, that the membership is `ACTIVE` and unexpired (`BUG-010`).
+    """
+    from app.core.authorization import is_membership_expired
     from app.services.people_service import effective_profile_status
 
     profile = session.execute(
@@ -147,7 +158,54 @@ def validate_active_profile(
     eff = effective_profile_status(profile)
     if eff != "ACTIVE":
         raise TaskValidationError(f"MemberProfile '{profile_id}' is not active (status={eff})")
+    if profile.membership_id is not None:
+        mem = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.id == profile.membership_id,
+                SpaceMembership.space_id == space_id,
+            )
+        ).scalar_one_or_none()
+        if mem is None or mem.status != "ACTIVE":
+            raise TaskValidationError(f"Linked SpaceMembership for MemberProfile '{profile_id}' is not active")
+        if is_membership_expired(mem, profile):
+            raise TaskValidationError(f"MemberProfile '{profile_id}' guest access has expired")
     return profile
+
+
+def resolve_active_participation_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    *,
+    profile_id: uuid.UUID | None = None,
+    membership_id: uuid.UUID | None = None,
+) -> MemberProfile:
+    """
+    Normalizes either a canonical `MemberProfile.id` or a legacy `SpaceMembership.id`
+    into a validated active `MemberProfile` (`BUG-010`). Equivalent identifiers always
+    produce identical validation outcomes.
+    """
+    if profile_id is not None:
+        return validate_active_profile(session, space_id, profile_id)
+    if membership_id is not None:
+        mem = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.id == membership_id,
+                SpaceMembership.space_id == space_id,
+                SpaceMembership.status == "ACTIVE",
+            )
+        ).scalar_one_or_none()
+        if mem is None:
+            raise TaskValidationError(f"Active SpaceMembership '{membership_id}' not found in space '{space_id}'")
+        prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == space_id,
+                MemberProfile.membership_id == mem.id,
+            )
+        ).scalar_one_or_none()
+        if prof is None:
+            raise TaskValidationError(f"SpaceMembership '{membership_id}' has no linked MemberProfile in this space")
+        return validate_active_profile(session, space_id, prof.id)
+    raise TaskValidationError("Either profile_id or membership_id must be provided")
 
 
 def resolve_assignee_profile_for_definition(
@@ -159,8 +217,7 @@ def resolve_assignee_profile_for_definition(
     Resolves `(assigned_user_id, assigned_profile_id)` for a new TaskInstance (`PPL-030`, `OD-09`):
     - BOUNTY_POOL -> (None, None)
     - DIRECT -> uses `default_assignee_profile_id` (supporting passive profiles!) or falls back to `default_assignee_id`
-    - ROUND_ROBIN -> rotates across effective-ACTIVE `MemberProfile`s with `eligible_for_rotation=True`
-      (falling back to legacy non-VIEWER `User`s only when the Space has no `MemberProfile` rows yet).
+    - ROUND_ROBIN -> rotates across effective-ACTIVE `MemberProfile`s with `eligible_for_rotation=True`.
     """
     from app.services.people_service import effective_profile_status
 

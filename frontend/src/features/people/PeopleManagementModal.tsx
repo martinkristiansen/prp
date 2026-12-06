@@ -11,6 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { deleteCurrentAccount } from '../../api/auth';
 import {
   fetchSpaceMemberships,
   grantSpaceMembership,
@@ -69,6 +70,10 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
   const [guestDays, setGuestDays] = useState('7');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmEraseId, setConfirmEraseId] = useState<string | null>(null);
+  const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [eraseProfilesOnAccountDelete, setEraseProfilesOnAccountDelete] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   // OWNER-only Membership grant & revoke state
   const [grantSubjectId, setGrantSubjectId] = useState('');
@@ -447,7 +452,14 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {m.linked_profile_display_name || (isNo ? 'Uten koblet profil' : 'Unlinked membership')}
+                              {m.linked_profile_display_name ||
+                                (m.linked_profile_id
+                                  ? isNo
+                                    ? 'Tidligere medlem (Slettet)'
+                                    : 'Former member (Erased)'
+                                  : isNo
+                                  ? 'Uten koblet profil'
+                                  : 'Unlinked membership')}
                             </span>
                             <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                               {m.role_name}
@@ -669,7 +681,9 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
                           <button
                             type="button"
                             data-testid={`person-archive-${p.id}`}
-                            onClick={() => void handleArchive(p)}
+                            onClick={() =>
+                              setConfirmArchiveId(confirmArchiveId === p.id ? null : p.id)
+                            }
                             title={isNo ? 'Arkiver' : 'Archive'}
                             className="p-1.5 rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40"
                           >
@@ -687,7 +701,7 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {canManageThis && p.status !== 'ERASED' && !isSelf && (
+                        {canManageThis && p.status !== 'ERASED' && (
                           <button
                             type="button"
                             data-testid={`person-erase-${p.id}`}
@@ -700,6 +714,35 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
                         )}
                       </div>
                     </div>
+
+                    {confirmArchiveId === p.id && (
+                      <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                        <p>
+                          {isNo
+                            ? 'Arkivere denne profilen? Profilen skjules fra aktive oppgavelister, men kan gjenopprettes senere.'
+                            : 'Archive this profile? The profile is hidden from active assignments and can be restored later.'}
+                        </p>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmArchiveId(null)}
+                            className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                          >
+                            {isNo ? 'Avbryt' : 'Cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmArchiveId(null);
+                              void handleArchive(p);
+                            }}
+                            className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                          >
+                            {isNo ? 'Bekreft arkivering' : 'Confirm archive'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {confirmEraseId === p.id && (
                       <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-2">
@@ -734,6 +777,90 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
               })
             )}
           </div>
+
+          {currentUser && (
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {isNo ? 'Kontohåndtering' : 'Account lifecycle'}
+                </span>
+                <button
+                  type="button"
+                  data-testid="account-delete-toggle"
+                  onClick={() => setConfirmDeleteAccount((prev) => !prev)}
+                  className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  {isNo ? 'Slett min konto' : 'Delete my account'}
+                </button>
+              </div>
+              {confirmDeleteAccount && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-2.5">
+                  <p>
+                    {isNo
+                      ? 'Permanent sletting av brukerkontoen din tilbakekaller tilgangen din til alle rom. Hvis du er eneste eier av et rom, må eierskapet overføres først.'
+                      : 'Permanently deleting your user account revokes your access to all Spaces. If you are the sole owner of a Space, transfer ownership first.'}
+                  </p>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eraseProfilesOnAccountDelete}
+                      onChange={(e) => setEraseProfilesOnAccountDelete(e.target.checked)}
+                      className="rounded border-rose-300 text-rose-600"
+                    />
+                    <span>
+                      {isNo
+                        ? 'Slett også mine koblede husstandsprofiler permanent'
+                        : 'Also permanently erase my linked household profiles'}
+                    </span>
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAccount(false)}
+                      className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                    >
+                      {isNo ? 'Avbryt' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingAccount}
+                      data-testid="account-delete-confirm"
+                      onClick={async () => {
+                        setIsDeletingAccount(true);
+                        try {
+                          await deleteCurrentAccount(eraseProfilesOnAccountDelete);
+                          onShowToast(
+                            isNo ? 'Brukerkontoen ble slettet.' : 'User account deleted.',
+                            'success'
+                          );
+                          setConfirmDeleteAccount(false);
+                          onPeopleChanged();
+                          onClose();
+                        } catch (err: any) {
+                          onShowToast(
+                            err?.message ||
+                              (isNo ? 'Kunne ikke slette konto' : 'Could not delete account'),
+                            'error'
+                          );
+                        } finally {
+                          setIsDeletingAccount(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                    >
+                      {isDeletingAccount
+                        ? isNo
+                          ? 'Sletter...'
+                          : 'Deleting...'
+                        : isNo
+                        ? 'Bekreft sletting av konto'
+                        : 'Confirm account deletion'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
             </>
           )}
         </div>

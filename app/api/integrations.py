@@ -1,7 +1,9 @@
-import os
+import logging
 import uuid
 from flask import Blueprint, request, jsonify
 from sqlalchemy import select
+
+logger = logging.getLogger(__name__)
 from app.database import get_db_session
 from app.models.inventory import Container
 from app.core.authorization import authorize_space_access
@@ -36,15 +38,25 @@ def import_homeassistant(space_id: uuid.UUID):
     )
     require_module_enabled(space_id, "inventory", session=session)
 
-    data = request.get_json(silent=True) or {}
-
-    ha_url = data.get("ha_url") or os.getenv("HA_URL") or os.getenv("HOMEASSISTANT_URL")
-    ha_token = data.get("ha_token") or os.getenv("HA_TOKEN") or os.getenv("HOMEASSISTANT_TOKEN")
-
-    if not ha_url or not ha_token:
+    # RISK-002 / DEC-007: Strictly require explicit per-request ha_url + ha_token (zero global env-var fallback)
+    raw_body = request.get_data(cache=True, as_text=True)
+    if not raw_body or not raw_body.strip():
         return jsonify({
-            "error": "Missing Home Assistant configuration. Provide 'ha_url' and 'ha_token' in the request payload or set HA_URL and HA_TOKEN environment variables."
+            "error": "Missing Home Assistant configuration. Provide both 'ha_url' and 'ha_token' in the request payload."
         }), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON payload: expected a JSON object."}), 400
+
+    ha_url = data.get("ha_url")
+    ha_token = data.get("ha_token")
+
+    if not isinstance(ha_url, str) or not ha_url.strip() or not isinstance(ha_token, str) or not ha_token.strip():
+        return jsonify({
+            "error": "Missing Home Assistant configuration. Provide both 'ha_url' and 'ha_token' in the request payload."
+        }), 400
+    ha_url = ha_url.strip()
+    ha_token = ha_token.strip()
 
     # Determine if preview/dry-run mode is requested
     is_preview_route = request.path.endswith("/preview")
@@ -100,4 +112,5 @@ def import_homeassistant(space_id: uuid.UUID):
     except Exception as err:
         session.rollback()
         safe_msg = redact_token(str(err), ha_token)
-        return jsonify({"error": f"Import failed: {safe_msg}"}), 500
+        logger.exception("Unhandled Home Assistant import error: %s", safe_msg)
+        return jsonify({"error": "Home Assistant import failed due to an internal error"}), 500

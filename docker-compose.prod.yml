@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.6-alpine
     container_name: prp-postgres
     restart: unless-stopped
     environment:
@@ -45,6 +45,8 @@ services:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-prp}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-prp_db}
       PRP_ALLOW_SQLITE_FALLBACK: "0"
       PRP_ALLOW_LEGACY_EMAIL_AUTH: "0"
+      PRP_ALLOW_LEGACY_UUID_AUTH: "0"
+      PRP_IDENTITY_PROVIDER: ${PRP_IDENTITY_PROVIDER:-authentik-prod}
       PRP_ALLOW_REMOTE_DEV: "0"
       PRP_ALLOW_PRIVATE_HA: ${PRP_ALLOW_PRIVATE_HA:-1}
       PRP_HA_TRUSTED_ENDPOINTS: ${PRP_HA_TRUSTED_ENDPOINTS:-}
@@ -58,7 +60,7 @@ services:
       - prp_egress
 
   prp-backup:
-    image: postgres:16-alpine
+    image: postgres:16.6-alpine
     container_name: prp-backup
     restart: unless-stopped
     depends_on:

@@ -51,6 +51,7 @@ def _load_active_food_candidates(session: Session, space_id: uuid.UUID) -> list[
         session.execute(
             select(Item).where(
                 Item.space_id == space_id,
+                Item.domain == "FOOD",
                 Item.status.notin_(INACTIVE_ALERT_STATUSES),
             )
         )

@@ -4,9 +4,12 @@ from io import BytesIO
 import uuid
 
 from flask import Blueprint, jsonify, make_response, request, send_file
+from sqlalchemy import select
 
 from app.core.authorization import authorize_space_access
+from app.core.module_registry import module_for_item_domain, require_any_module_enabled, require_module_enabled
 from app.database import get_db_session
+from app.models.inventory import Item
 from app.services.media_service import (
     MediaNotFoundError,
     MediaTooLargeError,
@@ -46,6 +49,27 @@ def _send_webp_response(relpath: str):
     return resp
 
 
+def _enforce_media_target_module(
+    session,
+    space_id: uuid.UUID,
+    *,
+    item_id: uuid.UUID | None = None,
+    container_id: uuid.UUID | None = None,
+    recipe_id: uuid.UUID | None = None,
+) -> None:
+    """Enforces target domain module activation for media endpoints (DISC-006)."""
+    if recipe_id is not None:
+        require_module_enabled(space_id, "food", session=session)
+    if item_id is not None:
+        item_domain = session.execute(
+            select(Item.domain).where(Item.id == item_id, Item.space_id == space_id)
+        ).scalar_one_or_none()
+        if item_domain is not None:
+            require_module_enabled(space_id, module_for_item_domain(item_domain), session=session)
+    if container_id is not None:
+        require_any_module_enabled(space_id, ("inventory", "food"), primary_module="inventory", session=session)
+
+
 @media_bp.route("/api/spaces/<uuid:space_id>/media", methods=["POST"])
 def upload_media(space_id: uuid.UUID):
     """
@@ -64,6 +88,9 @@ def upload_media(space_id: uuid.UUID):
         item_id = _parse_optional_uuid(request.form.get("item_id"), "item_id")
         container_id = _parse_optional_uuid(request.form.get("container_id"), "container_id")
         recipe_id = _parse_optional_uuid(request.form.get("recipe_id"), "recipe_id")
+        _enforce_media_target_module(
+            session, space_id, item_id=item_id, container_id=container_id, recipe_id=recipe_id
+        )
         make_primary_raw = (request.form.get("make_primary") or "").strip().lower()
         make_primary = True if make_primary_raw in ("1", "true", "yes") else None
 
@@ -112,6 +139,10 @@ def list_media(space_id: uuid.UUID):
     except MediaValidationError as exc:
         return jsonify({"error": str(exc)}), 400
 
+    _enforce_media_target_module(
+        session, space_id, item_id=item_id, container_id=container_id, recipe_id=recipe_id
+    )
+
     rows = list_entity_media(
         session=session,
         space_id=space_id,
@@ -149,6 +180,14 @@ def mark_primary_media(space_id: uuid.UUID, media_id: uuid.UUID):
     session = get_db_session()
     authorize_space_access(session, space_id, required_capability="space:write")
     try:
+        existing = get_media_or_404(session, space_id, media_id)
+        _enforce_media_target_module(
+            session,
+            space_id,
+            item_id=existing.item_id,
+            container_id=existing.container_id,
+            recipe_id=existing.recipe_id,
+        )
         att = set_primary_media(session, space_id, media_id)
         out = to_media_out(att).model_dump(mode="json")
         session.commit()
@@ -166,6 +205,14 @@ def remove_media(space_id: uuid.UUID, media_id: uuid.UUID):
     session = get_db_session()
     user, _ = authorize_space_access(session, space_id, required_capability="space:write")
     try:
+        existing = get_media_or_404(session, space_id, media_id)
+        _enforce_media_target_module(
+            session,
+            space_id,
+            item_id=existing.item_id,
+            container_id=existing.container_id,
+            recipe_id=existing.recipe_id,
+        )
         delete_media_attachment(session, space_id, user.id, media_id)
         session.commit()
         return jsonify({"deleted": True, "id": str(media_id)}), 200

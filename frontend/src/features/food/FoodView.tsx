@@ -354,11 +354,15 @@ export const FoodView: React.FC<FoodViewProps> = ({
       }
       return;
     }
-    const found =
-      recipes.find((r) => r.id === entry.recipe_id) ||
-      (await fetchRecipe(spaceId, entry.recipe_id, entry.servings));
-    setCookingMealPlanEntryId(entry.id);
-    setCookingRecipe(found);
+    try {
+      const found =
+        recipes.find((r) => r.id === entry.recipe_id) ||
+        (await fetchRecipe(spaceId, entry.recipe_id, entry.servings));
+      setCookingMealPlanEntryId(entry.id);
+      setCookingRecipe(found);
+    } catch (err: any) {
+      onShowToast(err?.message || 'Kunne ikke laste oppskrift for måltidet', 'error');
+    }
   };
 
   const handleFefoConsume = async (group: FoodIngredientGroup) => {
