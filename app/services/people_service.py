@@ -328,7 +328,7 @@ def update_member_profile(
                 )
                 bind = session.get_bind()
                 if bind is not None and bind.dialect.name == "postgresql":
-                    mem_stmt = mem_stmt.with_for_update()
+                    mem_stmt = mem_stmt.with_for_update(of=SpaceMembership)
                 linked_mem = session.execute(mem_stmt).scalar_one_or_none()
                 if linked_mem is not None:
                     linked_mem.access_expires_at = exp
@@ -452,7 +452,7 @@ def link_member_profile(
     )
     bind = session.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
-        mem_stmt = mem_stmt.with_for_update()
+        mem_stmt = mem_stmt.with_for_update(of=SpaceMembership)
     membership = session.execute(mem_stmt).scalar_one_or_none()
     if membership is None:
         raise PeopleNotFoundError(f"SpaceMembership '{membership_id}' not found in space '{space_id}'")
@@ -568,7 +568,7 @@ def unlink_member_profile(
     )
     bind = session.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
-        mem_stmt = mem_stmt.with_for_update()
+        mem_stmt = mem_stmt.with_for_update(of=SpaceMembership)
     membership = session.execute(mem_stmt).scalar_one_or_none()
 
     now_utc = datetime.now(timezone.utc)

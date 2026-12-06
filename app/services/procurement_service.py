@@ -787,9 +787,12 @@ def receive_procurement_item(
         raise ProcurementValidationError(f"Cannot receive item with status '{row.status}'")
 
     # DISC-006 / OD-22: Enforce target domain module is enabled before receiving into inventory
-    from app.core.module_registry import module_for_item_domain, require_module_enabled
+    # Use pure service-layer check (no flask.g dependency so background threads / CLI work cleanly)
+    from app.core.module_registry import ModuleDisabledError, is_module_enabled, module_for_item_domain
 
-    require_module_enabled(space_id, module_for_item_domain(row.domain), session=session)
+    target_mod = module_for_item_domain(row.domain)
+    if not is_module_enabled(session, space_id, target_mod):
+        raise ModuleDisabledError(space_id, target_mod)
 
     if payload.container_id is not None:
         _validate_space_links(

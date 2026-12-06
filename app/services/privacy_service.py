@@ -72,7 +72,7 @@ def erase_member_profile(
             SpaceMembership.space_id == space_id,
         )
         if is_pg:
-            mem_stmt = mem_stmt.with_for_update()
+            mem_stmt = mem_stmt.with_for_update(of=SpaceMembership)
         mem = session.execute(mem_stmt).scalar_one_or_none()
         if mem is not None:
             if mem.original_profile_id is None:
