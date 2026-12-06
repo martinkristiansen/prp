@@ -30,6 +30,18 @@ def _new_session():
     return sessionmaker(autocommit=False, autoflush=False, bind=app.database.engine)()
 
 
+def _ensure_member_role(session, space_id: uuid.UUID) -> Role:
+    existing = session.execute(
+        select(Role).where(Role.space_id == space_id, Role.name == "MEMBER")
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing
+    role = Role(id=uuid.uuid4(), space_id=space_id, name="MEMBER")
+    session.add(role)
+    session.flush()
+    return role
+
+
 def test_pg_concurrent_task_completion_awards_points_once(db_session, sample_space: Space, sample_user: SpaceMembership):
     prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
     assert prof_id is not None
@@ -134,6 +146,7 @@ def test_pg_concurrent_last_owner_revocation_preserves_one_owner(
     db_session, sample_space: Space, sample_user: SpaceMembership
 ):
     """PPL-044: Two OWNERs simultaneously revoking each other must leave exactly one active OWNER."""
+    _ensure_member_role(db_session, sample_space.id)
     owner_a_mem = sample_user
     owner_b_mem = grant_space_membership(
         session=db_session,
@@ -214,6 +227,7 @@ def test_pg_concurrent_delete_account_vs_role_demotion_preserves_owner(
     )
     from app.services.privacy_service import AccountDeletionConflictError, delete_user_account
 
+    _ensure_member_role(db_session, sample_space.id)
     owner_a_mem = sample_user
     owner_b_mem = grant_space_membership(
         session=db_session,
@@ -297,6 +311,7 @@ def test_pg_concurrent_profile_link_races_serialize_cleanly(
         unlink_member_profile,
     )
 
+    _ensure_member_role(db_session, sample_space.id)
     p1 = create_member_profile(
         db_session,
         sample_space.id,
