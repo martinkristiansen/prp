@@ -18,7 +18,7 @@ from app.api.tasks.common import (
 from app.core.authorization import authorize_space_access
 from app.core.module_registry import require_module_enabled
 from app.database import get_db_session
-from app.models.identity import MemberProfile, Role, SpaceMembership, User
+from app.models.identity import MemberProfile, Role, SpaceMembership
 from app.models.tasks import RewardLedger, TaskInstance
 from app.schemas.tasks import (
     KCSCompletionUpdates,
@@ -82,20 +82,28 @@ def list_task_instances(space_id: uuid.UUID | None = None):
     elif view == "bounty_pool":
         stmt = stmt.where(
             TaskInstance.status.in_(["OPEN", "IN_PROGRESS", "SNOOZED"]),
-            TaskInstance.assigned_to.is_(None),
+            TaskInstance.assigned_profile_id.is_(None),
         )
     elif view in ("history", "completed"):
         stmt = stmt.where(TaskInstance.status.in_(["DONE", "SKIPPED"]))
 
     if assigned_to_param:
+        from app.services.identity_service import get_linked_profile_id_for_membership
+
         if assigned_to_param.lower() == "me":
-            stmt = stmt.where(TaskInstance.assigned_to == user.id)
+            my_pid = get_linked_profile_id_for_membership(session, target_space_id, user.id)
+            if my_pid is not None:
+                stmt = stmt.where(TaskInstance.assigned_profile_id == my_pid)
+            else:
+                stmt = stmt.where(TaskInstance.id.is_(None))
         else:
             try:
                 assignee_uuid = uuid.UUID(assigned_to_param)
             except ValueError:
                 return jsonify({"error": "Invalid assigned_to UUID"}), 400
-            stmt = stmt.where(TaskInstance.assigned_to == assignee_uuid)
+            linked_pid = get_linked_profile_id_for_membership(session, target_space_id, assignee_uuid)
+            target_pid = linked_pid or assignee_uuid
+            stmt = stmt.where(TaskInstance.assigned_profile_id == target_pid)
 
     stmt = stmt.order_by(TaskInstance.available_at.asc(), TaskInstance.created_at.desc())
     instances = session.execute(stmt).scalars().all()
@@ -430,12 +438,8 @@ def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
     prof_by_mem_id = {p.membership_id: p for p in profiles if p.membership_id is not None}
 
     member_summaries: list[MemberRewardBalanceOut] = []
-    covered_user_ids: set[uuid.UUID] = set()
-
     for prof in profiles:
         eff = effective_profile_status(prof)
-        if prof.membership_id is not None:
-            covered_user_ids.add(prof.membership_id)
         if eff != "ACTIVE":
             continue
         mem = mem_by_id.get(prof.membership_id) if prof.membership_id is not None else None
@@ -453,27 +457,6 @@ def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
             )
         )
 
-    # Read-only fallback for legacy test fixtures that inserted User rows without MemberProfile
-    legacy_users = session.execute(
-        select(User).where(User.space_id == target_space_id).order_by(User.id.asc())
-    ).scalars().all()
-    users_by_id = {u.id: u for u in legacy_users}
-    for u in legacy_users:
-        if u.id in covered_user_ids or u.id in mem_by_id:
-            continue
-        r_name = role_name_by_id.get(u.role_id)
-        member_summaries.append(
-            MemberRewardBalanceOut(
-                member_id=u.id,
-                profile_id=None,
-                display_name=derive_default_display_name(u.email, fallback=r_name or "Member"),
-                profile_kind="RESIDENT",
-                is_linked=True,
-                role_name=r_name,
-                balance=get_member_reward_balance(session, target_space_id, u.id),
-            )
-        )
-
     recent_entries = session.execute(
         select(RewardLedger)
         .where(RewardLedger.space_id == target_space_id)
@@ -483,22 +466,16 @@ def rewards_summary_endpoint(space_id: uuid.UUID | None = None):
 
     recent_out: list[RewardLedgerOut] = []
     for entry in recent_entries:
+        p = prof_by_id.get(entry.member_profile_id)
         display_name: str | None = None
-        if entry.member_profile_id is not None and entry.member_profile_id in prof_by_id:
-            p = prof_by_id[entry.member_profile_id]
+        if p is not None:
             display_name = None if p.status == "ERASED" else p.display_name
-        elif entry.member_id is not None and entry.member_id in prof_by_mem_id:
-            p = prof_by_mem_id[entry.member_id]
-            display_name = None if p.status == "ERASED" else p.display_name
-        elif entry.member_id is not None and entry.member_id in users_by_id:
-            u = users_by_id[entry.member_id]
-            display_name = derive_default_display_name(u.email, fallback="Member")
 
         recent_out.append(
             RewardLedgerOut(
                 id=entry.id,
                 space_id=entry.space_id,
-                member_id=entry.member_id,
+                member_id=p.membership_id if p is not None else None,
                 member_profile_id=entry.member_profile_id,
                 member_display_name=display_name,
                 instance_id=entry.instance_id,
@@ -551,26 +528,19 @@ def rewards_redeem_endpoint(space_id: uuid.UUID | None = None):
         )
         session.commit()
 
-        if entry.member_profile_id is not None:
-            new_balance = get_profile_reward_balance(session, target_space_id, entry.member_profile_id)
-            prof = session.execute(
-                select(MemberProfile).where(
-                    MemberProfile.id == entry.member_profile_id,
-                    MemberProfile.space_id == target_space_id,
-                )
-            ).scalar_one_or_none()
-            display_name = prof.display_name if (prof and prof.status != "ERASED") else None
-        else:
-            new_balance = get_member_reward_balance(session, target_space_id, entry.member_id)  # type: ignore[arg-type]
-            member = session.execute(
-                select(User).where(User.id == entry.member_id, User.space_id == target_space_id)
-            ).scalar_one_or_none()
-            display_name = derive_default_display_name(member.email) if member else None
+        new_balance = get_profile_reward_balance(session, target_space_id, entry.member_profile_id)
+        prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.id == entry.member_profile_id,
+                MemberProfile.space_id == target_space_id,
+            )
+        ).scalar_one_or_none()
+        display_name = prof.display_name if (prof and prof.status != "ERASED") else None
 
         ledger_out = RewardLedgerOut(
             id=entry.id,
             space_id=entry.space_id,
-            member_id=entry.member_id,
+            member_id=prof.membership_id if prof is not None else None,
             member_profile_id=entry.member_profile_id,
             member_display_name=display_name,
             instance_id=entry.instance_id,

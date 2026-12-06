@@ -171,7 +171,10 @@ class ItemTemplate(SpaceScopedMixin, TimestampMixin, Base):
     preferred_container_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("containers.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("space_memberships.id", name="fk_item_templates_created_by_membership", ondelete="RESTRICT"),
+        nullable=True,
+    )
 
     preferred_container: Mapped["Container | None"] = relationship("Container", foreign_keys=[preferred_container_id])
 

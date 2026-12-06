@@ -81,7 +81,9 @@ from app.models import (
     Base,
     Space,
     Role,
-    User,
+    SpaceMembership,
+    UserAccount,
+    MemberProfile,
     Container,
     Item,
     Event,
@@ -303,25 +305,29 @@ os.environ["PRP_AUTH_MODE"] = "proxy"
 
 
 @pytest.fixture
-def sample_user(db_session: Session, sample_space: Space) -> User:
+def sample_user(db_session: Session, sample_space: Space) -> SpaceMembership:
     """
-    Creates a sample Role and User inside sample_space.
+    Creates a sample OWNER Role, UserAccount, SpaceMembership, and MemberProfile inside sample_space.
     """
+    from app.services.identity_service import create_membership_with_identity
+
     role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="OWNER")
-    user = User(
-        id=uuid.uuid4(),
+    db_session.add(role)
+    db_session.flush()
+    _acct, membership, _prof = create_membership_with_identity(
+        session=db_session,
         space_id=sample_space.id,
         role_id=role.id,
         subject_id="sub-testuser",
-        email="testuser@example.com"
+        email="testuser@example.com",
+        display_name="Testuser",
     )
-    db_session.add_all([role, user])
     db_session.commit()
-    return user
+    return membership
 
 
 @pytest.fixture
-def auth_headers(sample_user: User) -> dict[str, str]:
+def auth_headers(sample_user: SpaceMembership) -> dict[str, str]:
     """
     Returns headers for authenticating as sample_user via verified proxy headers.
     """

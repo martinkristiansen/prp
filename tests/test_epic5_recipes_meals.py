@@ -21,8 +21,9 @@ from app.models import (
     Space,
     TaskDefinition,
     TaskInstance,
-    User,
+    SpaceMembership,
 )
+from tests.helpers import create_test_member
 from app.services.unit_service import convert_quantity
 
 
@@ -577,21 +578,20 @@ def test_epic5_space_isolation_and_viewer_rbac(
     db_session.add_all([viewer_role, other_owner_role])
     db_session.flush()
 
-    viewer = User(
-        id=uuid.uuid4(),
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-epic5-viewer",
         email="epic5-viewer@example.com",
     )
-    other_owner = User(
-        id=uuid.uuid4(),
+    other_owner = create_test_member(
+        db_session,
         space_id=other_space.id,
         role_id=other_owner_role.id,
         subject_id="sub-epic5-other-owner",
         email="epic5-other@example.com",
     )
-    db_session.add_all([viewer, other_owner])
     db_session.commit()
 
     rec = client.post(

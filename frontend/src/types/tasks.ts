@@ -75,7 +75,9 @@ export interface TaskDefinition {
   knowledge_content: KnowledgeContent;
   default_assignment_mode: AssignmentMode;
   default_assignee_id?: string | null;
+  default_assignee_profile_id?: string | null;
   last_assigned_member_id?: string | null;
+  last_assigned_profile_id?: string | null;
   is_archived: boolean;
   created_at: string;
   updated_at: string;

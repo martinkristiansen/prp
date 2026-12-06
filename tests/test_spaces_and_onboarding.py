@@ -5,10 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from flask.testing import FlaskClient
 
-from app.models import Space, Role, User, Container, Item, TaskDefinition, Recipe, Event
+from app.models import Space, Role, SpaceMembership, Container, Item, TaskDefinition, Recipe, Event
+from tests.helpers import create_test_member
 
 
-def test_spaces_endpoints_require_proxy_secret(client: FlaskClient, sample_user: User):
+def test_spaces_endpoints_require_proxy_secret(client: FlaskClient, sample_user: SpaceMembership):
     """GET and POST /api/spaces fail closed with 401 without valid X-PRP-Proxy-Secret."""
     res_get = client.get("/api/spaces")
     assert res_get.status_code == 401
@@ -25,22 +26,23 @@ def test_list_spaces_enforces_strict_membership_isolation(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     """GET /api/spaces returns only Spaces where caller has membership and never leaks other users' Spaces."""
     other_space = Space(id=uuid.uuid4(), name="Secret Neighbor Space")
     other_role = Role(id=uuid.uuid4(), space_id=other_space.id, name="OWNER")
-    other_user = User(
-        id=uuid.uuid4(),
+    db_session.add(other_space)
+    db_session.flush()
+    db_session.add(other_role)
+    db_session.flush()
+    other_user = create_test_member(
+        db_session,
         space_id=other_space.id,
         role_id=other_role.id,
         subject_id="sub-neighbor",
         email="neighbor@example.com",
     )
-    db_session.add(other_space)
-    db_session.flush()
-    db_session.add_all([other_role, other_user])
     db_session.commit()
 
     res = client.get(f"/api/spaces?space_id={sample_space.id}", headers=auth_headers)
@@ -58,7 +60,7 @@ def test_create_empty_space_and_start_from_scratch_flow(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     """POST /api/spaces creates a 100% clean empty Space with append-only event and works immediately."""
@@ -123,16 +125,17 @@ def test_create_empty_space_and_start_from_scratch_flow(
     # Verify another user is still blocked with 404 on the newly created Space
     outsider_space = Space(id=uuid.uuid4(), name="Outsider Space")
     outsider_role = Role(id=uuid.uuid4(), space_id=outsider_space.id, name="OWNER")
-    outsider = User(
-        id=uuid.uuid4(),
+    db_session.add(outsider_space)
+    db_session.flush()
+    db_session.add(outsider_role)
+    db_session.flush()
+    outsider = create_test_member(
+        db_session,
         space_id=outsider_space.id,
         role_id=outsider_role.id,
         subject_id="sub-outsider",
         email="outsider@example.com",
     )
-    db_session.add(outsider_space)
-    db_session.flush()
-    db_session.add_all([outsider_role, outsider])
     db_session.commit()
 
     outsider_headers = {
@@ -167,14 +170,15 @@ def test_create_space_validation_and_viewer_rbac(
     assert bad_long.status_code == 400
 
     viewer_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
-    viewer = User(
-        id=uuid.uuid4(),
+    db_session.add(viewer_role)
+    db_session.flush()
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-viewer-space",
         email="viewer-space@example.com",
     )
-    db_session.add_all([viewer_role, viewer])
     db_session.commit()
 
     viewer_headers = {
@@ -203,16 +207,18 @@ def test_development_mode_spaces_fallback(
     default_sid = uuid.UUID("11111111-1111-1111-1111-111111111111")
     sp = Space(id=default_sid, name="Default Dev Space")
     owner_role = Role(id=uuid.uuid4(), space_id=default_sid, name="OWNER")
-    dev_user = User(
-        id=uuid.uuid4(),
+    db_session.add(sp)
+    db_session.flush()
+    db_session.add(owner_role)
+    db_session.flush()
+    create_test_member(
+        db_session,
         space_id=default_sid,
         role_id=owner_role.id,
         subject_id="dev-owner",
         email="dev@prp.local",
+        identity_provider="dev-local",
     )
-    db_session.add(sp)
-    db_session.flush()
-    db_session.add_all([owner_role, dev_user])
     db_session.commit()
 
     res_list = client.get("/api/spaces")

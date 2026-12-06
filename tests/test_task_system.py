@@ -22,8 +22,10 @@ from app.models import (
     TaskFollowUpRule,
     TaskInstance,
     TaskResourceRequirement,
-    User,
+    SpaceMembership,
 )
+from app.services.identity_service import get_linked_profile_id_for_membership
+from tests.helpers import create_test_member
 from app.services.task_seed_service import (
     HOUSEHOLD_FOLLOWUP_RULES,
     HOUSEHOLD_TASK_CATALOG,
@@ -84,7 +86,7 @@ def test_alembic_upgrade_and_downgrade_task_migration(tmp_path, monkeypatch):
 def test_task_models_crud_and_reward_ledger_immutability(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     """Verify CRUD across all 6 task/reward models and append-only protection on RewardLedger."""
     container = Container(
@@ -149,11 +151,13 @@ def test_task_models_crud_and_reward_ledger_immutability(
         delay_minutes=30,
         due_window_minutes=60,
     )
+    sample_prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
+    assert sample_prof_id is not None
     inst = TaskInstance(
         id=uuid.uuid4(),
         space_id=sample_space.id,
         task_def_id=td_a.id,
-        assigned_to=sample_user.id,
+        assigned_profile_id=sample_prof_id,
         status="OPEN",
     )
     db_session.add_all([req, rec, follow, inst])
@@ -162,7 +166,7 @@ def test_task_models_crud_and_reward_ledger_immutability(
     ledger = RewardLedger(
         id=uuid.uuid4(),
         space_id=sample_space.id,
-        member_id=sample_user.id,
+        member_profile_id=sample_prof_id,
         instance_id=inst.id,
         points_delta=15,
         reason="Test reward",
@@ -197,7 +201,7 @@ def test_task_models_crud_and_reward_ledger_immutability(
 def test_floating_vs_fixed_recurrence_engine(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     """Verify FLOATING calculates next due_at from completed_at, while FIXED uses scheduled due_at + RRULE."""
     t_start = datetime(2026, 11, 1, 10, 0, tzinfo=timezone.utc)
@@ -259,7 +263,7 @@ def test_floating_vs_fixed_recurrence_engine(
 def test_laundry_3_stage_chain_promotion_and_deadline_bonus(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     """
     Verify complete laundry chain:
@@ -276,12 +280,15 @@ def test_laundry_3_stage_chain_promotion_and_deadline_bonus(
         )
     ).scalar_one()
 
+    sample_prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
+    assert sample_prof_id is not None
+
     t0 = datetime(2026, 11, 10, 10, 0, tzinfo=timezone.utc)
     inst1 = TaskInstance(
         id=uuid.uuid4(),
         space_id=sample_space.id,
         task_def_id=wash_def.id,
-        assigned_to=sample_user.id,
+        assigned_profile_id=sample_prof_id,
         status="OPEN",
         available_at=t0,
     )
@@ -302,7 +309,7 @@ def test_laundry_3_stage_chain_promotion_and_deadline_bonus(
 
     hang_inst = res1["spawned_follow_ups"][0]
     assert hang_inst.status == "SCHEDULED"
-    assert hang_inst.assigned_to == sample_user.id
+    assert hang_inst.assigned_profile_id == sample_prof_id
     assert hang_inst.parent_instance_id == inst1.id
     assert hang_inst.chain_root_id == inst1.id
     assert hang_inst.available_at.replace(tzinfo=timezone.utc) == t0 + timedelta(minutes=120)
@@ -338,7 +345,7 @@ def test_laundry_3_stage_chain_promotion_and_deadline_bonus(
 
     fold_inst = res2["spawned_follow_ups"][0]
     assert fold_inst.status == "SCHEDULED"
-    assert fold_inst.assigned_to is None  # BOUNTY_POOL
+    assert fold_inst.assigned_profile_id is None  # BOUNTY_POOL
     assert fold_inst.parent_instance_id == hang_inst.id
     assert fold_inst.chain_root_id == inst1.id
     assert fold_inst.available_at.replace(tzinfo=timezone.utc) == t_hang_done + timedelta(minutes=1440)
@@ -354,7 +361,7 @@ def test_laundry_3_stage_chain_promotion_and_deadline_bonus(
 def test_dag_cycle_detection_rejects_cycles(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     """Verify DFS DAG check rejects A -> A and A -> B -> C -> A."""
     td_a, _ = create_quick_task(db_session, sample_space.id, sample_user.id, "Node A", create_immediate_instance=False)
@@ -377,7 +384,7 @@ def test_dag_cycle_detection_rejects_cycles(
 def test_skip_breaks_chain_and_snooze_preserves_instance(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     """Verify SKIPPED gives 0 points, spawns next recurrence, and breaks follow-ups; SNOOZED moves due_at without duplicating."""
     t0 = datetime(2026, 11, 5, 9, 0, tzinfo=timezone.utc)
@@ -440,7 +447,7 @@ def test_skip_breaks_chain_and_snooze_preserves_instance(
 def test_round_robin_and_consumable_inventory_deduction(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     """
     Verify:
@@ -452,15 +459,15 @@ def test_round_robin_and_consumable_inventory_deduction(
     db_session.add(member_role)
     db_session.flush()
 
-    member2 = User(
-        id=uuid.uuid4(),
+    member2 = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=member_role.id,
         subject_id="sub-member-2",
         email="member2@example.com",
     )
     loc = Container(id=uuid.uuid4(), space_id=sample_space.id, name="Bod", container_type="LOCATION")
-    db_session.add_all([member2, loc])
+    db_session.add(loc)
     db_session.flush()
 
     pods = Item(
@@ -499,20 +506,25 @@ def test_round_robin_and_consumable_inventory_deduction(
             ],
         },
     )
+    p1 = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
+    p2 = get_linked_profile_id_for_membership(db_session, sample_space.id, member2.id)
+    assert p1 is not None and p2 is not None
+
     assert inst1 is not None
-    first_assignee = inst1.assigned_to
-    assert first_assignee in {sample_user.id, member2.id}
+    first_assignee_prof = inst1.assigned_profile_id
+    assert first_assignee_prof in {p1, p2}
 
     res = complete_task_instance(
         session=db_session,
         space_id=sample_space.id,
         instance_id=inst1.id,
-        member_id=first_assignee,
+        actor_id=sample_user.id,
+        beneficiary_profile_id=first_assignee_prof,
     )
     inst2 = res["next_recurrence_instance"]
     assert inst2 is not None
-    assert inst2.assigned_to in {sample_user.id, member2.id}
-    assert inst2.assigned_to != first_assignee
+    assert inst2.assigned_profile_id in {p1, p2}
+    assert inst2.assigned_profile_id != first_assignee_prof
 
     # Check inventory auto-deduction
     db_session.refresh(pods)
@@ -538,7 +550,7 @@ def test_api_end_to_end_task_lifecycle_and_kcs_enrichment(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict,
 ):
     """End-to-end HTTP lifecycle: quick capture -> complete w/ KCS -> chained scheduled -> promote -> claim -> redeem."""
@@ -671,7 +683,7 @@ def test_task_space_isolation_and_rbac_enforcement(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict,
 ):
     """Verify cross-space access returns 404 and VIEWER role is rejected with 403 on write endpoints."""
@@ -680,14 +692,13 @@ def test_task_space_isolation_and_rbac_enforcement(
     db_session.add_all([other_space, viewer_role])
     db_session.flush()
 
-    viewer_user = User(
-        id=uuid.uuid4(),
+    viewer_user = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-viewer",
         email="viewer@example.com",
     )
-    db_session.add(viewer_user)
     db_session.commit()
 
     # Cross-space access rejected with 404
@@ -715,7 +726,7 @@ def test_seed_household_tasks_is_idempotent(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict,
 ):
     """Running seed_household_tasks multiple times creates exactly 23 definitions and 10 follow-up rules with zero duplicates."""
@@ -750,7 +761,7 @@ def test_parallel_dryer_chain_and_http_snooze_skip_trigger_endpoints(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict,
 ):
     """
@@ -851,7 +862,7 @@ def test_task_events_enriched_and_filterable_by_container_and_asset(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict,
 ):
     """Verify enriched task events match both item_id (asset_id) and container_id filters on /events."""

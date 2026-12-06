@@ -33,7 +33,7 @@ def bootstrap_production_database(
     - Never grants ownership based on an unverified email address alone.
     - Idempotent: Never mutates existing spaces, roles, users, or data on re-run.
     """
-    from app.models import Base, Space, Role, User
+    from app.models import Base, Space, Role, SpaceMembership, UserAccount
 
     # Fail closed: Ownership must NEVER be granted based on email alone in production.
     resolved_subject = (admin_subject or os.getenv("INITIAL_ADMIN_SUBJECT") or "").strip()
@@ -122,67 +122,74 @@ def bootstrap_production_database(
 
         owner_role = role_map["OWNER"]
 
-        # 3. Securely and idempotently verify Space OWNER
+        # 3. Securely and idempotently verify Space OWNER (via SpaceMembership + UserAccount)
         existing_owners = session.execute(
-            select(User).where(User.space_id == space.id, User.role_id == owner_role.id)
+            select(SpaceMembership).where(
+                SpaceMembership.space_id == space.id,
+                SpaceMembership.role_id == owner_role.id,
+                SpaceMembership.status == "ACTIVE",
+            )
         ).scalars().all()
 
-        matching_owner = next((u for u in existing_owners if u.subject_id == resolved_subject), None)
+        matching_owner = next((m for m in existing_owners if m.subject_id == resolved_subject), None)
 
         if existing_owners and not matching_owner:
-            existing_sub = existing_owners[0].subject_id or existing_owners[0].email
+            existing_sub = existing_owners[0].subject_id or existing_owners[0].email or str(existing_owners[0].id)
             raise RuntimeError(
                 f"FATAL SECURITY REFUSAL: Space '{space.id}' already has an OWNER with subject identifier '{existing_sub}'. "
                 f"Repeat bootstrap cannot create a new OWNER or reassign ownership with a conflicting subject identifier ('{resolved_subject}'). "
                 "Ownership changes require an explicit, audited administrative process."
             )
 
+        from app.core.module_registry import seed_default_space_modules
+        from app.services.identity_service import create_membership_with_identity
+
         created_user = False
         if matching_owner:
-            owner_user = matching_owner
+            owner_membership = matching_owner
         else:
-            # Check if user with resolved_subject already exists in this space
-            existing_user = session.execute(
-                select(User).where(User.space_id == space.id, User.subject_id == resolved_subject)
+            existing_mem = session.execute(
+                select(SpaceMembership)
+                .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+                .where(
+                    SpaceMembership.space_id == space.id,
+                    UserAccount.subject_id == resolved_subject,
+                )
             ).scalar_one_or_none()
 
-            if existing_user:
-                existing_user.role_id = owner_role.id
-                owner_user = existing_user
+            if existing_mem is not None:
+                existing_mem.role_id = owner_role.id
+                existing_mem.status = "ACTIVE"
+                existing_mem.revoked_at = None
+                owner_membership = existing_mem
+                session.flush()
             else:
-                owner_user = User(
-                    id=uuid.uuid4(),
+                _, owner_membership, _ = create_membership_with_identity(
+                    session=session,
                     space_id=space.id,
                     role_id=owner_role.id,
                     subject_id=resolved_subject,
                     email=resolved_email,
                 )
-                session.add(owner_user)
-                session.flush()
                 created_user = True
 
-            # Emit immutable audit event via approved emit_event() with strict allowlist payload
             from app.schemas.events import SpaceOwnershipInitializedPayload
             from app.services.event_service import emit_event
 
             init_payload = SpaceOwnershipInitializedPayload(
                 space_id=str(space.id),
                 space_name=space.name,
-                owner_user_id=str(owner_user.id),
+                owner_user_id=str(owner_membership.id),
                 initial_bootstrap=True,
             ).model_dump(exclude_none=True)
             emit_event(
                 session=session,
                 space_id=space.id,
-                actor_id=owner_user.id,
+                actor_id=owner_membership.id,
                 event_type="SPACE_OWNERSHIP_INITIALIZED",
                 payload=init_payload,
             )
 
-        from app.core.module_registry import seed_default_space_modules
-        from app.services.identity_service import ensure_identity_records_for_user
-
-        ensure_identity_records_for_user(session, owner_user)
         seed_default_space_modules(session, space.id)
 
         session.commit()
@@ -191,9 +198,10 @@ def bootstrap_production_database(
             "status": "bootstrapped",
             "space_id": str(space.id),
             "space_name": space.name,
-            "owner_user_id": str(owner_user.id),
-            "owner_subject_id": owner_user.subject_id,
-            "owner_email": owner_user.email,
+            "owner_user_id": str(owner_membership.id),
+            "owner_membership_id": str(owner_membership.id),
+            "owner_subject_id": owner_membership.subject_id,
+            "owner_email": owner_membership.email or resolved_email,
             "created_new_owner": created_user,
         }
 
@@ -216,9 +224,10 @@ def transfer_space_ownership(
     - Atomically demotes the current owner to MEMBER and promotes/creates the new OWNER.
     - Emits an immutable audit event 'SPACE_OWNERSHIP_TRANSFERRED' into the events log.
     """
-    from app.models import Space, Role, User
+    from app.models import Space, Role, SpaceMembership, UserAccount
     from app.schemas.events import SpaceOwnershipTransferredPayload
     from app.services.event_service import emit_event
+    from app.services.identity_service import create_membership_with_identity
 
     curr_sub = (current_owner_subject or "").strip()
     new_sub = (new_owner_subject or "").strip()
@@ -249,42 +258,47 @@ def transfer_space_ownership(
 
         # Verify current owner
         existing_owners = session.execute(
-            select(User).where(User.space_id == space.id, User.role_id == owner_role.id)
+            select(SpaceMembership).where(
+                SpaceMembership.space_id == space.id,
+                SpaceMembership.role_id == owner_role.id,
+                SpaceMembership.status == "ACTIVE",
+            )
         ).scalars().all()
 
-        current_owner = next((u for u in existing_owners if u.subject_id == curr_sub), None)
+        current_owner = next((m for m in existing_owners if m.subject_id == curr_sub), None)
         if not current_owner:
-            owner_subs = [u.subject_id for u in existing_owners if u.subject_id]
+            owner_subs = [m.subject_id for m in existing_owners if m.subject_id]
             raise RuntimeError(
                 f"FATAL SECURITY REFUSAL: Provided current owner subject '{curr_sub}' does not match "
                 f"the active owner of space '{space.id}' (active owner(s): {owner_subs})."
             )
 
-        # Find or create new owner user
+        # Find or create new owner membership
         new_owner = session.execute(
-            select(User).where(User.space_id == space.id, User.subject_id == new_sub)
+            select(SpaceMembership)
+            .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+            .where(
+                SpaceMembership.space_id == space.id,
+                UserAccount.subject_id == new_sub,
+            )
         ).scalar_one_or_none()
 
-        if new_owner:
+        if new_owner is not None:
             new_owner.role_id = owner_role.id
+            new_owner.status = "ACTIVE"
+            new_owner.revoked_at = None
         else:
-            new_owner = User(
-                id=uuid.uuid4(),
+            _, new_owner, _ = create_membership_with_identity(
+                session=session,
                 space_id=space.id,
                 role_id=owner_role.id,
                 subject_id=new_sub,
-                email=new_owner_email or f"{new_sub}@prp.local",
+                email=new_owner_email,
             )
-            session.add(new_owner)
-            session.flush()
 
         # Demote current owner to MEMBER
         current_owner.role_id = member_role.id
         session.flush()
-
-        from app.services.identity_service import ensure_identity_records_for_user
-        ensure_identity_records_for_user(session, current_owner)
-        ensure_identity_records_for_user(session, new_owner)
 
         # Emit immutable audit event via approved emit_event() with strict allowlist payload
         transfer_payload = SpaceOwnershipTransferredPayload(
@@ -464,7 +478,7 @@ def bootstrap_database(
             space_name=space_name or "Primary Workshop",
         )
 
-    from app.models import Base, Space, Role, User, Container, Item
+    from app.models import Base, Space, Role, SpaceMembership, Container, Item
     Base.metadata.create_all(engine)
     _ensure_dev_sqlite_columns(engine)
 
@@ -571,28 +585,26 @@ def bootstrap_database(
 
         owner_role = role_map["OWNER"]
 
-        # Ensure initial user exists without modifying existing users
-        existing_users = session.execute(
-            select(User).where(User.space_id == space.id)
+        # Ensure initial dev owner membership exists without modifying existing memberships
+        existing_memberships = session.execute(
+            select(SpaceMembership).where(SpaceMembership.space_id == space.id)
         ).scalars().all()
 
-        if not existing_users:
+        if not existing_memberships:
+            from app.services.identity_service import create_membership_with_identity
+
             dev_user_id = uuid.UUID(os.getenv("DEV_USER_ID", "00000000-0000-0000-0000-000000000001"))
             dev_email = os.getenv("DEV_USER_EMAIL", "dev@prp.local")
-            dev_user = User(
-                id=dev_user_id,
+            create_membership_with_identity(
+                session=session,
                 space_id=space.id,
                 role_id=owner_role.id,
                 subject_id="dev-owner",
                 email=dev_email,
+                identity_provider="dev-local",
+                display_name="Owner",
+                membership_id=dev_user_id,
             )
-            session.add(dev_user)
-            session.flush()
-            existing_users = [dev_user]
-
-        from app.services.identity_service import ensure_identity_records_for_user
-        for u in existing_users:
-            ensure_identity_records_for_user(session, u, identity_provider="dev-local")
 
         # Seed dev containers and items only in development if container table is empty
         if not is_production:

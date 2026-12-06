@@ -10,7 +10,8 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.database import SessionLocal
-from app.models import Space, Role, User, Container, Item, Event
+from app.models import Space, Role, Container, Item, Event
+from app.services.identity_service import create_membership_with_identity
 
 CHROME_PATH = (os.getenv("CHROME_PATH") or "").strip() or None
 BASE_URL = os.getenv("BASE_URL", "http://localhost:3000")
@@ -39,14 +40,15 @@ def setup_test_space():
         session.add(owner_role)
         session.flush()
 
-        dev_user = User(
-            id=uuid.uuid4(),
+        create_membership_with_identity(
+            session=session,
             space_id=space.id,
             role_id=owner_role.id,
             subject_id="dev-owner",
             email="dev@prp.local",
+            identity_provider="dev-local",
+            display_name="Owner",
         )
-        session.add(dev_user)
 
         # Create hierarchy:
         # Warehouse (Location)

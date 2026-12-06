@@ -9,7 +9,8 @@ from alembic.config import Config
 from PIL import Image
 from sqlalchemy import create_engine, inspect, select
 
-from app.models import Container, Event, Item, MediaAttachment, Recipe, RewardLedger, Role, Space, User
+from app.models import Container, Event, Item, MediaAttachment, Recipe, RewardLedger, Role, Space, SpaceMembership
+from tests.helpers import create_test_member
 from app.services.media_service import MAX_IMAGE_UPLOAD_BYTES
 
 
@@ -206,26 +207,27 @@ def test_media_primary_promotion_delete_isolation_and_rbac(
 
     # Viewer user in sample_space
     viewer_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
-    viewer_user = User(
-        id=uuid.uuid4(),
+    # Second isolated Space B
+    space_b = Space(id=uuid.uuid4(), name="Space B")
+    role_b = Role(id=uuid.uuid4(), space_id=space_b.id, name="OWNER")
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add_all([viewer_role, role_b])
+    db_session.flush()
+    viewer_user = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-viewer",
         email="viewer@example.com",
     )
-    # Second isolated Space B
-    space_b = Space(id=uuid.uuid4(), name="Space B")
-    role_b = Role(id=uuid.uuid4(), space_id=space_b.id, name="OWNER")
-    user_b = User(
-        id=uuid.uuid4(),
+    user_b = create_test_member(
+        db_session,
         space_id=space_b.id,
         role_id=role_b.id,
         subject_id="sub-b",
         email="b@example.com",
     )
-    db_session.add(space_b)
-    db_session.flush()
-    db_session.add_all([viewer_role, viewer_user, role_b, user_b])
     db_session.commit()
 
     viewer_headers = {

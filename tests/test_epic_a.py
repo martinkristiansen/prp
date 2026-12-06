@@ -5,10 +5,11 @@ from sqlalchemy import select, update, delete
 from sqlalchemy.orm import Session
 from flask.testing import FlaskClient
 
-from app.models import Space, Role, User, Container, Item, Event
+from app.models import Space, Role, SpaceMembership, Container, Item, Event
+from tests.helpers import create_test_member
 
 
-def test_event_immutability_trigger_blocks_update(db_session: Session, sample_space: Space, sample_user: User):
+def test_event_immutability_trigger_blocks_update(db_session: Session, sample_space: Space, sample_user: SpaceMembership):
     """
     Invariant 2: Events are append-only.
     Direct UPDATE queries on the events table MUST trigger an invariant exception.
@@ -33,7 +34,7 @@ def test_event_immutability_trigger_blocks_update(db_session: Session, sample_sp
     db_session.rollback()
 
 
-def test_event_immutability_trigger_blocks_delete(db_session: Session, sample_space: Space, sample_user: User):
+def test_event_immutability_trigger_blocks_delete(db_session: Session, sample_space: Space, sample_user: SpaceMembership):
     """
     Invariant 2: Events are append-only.
     Direct DELETE queries on the events table MUST trigger an invariant exception.
@@ -58,7 +59,7 @@ def test_event_immutability_trigger_blocks_delete(db_session: Session, sample_sp
     db_session.rollback()
 
 
-def test_proxy_authentication_with_uuid(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User):
+def test_proxy_authentication_with_uuid(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership):
     """
     Invariant 4: Identity via verified proxy headers.
     When Remote-User contains a valid UUID with valid proxy secret, that UUID is recognized as actor_id.
@@ -95,7 +96,7 @@ def test_proxy_authentication_with_uuid(client: FlaskClient, db_session: Session
     assert event.payload["container_id"] == container_id
 
 
-def test_proxy_authentication_with_email_resolution(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User):
+def test_proxy_authentication_with_email_resolution(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership):
     """
     When Remote-User header contains a user email with valid proxy secret, it resolves to that user's ID within the space.
     """
@@ -143,14 +144,16 @@ def test_proxy_authentication_fallback_mock(client: FlaskClient, db_session: Ses
     # 2. In explicitly configured development mode:
     # Seed dev owner user in sample_space
     role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="OWNER")
-    dev_user = User(
-        id=uuid.uuid4(),
+    db_session.add(role)
+    db_session.flush()
+    dev_user = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=role.id,
         subject_id="dev-owner",
         email="dev@prp.local",
+        identity_provider="dev-local",
     )
-    db_session.add_all([role, dev_user])
     db_session.commit()
 
     orig_mode = os.environ.get("PRP_AUTH_MODE")
@@ -188,16 +191,17 @@ def test_space_isolation_containers(client: FlaskClient, db_session: Session, sa
     # Create secondary space with its own OWNER user
     space_b = Space(id=uuid.uuid4(), name="Secondary Space")
     role_b = Role(id=uuid.uuid4(), space_id=space_b.id, name="OWNER")
-    user_b = User(
-        id=uuid.uuid4(),
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add(role_b)
+    db_session.flush()
+    user_b = create_test_member(
+        db_session,
         space_id=space_b.id,
         role_id=role_b.id,
         subject_id="sub-user-b",
-        email="user_b@example.com"
+        email="user_b@example.com",
     )
-    db_session.add(space_b)
-    db_session.flush()
-    db_session.add_all([role_b, user_b])
     db_session.commit()
 
     headers_b = {
@@ -264,16 +268,17 @@ def test_space_isolation_items(client: FlaskClient, db_session: Session, sample_
     """
     space_b = Space(id=uuid.uuid4(), name="Space B")
     role_b = Role(id=uuid.uuid4(), space_id=space_b.id, name="OWNER")
-    user_b = User(
-        id=uuid.uuid4(),
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add(role_b)
+    db_session.flush()
+    user_b = create_test_member(
+        db_session,
         space_id=space_b.id,
         role_id=role_b.id,
         subject_id="sub-user-b2",
-        email="user_b2@example.com"
+        email="user_b2@example.com",
     )
-    db_session.add(space_b)
-    db_session.flush()
-    db_session.add_all([role_b, user_b])
     db_session.commit()
 
     headers_b = {

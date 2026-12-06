@@ -3,7 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from flask.testing import FlaskClient
 
-from app.models import Space, Role, User, Container, Item, Event
+from app.models import Space, Role, SpaceMembership, Container, Item, Event
+from tests.helpers import create_test_member
 
 
 def test_quick_capture_minimal_input_defaults_and_event(
@@ -288,14 +289,15 @@ def test_quick_capture_enforces_space_and_rbac_boundaries(
 
     # Create a VIEWER user in sample_space
     viewer_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
-    viewer_user = User(
-        id=uuid.uuid4(),
+    db_session.add(viewer_role)
+    db_session.flush()
+    viewer_user = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-viewer-qc",
         email="viewer-qc@example.com",
     )
-    db_session.add_all([viewer_role, viewer_user])
     db_session.commit()
 
     # 1. Attempt to create item in other_space's container via sample_space route -> 404

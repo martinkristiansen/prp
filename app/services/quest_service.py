@@ -21,7 +21,7 @@ from app.models.tasks import RewardLedger, TaskDefinition
 from app.schemas.tasks import DataQualityQuestOut, QuestsOverviewOut
 from app.services.event_service import emit_event
 from app.services.lifecycle_service import INACTIVE_ALERT_STATUSES
-from app.services.tasks import get_member_reward_balance
+from app.services.tasks import get_profile_reward_balance
 
 
 class QuestNotFoundError(LookupError):
@@ -234,11 +234,14 @@ def claim_quest(
 
     from app.services.identity_service import get_linked_profile_id_for_membership
 
+    profile_id = get_linked_profile_id_for_membership(session, space_id, actor_id)
+    if profile_id is None:
+        raise QuestNotEligibleError("Actor does not have a linked MemberProfile in this space")
+
     ledger_row = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
-        member_id=actor_id,
-        member_profile_id=get_linked_profile_id_for_membership(session, space_id, actor_id),
+        member_profile_id=profile_id,
         instance_id=None,
         points_delta=q_def.points_reward,
         reason_code="QUEST_CLAIMED",
@@ -262,7 +265,7 @@ def claim_quest(
     )
     session.flush()
 
-    new_balance = get_member_reward_balance(session, space_id, actor_id)
+    new_balance = get_profile_reward_balance(session, space_id, profile_id)
     overview = get_quests_overview(session, space_id)
     return {
         "quest_key": q_def.quest_key,

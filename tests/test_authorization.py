@@ -24,29 +24,31 @@ from app.models import (
     Space,
     TaskDefinition,
     TaskInstance,
-    User,
+    SpaceMembership,
 )
 from app.database import bootstrap_database
+from tests.helpers import create_test_member
 
 
 @pytest.fixture
-def viewer_user(db_session: Session, sample_space: Space) -> User:
+def viewer_user(db_session: Session, sample_space: Space) -> SpaceMembership:
     """Creates a user with VIEWER role in sample_space."""
     role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
-    user = User(
-        id=uuid.uuid4(),
+    db_session.add(role)
+    db_session.flush()
+    user = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=role.id,
         subject_id="sub-viewer",
         email="viewer@example.com",
     )
-    db_session.add_all([role, user])
     db_session.commit()
     return user
 
 
 @pytest.fixture
-def viewer_headers(viewer_user: User) -> dict[str, str]:
+def viewer_headers(viewer_user: SpaceMembership) -> dict[str, str]:
     return {
         "X-PRP-Proxy-Secret": os.getenv("PRP_PROXY_SECRET", "test-proxy-secret-xyz"),
         "Remote-User": str(viewer_user.id),
@@ -56,23 +58,24 @@ def viewer_headers(viewer_user: User) -> dict[str, str]:
 
 
 @pytest.fixture
-def member_user(db_session: Session, sample_space: Space) -> User:
+def member_user(db_session: Session, sample_space: Space) -> SpaceMembership:
     """Creates a user with MEMBER role in sample_space."""
     role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="MEMBER")
-    user = User(
-        id=uuid.uuid4(),
+    db_session.add(role)
+    db_session.flush()
+    user = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=role.id,
         subject_id="sub-member",
         email="member@example.com",
     )
-    db_session.add_all([role, user])
     db_session.commit()
     return user
 
 
 @pytest.fixture
-def member_headers(member_user: User) -> dict[str, str]:
+def member_headers(member_user: SpaceMembership) -> dict[str, str]:
     return {
         "X-PRP-Proxy-Secret": os.getenv("PRP_PROXY_SECRET", "test-proxy-secret-xyz"),
         "Remote-User": str(member_user.id),
@@ -92,7 +95,7 @@ def test_direct_backend_bypass_without_secret_fails_closed(client: FlaskClient, 
     assert "Invalid or missing proxy verification secret" in res.get_json()["error"]
 
 
-def test_forged_proxy_secret_fails_closed(client: FlaskClient, sample_space: Space, sample_user: User):
+def test_forged_proxy_secret_fails_closed(client: FlaskClient, sample_space: Space, sample_user: SpaceMembership):
     """Request with incorrect proxy secret fails closed with 401."""
     headers = {
         "X-PRP-Proxy-Secret": "malicious-fake-secret",
@@ -104,7 +107,7 @@ def test_forged_proxy_secret_fails_closed(client: FlaskClient, sample_space: Spa
     assert "Invalid or missing proxy verification secret" in res.get_json()["error"]
 
 
-def test_client_forged_remote_user_without_secret_rejected(client: FlaskClient, sample_space: Space, sample_user: User):
+def test_client_forged_remote_user_without_secret_rejected(client: FlaskClient, sample_space: Space, sample_user: SpaceMembership):
     """Client sending client-side Remote-User without trusted proxy secret is rejected with 401."""
     headers = {
         "Remote-User": str(sample_user.id),
@@ -147,7 +150,7 @@ def test_unknown_identity_claim_fails_closed(client: FlaskClient, sample_space: 
 # 2. Stable Identity Mapping
 # ==============================================================================
 
-def test_stable_subject_mapping_resolves_user(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User):
+def test_stable_subject_mapping_resolves_user(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership):
     """User is resolved by stable provider subject_id rather than email alone."""
     headers = {
         "X-PRP-Proxy-Secret": os.getenv("PRP_PROXY_SECRET", "test-proxy-secret-xyz"),
@@ -159,7 +162,7 @@ def test_stable_subject_mapping_resolves_user(client: FlaskClient, db_session: S
     assert res.status_code == 200
 
 
-def test_subject_takes_precedence_over_unverified_email(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User):
+def test_subject_takes_precedence_over_unverified_email(client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership):
     """When both Remote-User (subject) and Remote-Email are forwarded, subject takes precedence."""
     headers = {
         "X-PRP-Proxy-Secret": os.getenv("PRP_PROXY_SECRET", "test-proxy-secret-xyz"),
@@ -444,7 +447,7 @@ def test_bootstrap_database_creates_space_roles_and_user(db_session: Session):
     assert "MEMBER" in role_names
     assert "VIEWER" in role_names
 
-    users = db_session.execute(select(User).where(User.space_id == space.id)).scalars().all()
+    users = db_session.execute(select(SpaceMembership).where(SpaceMembership.space_id == space.id)).scalars().all()
     assert len(users) >= 1
     assert any(u.subject_id == "dev-owner" for u in users)
 
@@ -456,20 +459,20 @@ def test_repeated_bootstrap_is_idempotent_and_non_destructive(db_session: Sessio
     bootstrap_database(engine, is_production=False)
     default_space_id = uuid.UUID(os.getenv("DEFAULT_SPACE_ID", "11111111-1111-1111-1111-111111111111"))
 
-    users_before = db_session.execute(select(User).where(User.space_id == default_space_id)).scalars().all()
+    users_before = db_session.execute(select(SpaceMembership).where(SpaceMembership.space_id == default_space_id)).scalars().all()
     roles_before = db_session.execute(select(Role).where(Role.space_id == default_space_id)).scalars().all()
 
     # Run second time
     bootstrap_database(engine, is_production=False)
 
-    users_after = db_session.execute(select(User).where(User.space_id == default_space_id)).scalars().all()
+    users_after = db_session.execute(select(SpaceMembership).where(SpaceMembership.space_id == default_space_id)).scalars().all()
     roles_after = db_session.execute(select(Role).where(Role.space_id == default_space_id)).scalars().all()
 
     assert len(users_after) == len(users_before)
     assert len(roles_after) == len(roles_before)
 
 
-def test_event_actor_id_matches_authenticated_database_user(client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: User):
+def test_event_actor_id_matches_authenticated_database_user(client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: SpaceMembership):
     """Event.actor_id strictly matches the authenticated user and exists in the users table."""
     res = client.post(
         f"/api/spaces/{sample_space.id}/containers",
@@ -489,8 +492,10 @@ def test_event_actor_id_matches_authenticated_database_user(client: FlaskClient,
     # Actor must match authenticated user
     assert event.actor_id == sample_user.id
 
-    # Actor must be a real row in users table
-    user_row = db_session.execute(select(User).where(User.id == event.actor_id)).scalar_one_or_none()
+    # Actor must be a real row in space_memberships table
+    user_row = db_session.execute(
+        select(SpaceMembership).where(SpaceMembership.id == event.actor_id)
+    ).scalar_one_or_none()
     assert user_row is not None
     assert user_row.id == sample_user.id
 

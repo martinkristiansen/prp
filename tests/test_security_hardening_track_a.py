@@ -23,11 +23,13 @@ from app.models import (
     TaskDefinition,
     TaskInstance,
     TaskResourceRequirement,
-    User,
+    SpaceMembership,
 )
+from app.services.identity_service import get_linked_profile_id_for_membership
+from tests.helpers import create_test_member
 
 
-def _headers_for(user: User) -> dict[str, str]:
+def _headers_for(user: SpaceMembership) -> dict[str, str]:
     return {
         "X-PRP-Proxy-Secret": os.getenv("PRP_PROXY_SECRET", "test-proxy-secret-xyz"),
         "Remote-User": str(user.id),
@@ -55,7 +57,7 @@ def test_unauthenticated_request_returns_401_for_both_existing_and_unknown_space
 
 
 def test_authenticated_non_member_returns_404_for_both_existing_and_unknown_space(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     """Authenticated non-members must receive identical 404 for another existing Space and an unknown Space."""
     other_space = Space(id=uuid.uuid4(), name="Other Private Space")
@@ -73,40 +75,40 @@ def test_authenticated_non_member_returns_404_for_both_existing_and_unknown_spac
 def test_cross_space_role_reference_cannot_bypass_space_scoping(
     client: FlaskClient, db_session: Session, sample_space: Space
 ):
-    """Even if a User's role_id points to an OWNER Role in another Space, authorize_space_access must return 403."""
+    """DB composite FK fk_space_memberships_space_role prevents assigning a foreign Space's Role to a SpaceMembership."""
     foreign_space = Space(id=uuid.uuid4(), name="Foreign Space")
     foreign_owner_role = Role(id=uuid.uuid4(), space_id=foreign_space.id, name="OWNER")
-    # Corrupted user in sample_space referencing foreign_owner_role from foreign_space
-    corrupted_user = User(
+    db_session.add(foreign_space)
+    db_session.flush()
+    db_session.add(foreign_owner_role)
+    db_session.flush()
+
+    corrupted_mem = SpaceMembership(
         id=uuid.uuid4(),
         space_id=sample_space.id,
         role_id=foreign_owner_role.id,
-        subject_id="sub-corrupted-role",
-        email="corrupted@example.com",
+        status="REVOKED",
     )
-    db_session.add(foreign_space)
-    db_session.flush()
-    db_session.add_all([foreign_owner_role, corrupted_user])
-    db_session.commit()
-
-    res = client.get(f"/api/spaces/{sample_space.id}/containers", headers=_headers_for(corrupted_user))
-    assert res.status_code == 403
-    assert "no assigned role" in res.get_json()["error"].lower()
+    db_session.add(corrupted_mem)
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
 
 
 def test_viewer_mutation_on_disabled_module_returns_capability_403_not_module_disabled(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     """Capability check must precede module-disabled check for VIEWER mutations, while VIEWER GET gets MODULE_DISABLED."""
     viewer_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
-    viewer = User(
-        id=uuid.uuid4(),
+    db_session.add(viewer_role)
+    db_session.flush()
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-viewer-order",
         email="viewer-order@example.com",
     )
-    db_session.add_all([viewer_role, viewer])
     set_space_module_enabled(db_session, sample_space.id, sample_user.id, "procurement", False)
     db_session.commit()
 
@@ -131,13 +133,17 @@ def test_viewer_mutation_on_disabled_module_returns_capability_403_not_module_di
 
 
 def test_trigger_task_rejects_cross_space_assignee(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     """Explicit assigned_to on POST /tasks/definitions/<id>/trigger must belong to the current Space."""
     other_space = Space(id=uuid.uuid4(), name="Foreign Space")
     other_role = Role(id=uuid.uuid4(), space_id=other_space.id, name="OWNER")
-    other_user = User(
-        id=uuid.uuid4(),
+    db_session.add(other_space)
+    db_session.flush()
+    db_session.add(other_role)
+    db_session.flush()
+    other_user = create_test_member(
+        db_session,
         space_id=other_space.id,
         role_id=other_role.id,
         subject_id="sub-foreign-assignee",
@@ -152,9 +158,7 @@ def test_trigger_task_rejects_cross_space_assignee(
         base_points=15,
         default_assignment_mode="BOUNTY_POOL",
     )
-    db_session.add(other_space)
-    db_session.flush()
-    db_session.add_all([other_role, other_user, task_def])
+    db_session.add(task_def)
     db_session.commit()
 
     res = client.post(
@@ -167,20 +171,22 @@ def test_trigger_task_rejects_cross_space_assignee(
 
 
 def test_round_robin_excludes_viewer_users(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     """ROUND_ROBIN automatic assignment must rotate across OWNER/MEMBER users only, excluding VIEWERs."""
     member_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="MEMBER")
     viewer_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
-    member = User(
-        id=uuid.uuid4(),
+    db_session.add_all([member_role, viewer_role])
+    db_session.flush()
+    member = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=member_role.id,
         subject_id="sub-rr-member",
         email="rr-member@example.com",
     )
-    viewer = User(
-        id=uuid.uuid4(),
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-rr-viewer",
@@ -195,7 +201,7 @@ def test_round_robin_excludes_viewer_users(
         base_points=10,
         default_assignment_mode="ROUND_ROBIN",
     )
-    db_session.add_all([member_role, viewer_role, member, viewer, task_def])
+    db_session.add(task_def)
     db_session.commit()
 
     assigned_ids = []
@@ -217,7 +223,7 @@ def test_round_robin_excludes_viewer_users(
 # ==============================================================================
 
 def test_delegated_task_completion_preserves_caller_as_event_actor_and_credits_beneficiary(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     """
     When authenticated User A completes a task on behalf of User B:
@@ -225,8 +231,10 @@ def test_delegated_task_completion_preserves_caller_as_event_actor_and_credits_b
     - RewardLedger and TaskInstance.assigned_to credit User B (the beneficiary).
     """
     member_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="MEMBER")
-    beneficiary = User(
-        id=uuid.uuid4(),
+    db_session.add(member_role)
+    db_session.flush()
+    beneficiary = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=member_role.id,
         subject_id="sub-beneficiary",
@@ -267,7 +275,7 @@ def test_delegated_task_completion_preserves_caller_as_event_actor_and_credits_b
         task_def_id=task_def.id,
         status="OPEN",
     )
-    db_session.add_all([member_role, beneficiary, container, detergent, task_def, req, inst])
+    db_session.add_all([container, detergent, task_def, req, inst])
     db_session.commit()
 
     # Caller = sample_user (OWNER), beneficiary = beneficiary (MEMBER)
@@ -279,12 +287,13 @@ def test_delegated_task_completion_preserves_caller_as_event_actor_and_credits_b
     assert res.status_code == 200, res.get_json()
     assert res.get_json()["instance"]["assigned_to"] == str(beneficiary.id)
 
-    # RewardLedger credits beneficiary
+    # RewardLedger credits beneficiary's MemberProfile
+    beneficiary_prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, beneficiary.id)
     ledger = db_session.execute(
         select(RewardLedger).where(RewardLedger.space_id == sample_space.id)
     ).scalars().all()
     assert len(ledger) == 1
-    assert ledger[0].member_id == beneficiary.id
+    assert ledger[0].member_profile_id == beneficiary_prof_id
     assert ledger[0].points_delta == 20
 
     # Every emitted event records the authenticated caller (sample_user) as actor_id!
@@ -307,7 +316,7 @@ def test_delegated_task_completion_preserves_caller_as_event_actor_and_credits_b
 # ==============================================================================
 
 def test_double_task_completion_is_rejected_without_duplicate_rewards(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     task_def = TaskDefinition(
         id=uuid.uuid4(),
@@ -343,7 +352,7 @@ def test_double_task_completion_is_rejected_without_duplicate_rewards(
 
 
 def test_disabled_procurement_suppresses_automatic_restock_suggestions(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     container = Container(id=uuid.uuid4(), space_id=sample_space.id, name="Garage", container_type="LOCATION")
     item = Item(
@@ -374,7 +383,7 @@ def test_disabled_procurement_suppresses_automatic_restock_suggestions(
 
 
 def test_disabled_food_hides_food_items_in_container_detail_and_blocks_food_template_item_creation(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     container = Container(id=uuid.uuid4(), space_id=sample_space.id, name="Pantry", container_type="LOCATION")
     asset_item = Item(
@@ -427,7 +436,7 @@ def test_disabled_food_hides_food_items_in_container_detail_and_blocks_food_temp
 
 
 def test_ha_import_requires_inventory_module_enabled(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User, auth_headers: dict
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership, auth_headers: dict
 ):
     set_space_module_enabled(db_session, sample_space.id, sample_user.id, "inventory", False)
     db_session.commit()

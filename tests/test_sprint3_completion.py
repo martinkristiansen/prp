@@ -7,7 +7,8 @@ from flask.testing import FlaskClient
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import Session
 
-from app.models import Container, Event, Item, ItemTemplate, Role, Space, User
+from app.models import Container, Event, Item, ItemTemplate, Role, Space, SpaceMembership
+from tests.helpers import create_test_member
 
 
 # ---------------------------------------------------------------------------
@@ -50,7 +51,7 @@ def test_item_template_crud_from_item_seed_and_p1_independence(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     other_space = Space(id=uuid.uuid4(), name="Other Space")
@@ -64,8 +65,8 @@ def test_item_template_crud_from_item_seed_and_p1_independence(
     db_session.add_all([other_space, viewer_role, shelf])
     db_session.flush()
 
-    viewer = User(
-        id=uuid.uuid4(),
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-tpl-viewer",
@@ -87,7 +88,7 @@ def test_item_template_crud_from_item_seed_and_p1_independence(
             "icon": "laptop",
         },
     )
-    db_session.add_all([viewer, source_item])
+    db_session.add(source_item)
     db_session.commit()
 
     # 1. Quick Capture 1-field template creation

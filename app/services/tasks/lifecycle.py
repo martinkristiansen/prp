@@ -23,13 +23,6 @@ class TasksProfileLifecycleHook:
         space_id: uuid.UUID,
         profile_id: uuid.UUID,
     ) -> None:
-        membership_id = session.execute(
-            select(MemberProfile.membership_id).where(
-                MemberProfile.id == profile_id,
-                MemberProfile.space_id == space_id,
-            )
-        ).scalar_one_or_none()
-
         # Clear default_assignee_profile_id / last_assigned_profile_id
         session.execute(
             update(TaskDefinition)
@@ -37,7 +30,7 @@ class TasksProfileLifecycleHook:
                 TaskDefinition.space_id == space_id,
                 TaskDefinition.default_assignee_profile_id == profile_id,
             )
-            .values(default_assignee_profile_id=None, default_assignee_id=None)
+            .values(default_assignee_profile_id=None)
         )
         session.execute(
             update(TaskDefinition)
@@ -45,7 +38,7 @@ class TasksProfileLifecycleHook:
                 TaskDefinition.space_id == space_id,
                 TaskDefinition.last_assigned_profile_id == profile_id,
             )
-            .values(last_assigned_profile_id=None, last_assigned_member_id=None)
+            .values(last_assigned_profile_id=None)
         )
 
         # Unassign pending/open TaskInstances back to bounty pool (never touch DONE/SKIPPED)
@@ -56,36 +49,8 @@ class TasksProfileLifecycleHook:
                 TaskInstance.assigned_profile_id == profile_id,
                 TaskInstance.status.notin_(("DONE", "SKIPPED")),
             )
-            .values(assigned_profile_id=None, assigned_to=None)
+            .values(assigned_profile_id=None)
         )
-
-        # Also clear any legacy membership_id pointers if profile was linked
-        if membership_id is not None:
-            session.execute(
-                update(TaskDefinition)
-                .where(
-                    TaskDefinition.space_id == space_id,
-                    TaskDefinition.default_assignee_id == membership_id,
-                )
-                .values(default_assignee_id=None, default_assignee_profile_id=None)
-            )
-            session.execute(
-                update(TaskDefinition)
-                .where(
-                    TaskDefinition.space_id == space_id,
-                    TaskDefinition.last_assigned_member_id == membership_id,
-                )
-                .values(last_assigned_member_id=None, last_assigned_profile_id=None)
-            )
-            session.execute(
-                update(TaskInstance)
-                .where(
-                    TaskInstance.space_id == space_id,
-                    TaskInstance.assigned_to == membership_id,
-                    TaskInstance.status.notin_(("DONE", "SKIPPED")),
-                )
-                .values(assigned_to=None, assigned_profile_id=None)
-            )
 
         session.flush()
 

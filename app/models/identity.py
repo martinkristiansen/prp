@@ -51,22 +51,6 @@ class Role(SpaceScopedMixin, Base):
     name: Mapped[str] = mapped_column(String(50), nullable=False)  # f.eks. OWNER, MEMBER
 
 
-class User(SpaceScopedMixin, Base):
-    __tablename__ = "users"
-    __table_args__ = (
-        UniqueConstraint("space_id", "subject_id", name="uq_space_user_subject"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    space_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spaces.id"), nullable=False)
-    role_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("roles.id"), nullable=False)
-    subject_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    email: Mapped[str] = mapped_column(String(255), nullable=False)
-
-    role: Mapped["Role"] = relationship("Role", lazy="joined")
-    # Auth håndteres eksternt (Header), så vi lagrer ikke passord.
-
-
 class UserAccount(Base):
     """
     Instance-level authentication identity (explicit, isolated exception to SpaceScopedMixin).
@@ -167,13 +151,23 @@ class SpaceMembership(SpaceScopedMixin, Base):
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    user_account: Mapped["UserAccount | None"] = relationship("UserAccount", foreign_keys=[user_account_id])
+    user_account: Mapped["UserAccount | None"] = relationship(
+        "UserAccount", foreign_keys=[user_account_id], lazy="joined"
+    )
     role: Mapped["Role"] = relationship(
         "Role",
         primaryjoin="and_(SpaceMembership.role_id == Role.id, SpaceMembership.space_id == Role.space_id)",
         foreign_keys="[SpaceMembership.space_id, SpaceMembership.role_id]",
         viewonly=True,
     )
+
+    @property
+    def subject_id(self) -> str | None:
+        return self.user_account.subject_id if self.user_account is not None else None
+
+    @property
+    def email(self) -> str | None:
+        return self.user_account.email if self.user_account is not None else None
 
     @validates("status")
     def validate_status(self, key, value):
