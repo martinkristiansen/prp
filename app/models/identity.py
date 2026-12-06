@@ -157,6 +157,7 @@ class SpaceMembership(SpaceScopedMixin, Base):
         ForeignKey("user_accounts.id", ondelete="SET NULL"), nullable=True, index=True
     )
     role_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    original_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

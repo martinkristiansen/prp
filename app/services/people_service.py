@@ -10,6 +10,8 @@ from app.models.identity import MemberProfile, Role, SpaceMembership, User
 from app.schemas.events import (
     MemberProfileArchivedPayload,
     MemberProfileCreatedPayload,
+    MemberProfileLinkedPayload,
+    MemberProfileUnlinkedPayload,
     MemberProfileUpdatedPayload,
 )
 from app.schemas.people import (
@@ -32,6 +34,10 @@ class PeopleNotFoundError(LookupError):
 
 class PeoplePermissionError(PermissionError):
     """Raised when the caller lacks permission for a People operation (403)."""
+
+
+class PeopleConflictError(RuntimeError):
+    """Raised on linking or relinking invariant conflicts (409)."""
 
 
 def effective_profile_status(profile: MemberProfile, now_utc: datetime | None = None) -> str:
@@ -288,6 +294,26 @@ def update_member_profile(
     if payload.eligible_for_rotation is not None and bool(payload.eligible_for_rotation) != bool(profile.eligible_for_rotation):
         profile.eligible_for_rotation = bool(payload.eligible_for_rotation)
         changed_fields.append("eligible_for_rotation")
+    if "expires_at" in payload.model_fields_set:
+        if profile.profile_kind == "GUEST":
+            if payload.expires_at is None:
+                raise PeopleValidationError("Temporary GUEST profiles require an expires_at timestamp")
+            exp = payload.expires_at
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp <= datetime.now(timezone.utc):
+                raise PeopleValidationError("expires_at must be in the future")
+            if profile.expires_at != exp:
+                profile.expires_at = exp
+                changed_fields.append("expires_at")
+            if profile.status == "EXPIRED":
+                profile.status = "ACTIVE"
+                if "status" not in changed_fields:
+                    changed_fields.append("status")
+        else:
+            if payload.expires_at != profile.expires_at:
+                profile.expires_at = payload.expires_at
+                changed_fields.append("expires_at")
 
     if changed_fields:
         profile.updated_at = datetime.now(timezone.utc)
@@ -386,5 +412,140 @@ def restore_member_profile(
         actor_id=actor_id,
         event_type="MEMBER_PROFILE_UPDATED",
         payload=ev_payload,
+    )
+    return profile
+
+
+def link_member_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    profile_id: uuid.UUID,
+    membership_id: uuid.UUID,
+) -> MemberProfile:
+    """
+    Links a passive `MemberProfile` to an active `SpaceMembership` (`PPL-040`, `PPL-045`).
+    Enforces `OD-18`: once a `SpaceMembership` has been bound to a `MemberProfile`, it may
+    only ever be re-linked to that same `original_profile_id` (`409 Conflict` otherwise).
+    """
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise PeopleNotFoundError(f"MemberProfile '{profile_id}' not found in space '{space_id}'")
+
+    membership = session.execute(
+        select(SpaceMembership).where(
+            SpaceMembership.id == membership_id,
+            SpaceMembership.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if membership is None:
+        raise PeopleNotFoundError(f"SpaceMembership '{membership_id}' not found in space '{space_id}'")
+
+    if profile.status == "ERASED":
+        raise PeopleValidationError("Cannot link an ERASED MemberProfile")
+    if membership.status != "ACTIVE":
+        raise PeopleValidationError("Cannot link a MemberProfile to a REVOKED SpaceMembership")
+
+    if profile.membership_id is not None and profile.membership_id != membership.id:
+        raise PeopleConflictError("MemberProfile is already linked to another SpaceMembership")
+
+    existing_for_mem = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.space_id == space_id,
+            MemberProfile.membership_id == membership.id,
+        )
+    ).scalar_one_or_none()
+    if existing_for_mem is not None and existing_for_mem.id != profile.id:
+        raise PeopleConflictError("SpaceMembership is already linked to another MemberProfile")
+
+    # OD-18: One-human-per-membership lifetime relinking guard
+    if (
+        membership.original_profile_id is not None
+        and membership.original_profile_id != profile.id
+    ):
+        raise PeopleConflictError(
+            "SpaceMembership cannot be relinked to a different MemberProfile (one-human-per-membership invariant)"
+        )
+
+    if profile.membership_id == membership.id:
+        if membership.original_profile_id is None:
+            membership.original_profile_id = profile.id
+            session.flush()
+        return profile
+
+    now_utc = datetime.now(timezone.utc)
+    profile.membership_id = membership.id
+    profile.updated_at = now_utc
+    if membership.original_profile_id is None:
+        membership.original_profile_id = profile.id
+        membership.updated_at = now_utc
+    session.flush()
+
+    emit_event(
+        session=session,
+        space_id=space_id,
+        actor_id=actor_id,
+        event_type="MEMBER_PROFILE_LINKED",
+        payload=MemberProfileLinkedPayload(
+            profile_id=str(profile.id),
+            membership_id=str(membership.id),
+        ).model_dump(),
+    )
+    return profile
+
+
+def unlink_member_profile(
+    session: Session,
+    space_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    profile_id: uuid.UUID,
+) -> MemberProfile:
+    """
+    Unlinks a `MemberProfile` from its `SpaceMembership`, preserving `membership.original_profile_id`
+    so `OD-18` prevents relinking the membership to a different human.
+    """
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.id == profile_id,
+            MemberProfile.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise PeopleNotFoundError(f"MemberProfile '{profile_id}' not found in space '{space_id}'")
+
+    if profile.membership_id is None:
+        raise PeopleValidationError("MemberProfile is not currently linked to a SpaceMembership")
+
+    previous_membership_id = profile.membership_id
+    membership = session.execute(
+        select(SpaceMembership).where(
+            SpaceMembership.id == previous_membership_id,
+            SpaceMembership.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+
+    now_utc = datetime.now(timezone.utc)
+    if membership is not None and membership.original_profile_id is None:
+        membership.original_profile_id = profile.id
+        membership.updated_at = now_utc
+
+    profile.membership_id = None
+    profile.updated_at = now_utc
+    session.flush()
+
+    emit_event(
+        session=session,
+        space_id=space_id,
+        actor_id=actor_id,
+        event_type="MEMBER_PROFILE_UNLINKED",
+        payload=MemberProfileUnlinkedPayload(
+            profile_id=str(profile.id),
+            previous_membership_id=str(previous_membership_id),
+        ).model_dump(),
     )
     return profile

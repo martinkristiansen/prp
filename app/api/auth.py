@@ -61,3 +61,51 @@ def get_current_user_info():
             "enabled_modules": list_enabled_module_keys(session, space_id),
         }
     ), 200
+
+
+@auth_bp.route("/api/auth/account", methods=["DELETE"])
+def delete_current_user_account():
+    """
+    Self-requested account deletion (`OD-05`).
+    Blocks with 409 Conflict if the caller is the sole active OWNER of any Space.
+    """
+    from app.database import get_db_session
+    from app.services.privacy_service import AccountDeletionConflictError, delete_user_account
+
+    session = get_db_session()
+    space_id_str = request.args.get("space_id") or os.getenv(
+        "DEFAULT_SPACE_ID", "11111111-1111-1111-1111-111111111111"
+    )
+    try:
+        space_id = uuid.UUID(space_id_str)
+    except ValueError:
+        return jsonify({"error": "Invalid space_id format"}), 400
+
+    authorize_space_access(session, space_id, required_capability="space:read")
+    account = getattr(g, "current_account", None)
+    if account is None:
+        return jsonify({"error": "No UserAccount associated with current session"}), 400
+
+    data = request.get_json(silent=True) or {}
+    erase_linked_profiles = bool(data.get("erase_linked_profiles", True))
+
+    try:
+        result = delete_user_account(
+            session,
+            account.id,
+            erase_linked_profiles=erase_linked_profiles,
+        )
+        session.commit()
+        return jsonify(result), 200
+    except AccountDeletionConflictError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 409
+    except LookupError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise

@@ -1,8 +1,8 @@
 # 12 — Implementation Readiness Assessment
 
-**Assessment Date:** December 2026 *(Updated after Green GitHub Actions CI Run on Commit `f9160a4`)*
-**Baseline:** `f9160a4` (Track A Platform Hardening + Track B PO-Approved Discovery + Green PostgreSQL 16 CI & Restore Proof)
-**Target Gate:** Authorization to begin **People Foundations — Increment 1**
+**Assessment Date:** December 2026 *(Updated after Increments 1–2 Green PG 16 CI + Increment 3 Local Verification)*
+**Baseline:** Increment 3 (`014_ledger_triggers_relink`; Increments 0–2 verified green on PG 16 CI through `3bb83ef`; Increment 3 PG 16 CI pending push)
+**Target Gate:** People Foundations **Increments 1–3 Complete** (Increment 4 deferred)
 
 > **Status Legend (Qualitative Only):**
 > - `READY` — Verified and complete; no blocking gaps remain for this area.
@@ -19,7 +19,7 @@
 | 1 | Architecture approval | `READY` | Product Owner approved `ADR-0004` (`Accepted`) and `OD-01`–`OD-22` (2026-12-06) |
 | 2 | Security | `READY` | Track A security hardening verified on both SQLite+FK and PostgreSQL 16 CI (`f9160a4`); `OD-02`, `OD-08`, `OD-14` approved |
 | 3 | Privacy | `READY` | Track A Event PII closure verified on SQLite+FK and PostgreSQL 16 CI (`f9160a4`); `OD-05`–`OD-07`, `OD-17`, `OD-18`, `OD-20` approved for Increment 1–3 implementation |
-| 4 | Data integrity | `PARTIALLY READY` | SQLite+FK and PostgreSQL 16 CI (`f9160a4`) green; `reward_ledger` DB-level append-only trigger scheduled in Increment 1 (`PPL-060`) |
+| 4 | Data integrity | `READY` | SQLite+FK and PG 16 CI green through `3bb83ef`; `reward_ledger` DB-level append-only triggers (`014_ledger_triggers_relink`), `original_profile_id` relink guard (`OD-18`), and `verify_restore.sh` ledger trigger check verified locally (PG 16 CI pending push) |
 | 5 | Operational recovery | `READY` | Live `postgres:16-alpine` `backup_db.sh --once` + `verify_restore.sh` verified green in GitHub Actions (`f9160a4`) |
 | 6 | Migration | `READY` | `OD-10`, `OD-12`, `OD-13` (Option B), `OD-14` approved; PostgreSQL 16 `alembic upgrade head` & `alembic check` verified green (`f9160a4`) |
 | 7 | Automated testing | `READY` | All 4 GitHub Actions jobs green on `f9160a4` (SQLite+FK, PostgreSQL 16 integration/migration/restore, frontend build, Playwright smoke) |
@@ -42,9 +42,9 @@
 - **Supporting Evidence:** Track A (`A3`) closed all direct `Event(...)` PII bypasses, separated `Event.actor_id` from `beneficiary_member_id`, and hardened the static AST audit across `app/` and `scripts/`—verified green on SQLite+FK and PostgreSQL 16 CI (`f9160a4`). `OD-05`–`OD-07`, `OD-17`, `OD-18`, and `OD-20` are approved.
 - **Remaining Requirements:** Implement `RewardLedger.reason_code` (`OD-17`) before DB-level append-only triggers (`PPL-060`) and enforce one-human-per-membership lifetime (`OD-18`) during Increments 1–3.
 
-### 4. Data Integrity — `PARTIALLY READY`
-- **Supporting Evidence:** SQLite `PRAGMA foreign_keys=ON`, atomic conditional `UPDATE` guards, PostgreSQL `with_for_update()` row locks, and full PostgreSQL 16 integration tests all passed on `f9160a4`.
-- **Remaining Requirements:** Install PostgreSQL/SQLite `BEFORE UPDATE OR DELETE` append-only triggers on `reward_ledger` in Increment 1 (`PPL-060`) immediately after adding `reason_code` (`OD-17`) and backfilling `member_profile_id` (`OD-10`).
+### 4. Data Integrity — `READY`
+- **Supporting Evidence:** SQLite `PRAGMA foreign_keys=ON`, atomic conditional `UPDATE` guards, PostgreSQL `with_for_update()` row locks (including concurrent task completion, reward redemption, and last-`OWNER` revocation), and DB-level `BEFORE UPDATE/DELETE` (and PG `TRUNCATE`) append-only triggers on both `events` and `reward_ledger` (`014_ledger_triggers_relink`) are implemented and verified locally (`241 passed`), with `scripts/verify_restore.sh` asserting both triggers on restored databases.
+- **Remaining Requirements:** Confirm green GitHub Actions PostgreSQL 16 CI + restore verification run after pushing Increment 3; optional post-soak contract cleanup (`PPL-061`).
 
 ### 5. Operational Recovery — `READY`
 - **Supporting Evidence:** Live `postgres:16-alpine` execution of `scripts/backup_db.sh --once` and `scripts/verify_restore.sh` (custom-format dump TOC check, paired media archive check, disposable restore, core table counts, and `prevent_event_update_delete` trigger verification) passed in GitHub Actions (`f9160a4`).

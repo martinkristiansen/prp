@@ -41,6 +41,7 @@ export async function updateSpacePerson(
     display_name?: string;
     household_role?: string | null;
     eligible_for_rotation?: boolean;
+    expires_at?: string | null;
   }
 ): Promise<MemberProfileSummary> {
   return requestJson<MemberProfileSummary>(
@@ -95,5 +96,32 @@ export async function exportSpacePerson(
     `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/export`,
     { method: 'GET' },
     'Kunne ikke eksportere profildata'
+  );
+}
+
+export async function linkSpacePerson(
+  spaceId: string,
+  profileId: string,
+  membershipId: string
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/link`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ membership_id: membershipId }),
+    },
+    'Kunne ikke koble profil til tilgang'
+  );
+}
+
+export async function unlinkSpacePerson(
+  spaceId: string,
+  profileId: string
+): Promise<MemberProfileSummary> {
+  return requestJson<MemberProfileSummary>(
+    `/api/spaces/${encodeURIComponent(spaceId)}/people/${encodeURIComponent(profileId)}/unlink`,
+    { method: 'POST' },
+    'Kunne ikke koble fra profil'
   );
 }

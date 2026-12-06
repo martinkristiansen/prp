@@ -52,6 +52,7 @@ class MemberProfileUpdateInput(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
     household_role: str | None = Field(default=None, max_length=30)
     eligible_for_rotation: bool | None = None
+    expires_at: datetime | None = None
 
     @field_validator("display_name")
     @classmethod
@@ -70,6 +71,11 @@ class MemberProfileUpdateInput(BaseModel):
             return None
         cleaned = v.strip()
         return cleaned or None
+
+    @field_validator("expires_at", mode="after")
+    @classmethod
+    def _val_update_exp_utc(cls, v: datetime | None) -> datetime | None:
+        return ensure_utc_datetime(v) if v is not None else None
 
 
 class MemberProfileDirectoryOut(BaseModel):

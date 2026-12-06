@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.lifecycle_hooks import dispatch_profile_erased
-from app.models.identity import MemberProfile, Role, Space, SpaceMembership
+from app.core.lifecycle_hooks import dispatch_profile_deactivated, dispatch_profile_erased
+from app.models.identity import MemberProfile, Role, Space, SpaceMembership, User, UserAccount
 from app.models.tasks import RewardLedger, TaskInstance
-from app.schemas.events import MemberProfileErasedPayload
+from app.schemas.events import (
+    MemberProfileErasedPayload,
+    SpaceMembershipRevokedPayload,
+    UserAccountStatusChangedPayload,
+)
 from app.services.event_service import emit_event
+
+
+class AccountDeletionConflictError(RuntimeError):
+    """Raised when self-requested account deletion is blocked by sole-OWNER invariant (409)."""
 
 
 def erase_member_profile(
@@ -168,4 +176,139 @@ def export_member_profile_data(
             "rewritten on erasure; erased profile names resolve as 'Former member' in the UI, and historical "
             "database backups expire according to BACKUP_RETENTION_DAYS (default 14 days)."
         ),
+    }
+
+
+def delete_user_account(
+    session: Session,
+    user_account_id: uuid.UUID,
+    erase_linked_profiles: bool = True,
+) -> dict:
+    """
+    Self-requested account deletion (`OD-05`):
+    - Acquires Space row locks in deterministic `space_id` order on PostgreSQL.
+    - Blocks (`409 Conflict`) if the account is the sole active `OWNER` of any Space.
+    - Revokes all SpaceMemberships, erases (or archives) linked MemberProfiles,
+      scrubs `UserAccount` (`status='ERASED'`, `subject_id=None`, `email=None`),
+      and never mutates append-only `events` or `reward_ledger`.
+    """
+    account = session.execute(
+        select(UserAccount).where(UserAccount.id == user_account_id)
+    ).scalar_one_or_none()
+    if account is None:
+        raise LookupError(f"UserAccount '{user_account_id}' not found")
+    if account.status == "ERASED":
+        raise ValueError("UserAccount is already erased")
+
+    memberships = session.execute(
+        select(SpaceMembership)
+        .where(SpaceMembership.user_account_id == account.id)
+        .order_by(SpaceMembership.space_id.asc(), SpaceMembership.id.asc())
+    ).scalars().all()
+
+    # Deterministic Space lock order to prevent cross-Space deadlocks
+    space_ids = sorted({m.space_id for m in memberships})
+    bind = session.get_bind()
+    is_pg = bind is not None and bind.dialect.name == "postgresql"
+    for sid in space_ids:
+        stmt = select(Space).where(Space.id == sid)
+        if is_pg:
+            stmt = stmt.with_for_update()
+        session.execute(stmt).scalar_one_or_none()
+
+    # Sole-OWNER guard across all Spaces where this account holds an ACTIVE OWNER membership
+    for mem in memberships:
+        if mem.status != "ACTIVE":
+            continue
+        role = session.execute(
+            select(Role).where(Role.id == mem.role_id, Role.space_id == mem.space_id)
+        ).scalar_one_or_none()
+        if role is not None and role.name == "OWNER":
+            active_owners = session.execute(
+                select(func.count(SpaceMembership.id)).where(
+                    SpaceMembership.space_id == mem.space_id,
+                    SpaceMembership.role_id == role.id,
+                    SpaceMembership.status == "ACTIVE",
+                )
+            ).scalar_one()
+            if int(active_owners or 0) <= 1:
+                raise AccountDeletionConflictError(
+                    "Cannot delete account while you are the sole active OWNER of a Space. "
+                    "Transfer ownership or promote another OWNER first."
+                )
+
+    now_utc = datetime.now(timezone.utc)
+    previous_account_status = account.status
+    revoked_count = 0
+    erased_profiles_count = 0
+
+    for mem in memberships:
+        if mem.status == "ACTIVE":
+            mem.status = "REVOKED"
+            mem.revoked_at = now_utc
+            mem.updated_at = now_utc
+            revoked_count += 1
+
+        linked_profile = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == mem.space_id,
+                MemberProfile.membership_id == mem.id,
+            )
+        ).scalar_one_or_none()
+
+        if linked_profile is not None and linked_profile.status != "ERASED":
+            if erase_linked_profiles:
+                erase_member_profile(session, mem.space_id, mem.id, linked_profile.id)
+                erased_profiles_count += 1
+            elif linked_profile.status != "ARCHIVED":
+                linked_profile.status = "ARCHIVED"
+                linked_profile.archived_at = now_utc
+                linked_profile.updated_at = now_utc
+                session.flush()
+                dispatch_profile_deactivated(session, mem.space_id, linked_profile.id, reason="ACCOUNT_DELETED")
+
+        emit_event(
+            session=session,
+            space_id=mem.space_id,
+            actor_id=mem.id,
+            event_type="SPACE_MEMBERSHIP_REVOKED",
+            payload=SpaceMembershipRevokedPayload(
+                membership_id=str(mem.id),
+                profile_outcome="ERASED" if erase_linked_profiles else "ARCHIVED",
+            ).model_dump(),
+        )
+        emit_event(
+            session=session,
+            space_id=mem.space_id,
+            actor_id=mem.id,
+            event_type="USER_ACCOUNT_STATUS_CHANGED",
+            payload=UserAccountStatusChangedPayload(
+                user_account_id=str(account.id),
+                previous_status=previous_account_status,
+                new_status="ERASED",
+            ).model_dump(),
+        )
+
+        mem.user_account_id = None
+        mem.updated_at = now_utc
+
+        shadow_user = session.execute(
+            select(User).where(User.id == mem.id)
+        ).scalar_one_or_none()
+        if shadow_user is not None:
+            shadow_user.subject_id = None
+            shadow_user.email = f"erased-{mem.id}@erased.invalid"
+
+    account.status = "ERASED"
+    account.subject_id = None
+    account.email = None
+    account.deleted_at = now_utc
+    account.updated_at = now_utc
+    session.flush()
+
+    return {
+        "status": "erased",
+        "user_account_id": str(account.id),
+        "revoked_memberships": revoked_count,
+        "erased_profiles": erased_profiles_count,
     }
