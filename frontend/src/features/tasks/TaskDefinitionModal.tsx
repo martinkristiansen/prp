@@ -38,6 +38,7 @@ interface TaskDefinitionModalProps {
   containers: Container[];
   items: ItemSearchResult[];
   members: MemberRewardBalance[];
+  actorDisplayNames?: Record<string, string | null>;
   onClose: () => void;
   onSubmitCreate: (payload: TaskDefinitionCreatePayload) => Promise<void>;
   onSubmitUpdate: (taskDefId: string, payload: TaskDefinitionUpdatePayload) => Promise<void>;
@@ -59,6 +60,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   containers,
   items,
   members,
+  actorDisplayNames,
   onClose,
   onSubmitCreate,
   onSubmitUpdate,
@@ -625,7 +627,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                     <option value="">Velg medlem...</option>
                     {members.map((m) => (
                       <option key={m.member_id} value={m.member_id}>
-                        {m.email}
+                        {actorDisplayNames?.[m.member_id] || m.email}
                       </option>
                     ))}
                   </select>

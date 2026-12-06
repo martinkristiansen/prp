@@ -8,7 +8,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_actor
-from app.models.identity import Role, Space, User
+from app.models.identity import MemberProfile, Role, Space, SpaceMembership, User, UserAccount
 
 T = TypeVar("T")
 
@@ -43,10 +43,31 @@ def authorize_space_access(
     if not space or user.space_id != space_id:
         abort(make_response(jsonify({"error": "Space not found"}), 404))
 
+    # Enforce SpaceMembership status if a membership record exists (REVOKED -> 404)
+    membership = session.execute(
+        select(SpaceMembership).where(
+            SpaceMembership.id == user.id,
+            SpaceMembership.space_id == space_id,
+        )
+    ).scalar_one_or_none()
+    if membership is not None:
+        if membership.status != "ACTIVE":
+            abort(make_response(jsonify({"error": "Space not found"}), 404))
+        if membership.user_account_id is not None:
+            account = session.execute(
+                select(UserAccount).where(UserAccount.id == membership.user_account_id)
+            ).scalar_one_or_none()
+            if account is not None and account.status == "SUSPENDED":
+                abort(make_response(jsonify({"error": "Forbidden: Account is suspended"}), 403))
+            if account is not None and account.status != "ACTIVE":
+                abort(make_response(jsonify({"error": "Unauthorized: Account is not active"}), 401))
+            g.current_account = account
+
     # 3. Enforce role capability permissions strictly scoped to space_id
     #    (never trust eager user.role without verifying role.space_id == space_id)
+    effective_role_id = membership.role_id if membership is not None else user.role_id
     role = session.execute(
-        select(Role).where(Role.id == user.role_id, Role.space_id == space_id)
+        select(Role).where(Role.id == effective_role_id, Role.space_id == space_id)
     ).scalar_one_or_none()
 
     if not role:
@@ -67,9 +88,20 @@ def authorize_space_access(
             )
         )
 
-    # Cache in request context
+    # Resolve linked MemberProfile (if present) and cache in request context
+    profile = None
+    if membership is not None:
+        profile = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.space_id == space_id,
+                MemberProfile.membership_id == membership.id,
+            )
+        ).scalar_one_or_none()
+
     g.current_user = user
     g.current_role = role
+    g.current_membership = membership
+    g.current_profile = profile
 
     # 4. Enforce module availability after authentication, membership, and capability checks
     if required_module is not None:

@@ -14,7 +14,7 @@ from app.models.identity import SpaceModule
 from app.schemas.identity import SpaceModuleOut
 from app.services.event_service import emit_event
 
-CORE_PLATFORM_MODULES: tuple[str, ...] = ("auth", "spaces", "events", "media", "search")
+CORE_PLATFORM_MODULES: tuple[str, ...] = ("auth", "spaces", "people", "events", "media", "search")
 
 
 @dataclass(frozen=True)

@@ -232,12 +232,16 @@ def claim_quest(
             f"Quest '{q_def.quest_key}' requires {q_def.milestone_target} (currently {current})"
         )
 
+    from app.services.identity_service import get_linked_profile_id_for_membership
+
     ledger_row = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
         member_id=actor_id,
+        member_profile_id=get_linked_profile_id_for_membership(session, space_id, actor_id),
         instance_id=None,
         points_delta=q_def.points_reward,
+        reason_code="QUEST_CLAIMED",
         reason=f"Data Quality Quest: {q_def.quest_key}",
     )
     session.add(ledger_row)

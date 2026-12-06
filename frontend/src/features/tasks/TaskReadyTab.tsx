@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
+import { resolveActorDisplayName } from '../people';
 import type { TaskContextFilter, TaskInstance } from '../../types/domain';
 import {
   formatDueText,
@@ -21,6 +22,7 @@ import {
 
 interface TaskReadyTabProps {
   instances: TaskInstance[];
+  actorDisplayNames?: Record<string, string | null>;
   contextFilter: TaskContextFilter | null;
   onClearContextFilter?: () => void;
   onNavigateToInventory?: (containerId: string, itemId?: string | null) => void;
@@ -33,6 +35,7 @@ interface TaskReadyTabProps {
 
 export const TaskReadyTab: React.FC<TaskReadyTabProps> = ({
   instances,
+  actorDisplayNames,
   contextFilter,
   onClearContextFilter,
   onNavigateToInventory,
@@ -101,7 +104,9 @@ export const TaskReadyTab: React.FC<TaskReadyTabProps> = ({
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                       <UserCheck className="w-3 h-3 text-slate-400" />
-                      {inst.assigned_to_email || 'Assigned'}
+                      {inst.assigned_to && actorDisplayNames && Object.prototype.hasOwnProperty.call(actorDisplayNames, inst.assigned_to)
+                        ? resolveActorDisplayName(inst.assigned_to, actorDisplayNames, t.common.formerMember)
+                        : (inst.assigned_to_email || 'Assigned')}
                     </span>
                   )}
                   {inst.status === 'SNOOZED' && (

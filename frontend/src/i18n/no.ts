@@ -29,6 +29,7 @@ export const NO_TRANSLATIONS: Translations = {
     yes: 'Ja',
     no: 'Nei',
     you: 'Deg',
+    formerMember: 'Tidligere medlem',
   },
   nav: {
     today: 'Hjem & I dag',

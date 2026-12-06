@@ -16,6 +16,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import type { ActivityEvent, Container, Item } from '../../types/domain';
 import { renderEventSummary } from './activityEventSummary';
 import { formatEventTimestamp, getEventVisuals, parseUtcDate } from './activityVisuals';
+import { resolveActorDisplayName } from '../people';
 
 export type ActivityScope = 'root' | 'container' | 'item';
 
@@ -23,6 +24,7 @@ interface ActivityFeedProps {
   spaceId: string;
   selectedContainer: Container | null;
   selectedItem: Item | null;
+  actorDisplayNames?: Record<string, string | null>;
   onClearSelectedItem: () => void;
   onSelectContainerById?: (containerId: string) => void;
   allContainers: Container[];
@@ -35,6 +37,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
   spaceId,
   selectedContainer,
   selectedItem,
+  actorDisplayNames,
   onClearSelectedItem,
   onSelectContainerById,
   allContainers,
@@ -334,6 +337,12 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
                 </div>
 
                 {renderEventSummary(ev, resolveContainerName, selectedItem, locale)}
+
+                {ev.actor_id && (
+                  <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                    {resolveActorDisplayName(ev.actor_id, actorDisplayNames, t.common.formerMember)}
+                  </div>
+                )}
               </div>
             );
           })

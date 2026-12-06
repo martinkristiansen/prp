@@ -3,7 +3,7 @@ from flask import Blueprint, request, jsonify, abort, make_response
 from pydantic import ValidationError
 from sqlalchemy import select, func
 
-from app.core.auth import get_current_actor
+from app.core.auth import get_current_account, get_current_actor
 from app.core.authorization import ROLE_CAPABILITIES, authorize_space_access, get_space_entity
 from app.core.module_registry import (
     UnknownModuleError,
@@ -13,11 +13,12 @@ from app.core.module_registry import (
     set_space_module_enabled,
 )
 from app.database import get_db_session
-from app.models.identity import Role, Space, User
+from app.models.identity import Role, Space, SpaceMembership, User
 from app.models.inventory import Container, Item
 from app.schemas.events import SpaceOwnershipInitializedPayload
 from app.schemas.identity import CreateSpaceSchema, SpaceModulesListOut, SpaceModuleUpdate
 from app.services.event_service import emit_event
+from app.services.identity_service import ensure_identity_records_for_user
 
 spaces_bp = Blueprint("spaces", __name__)
 
@@ -53,23 +54,50 @@ def _serialize_space_summary(
 
 @spaces_bp.route("/api/spaces", methods=["GET"])
 def list_user_spaces():
-    """List only Spaces where the authenticated actor holds an active User membership."""
+    """List only Spaces where the authenticated actor holds an ACTIVE SpaceMembership (or legacy User)."""
     session = get_db_session()
     hint_space_id = _parse_optional_space_hint()
-    actor = get_current_actor(session, hint_space_id)
 
-    stmt = (
-        select(Space, User, Role)
-        .join(User, User.space_id == Space.id)
-        .join(Role, (Role.id == User.role_id) & (Role.space_id == Space.id))
-    )
-    if actor.subject_id:
-        stmt = stmt.where(User.subject_id == actor.subject_id)
+    # Check if caller authenticates as a valid ACTIVE UserAccount (supports 0-membership accounts -> {"spaces": []})
+    account = get_current_account(session)
+    if account is not None:
+        stmt = (
+            select(Space, SpaceMembership, Role)
+            .join(SpaceMembership, SpaceMembership.space_id == Space.id)
+            .join(Role, (Role.id == SpaceMembership.role_id) & (Role.space_id == Space.id))
+            .where(
+                SpaceMembership.user_account_id == account.id,
+                SpaceMembership.status == "ACTIVE",
+            )
+            .order_by(Space.created_at.asc())
+        )
+        rows = session.execute(stmt).all()
     else:
-        stmt = stmt.where(User.id == actor.id)
+        actor = get_current_actor(session, hint_space_id)
+        stmt = (
+            select(Space, User, Role)
+            .join(User, User.space_id == Space.id)
+            .join(Role, (Role.id == User.role_id) & (Role.space_id == Space.id))
+        )
+        if actor.subject_id:
+            stmt = stmt.where(User.subject_id == actor.subject_id)
+        else:
+            stmt = stmt.where(User.id == actor.id)
 
-    stmt = stmt.order_by(Space.created_at.asc())
-    rows = session.execute(stmt).all()
+        stmt = stmt.order_by(Space.created_at.asc())
+        raw_rows = session.execute(stmt).all()
+        # Exclude any Space where a SpaceMembership row exists for this user and is REVOKED
+        rows = []
+        for sp, usr, rl in raw_rows:
+            mem = session.execute(
+                select(SpaceMembership).where(
+                    SpaceMembership.id == usr.id,
+                    SpaceMembership.space_id == sp.id,
+                )
+            ).scalar_one_or_none()
+            if mem is not None and mem.status != "ACTIVE":
+                continue
+            rows.append((sp, usr, rl))
 
     spaces_out: list[dict] = []
     seen_space_ids: set[uuid.UUID] = set()
@@ -143,6 +171,7 @@ def create_empty_space():
     session.add(new_user)
     session.flush()
 
+    ensure_identity_records_for_user(session, new_user)
     seed_default_space_modules(session, new_space.id)
 
     init_payload = SpaceOwnershipInitializedPayload(

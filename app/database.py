@@ -160,6 +160,9 @@ def bootstrap_production_database(
             )
 
         from app.core.module_registry import seed_default_space_modules
+        from app.services.identity_service import ensure_identity_records_for_user
+
+        ensure_identity_records_for_user(session, owner_user)
         seed_default_space_modules(session, space.id)
 
         session.commit()
@@ -257,6 +260,11 @@ def transfer_space_ownership(
 
         # Demote current owner to MEMBER
         current_owner.role_id = member_role.id
+        session.flush()
+
+        from app.services.identity_service import ensure_identity_records_for_user
+        ensure_identity_records_for_user(session, current_owner)
+        ensure_identity_records_for_user(session, new_owner)
 
         # Emit immutable audit event via approved emit_event() with strict allowlist payload
         transfer_payload = SpaceOwnershipTransferredPayload(
@@ -328,6 +336,35 @@ def _ensure_dev_sqlite_columns(engine) -> None:
         if "unit" not in trr_cols:
             alter_statements.append(
                 "ALTER TABLE task_resource_requirements ADD COLUMN unit VARCHAR(20) NULL"
+            )
+
+    if "task_definitions" in existing_tables:
+        td_cols = {c["name"] for c in insp.get_columns("task_definitions")}
+        if "default_assignee_profile_id" not in td_cols:
+            alter_statements.append(
+                "ALTER TABLE task_definitions ADD COLUMN default_assignee_profile_id TEXT NULL"
+            )
+        if "last_assigned_profile_id" not in td_cols:
+            alter_statements.append(
+                "ALTER TABLE task_definitions ADD COLUMN last_assigned_profile_id TEXT NULL"
+            )
+
+    if "task_instances" in existing_tables:
+        ti_cols = {c["name"] for c in insp.get_columns("task_instances")}
+        if "assigned_profile_id" not in ti_cols:
+            alter_statements.append(
+                "ALTER TABLE task_instances ADD COLUMN assigned_profile_id TEXT NULL"
+            )
+
+    if "reward_ledger" in existing_tables:
+        rl_cols = {c["name"] for c in insp.get_columns("reward_ledger")}
+        if "member_profile_id" not in rl_cols:
+            alter_statements.append(
+                "ALTER TABLE reward_ledger ADD COLUMN member_profile_id TEXT NULL"
+            )
+        if "reason_code" not in rl_cols:
+            alter_statements.append(
+                "ALTER TABLE reward_ledger ADD COLUMN reason_code VARCHAR(40) NULL"
             )
 
     if alter_statements:
@@ -490,6 +527,11 @@ def bootstrap_database(
             )
             session.add(dev_user)
             session.flush()
+            existing_users = [dev_user]
+
+        from app.services.identity_service import ensure_identity_records_for_user
+        for u in existing_users:
+            ensure_identity_records_for_user(session, u, identity_provider="dev-local")
 
         # Seed dev containers and items only in development if container table is empty
         if not is_production:
@@ -588,7 +630,6 @@ def bootstrap_database(
         seed_default_space_modules(session, space.id)
 
         session.commit()
-
 
 
 def init_engine():

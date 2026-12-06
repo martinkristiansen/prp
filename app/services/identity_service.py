@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime, timezone
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.events import Event
+from app.models.identity import (
+    MemberProfile,
+    Role,
+    Space,
+    SpaceMembership,
+    User,
+    UserAccount,
+    VALID_USER_ACCOUNT_STATUSES,
+)
+from app.models.tasks import RewardLedger, TaskDefinition, TaskInstance
+
+
+def get_configured_identity_provider(auth_mode: str | None = None) -> str:
+    """
+    Returns the server-configured trusted identity provider namespace (`D1`).
+    NEVER derived from untrusted client headers.
+    """
+    configured = (os.getenv("PRP_IDENTITY_PROVIDER") or "").strip()
+    if configured:
+        return configured
+
+    resolved_mode = (auth_mode or os.getenv("PRP_AUTH_MODE") or "").strip().lower()
+    app_env = os.getenv("APP_ENV", os.getenv("FLASK_ENV", "development")).lower()
+    is_production = app_env in ("production", "staging", "prod")
+    if resolved_mode == "development" and not is_production:
+        return "dev-local"
+    return "proxy-default"
+
+
+def derive_default_display_name(email: str | None, fallback: str = "Owner") -> str:
+    """
+    Derives a clean, human-friendly default display_name without exposing synthetic `@prp.local` suffixes.
+    """
+    cleaned = (email or "").strip()
+    if cleaned and not cleaned.lower().endswith("@prp.local"):
+        local = (
+            cleaned.split("@", 1)[0]
+            .replace(".", " ")
+            .replace("_", " ")
+            .replace("-", " ")
+            .strip()
+        )
+        if local:
+            return local.title()[:100]
+    if cleaned.lower().endswith("@prp.local"):
+        local = cleaned.split("@", 1)[0].strip()
+        if local and local.lower() not in ("dev", "owner", "admin"):
+            formatted = local.replace(".", " ").replace("_", " ").replace("-", " ").strip()
+            if formatted:
+                return formatted.title()[:100]
+    return (fallback or "Member").strip()[:100] or "Member"
+
+
+def ensure_identity_records_for_user(
+    session: Session,
+    user: User,
+    identity_provider: str | None = None,
+    display_name: str | None = None,
+) -> tuple[UserAccount | None, SpaceMembership, MemberProfile]:
+    """
+    Idempotently ensures `UserAccount`, `SpaceMembership` (preserving `id == user.id`),
+    and linked default `MemberProfile` (`OD-11`) exist and stay in sync for `user`.
+    """
+    provider = (identity_provider or "").strip() or (
+        "dev-local"
+        if user.subject_id == "dev-owner" and not (os.getenv("PRP_IDENTITY_PROVIDER") or "").strip()
+        else get_configured_identity_provider()
+    )
+
+    role = session.execute(
+        select(Role).where(Role.id == user.role_id, Role.space_id == user.space_id)
+    ).scalar_one_or_none()
+    role_name = role.name if role else "MEMBER"
+
+    account: UserAccount | None = None
+    subject = (user.subject_id or "").strip() or None
+    if subject is not None:
+        account = session.execute(
+            select(UserAccount).where(
+                UserAccount.identity_provider == provider,
+                UserAccount.subject_id == subject,
+            )
+        ).scalar_one_or_none()
+        if account is None:
+            clean_email = (
+                None
+                if not user.email or user.email.strip().lower().endswith("@prp.local")
+                else user.email.strip()
+            )
+            account = UserAccount(
+                id=uuid.uuid4(),
+                identity_provider=provider,
+                subject_id=subject,
+                email=clean_email,
+                status="ACTIVE",
+            )
+            session.add(account)
+            session.flush()
+
+    membership = session.execute(
+        select(SpaceMembership).where(SpaceMembership.id == user.id)
+    ).scalar_one_or_none()
+
+    if membership is None:
+        membership = SpaceMembership(
+            id=user.id,
+            space_id=user.space_id,
+            user_account_id=account.id if account is not None else None,
+            role_id=user.role_id,
+            status="ACTIVE" if account is not None else "REVOKED",
+        )
+        session.add(membership)
+        session.flush()
+    else:
+        if membership.role_id != user.role_id:
+            membership.role_id = user.role_id
+        if account is not None and membership.user_account_id is None and membership.status == "ACTIVE":
+            membership.user_account_id = account.id
+        session.flush()
+
+    profile = session.execute(
+        select(MemberProfile).where(
+            MemberProfile.space_id == user.space_id,
+            MemberProfile.membership_id == membership.id,
+        )
+    ).scalar_one_or_none()
+
+    if profile is None:
+        fallback_label = "Owner" if role_name == "OWNER" else ("Viewer" if role_name == "VIEWER" else "Member")
+        resolved_name = (display_name or "").strip()[:100] or derive_default_display_name(
+            user.email, fallback=fallback_label
+        )
+        profile = MemberProfile(
+            id=uuid.uuid4(),
+            space_id=user.space_id,
+            membership_id=membership.id,
+            display_name=resolved_name,
+            profile_kind="RESIDENT",
+            eligible_for_rotation=(role_name != "VIEWER"),
+            status="ACTIVE",
+        )
+        session.add(profile)
+        session.flush()
+
+    return account, membership, profile
+
+
+def get_linked_profile_id_for_membership(
+    session: Session,
+    space_id: uuid.UUID,
+    membership_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Returns the linked `MemberProfile.id` for `(space_id, membership_id)` if present."""
+    if membership_id is None:
+        return None
+    return session.execute(
+        select(MemberProfile.id).where(
+            MemberProfile.space_id == space_id,
+            MemberProfile.membership_id == membership_id,
+        )
+    ).scalar_one_or_none()
+
+
+def set_user_account_status(
+    session: Session,
+    user_account_id: uuid.UUID,
+    new_status: str,
+) -> UserAccount:
+    """
+    Transitions a `UserAccount` between `ACTIVE` and `SUSPENDED` (`PPL-025`, `OD-14`).
+    Erased accounts cannot be reactivated.
+    """
+    normalized = (new_status or "").strip().upper()
+    if normalized not in ("ACTIVE", "SUSPENDED"):
+        raise ValueError("new_status must be 'ACTIVE' or 'SUSPENDED'")
+
+    account = session.execute(
+        select(UserAccount).where(UserAccount.id == user_account_id)
+    ).scalar_one_or_none()
+    if account is None:
+        raise LookupError(f"UserAccount '{user_account_id}' not found")
+    if account.status == "ERASED":
+        raise ValueError("Cannot change status of an ERASED UserAccount")
+
+    account.status = normalized
+    account.updated_at = datetime.now(timezone.utc)
+    session.flush()
+    return account
+
+
+def audit_legacy_identities(session: Session) -> dict:
+    """
+    Read-only pre-flight audit (`PPL-010`) validating legacy `users` data and FK integrity
+    before identity migration or maintenance-window cutover.
+    """
+    spaces = session.execute(select(Space)).scalars().all()
+    roles = session.execute(select(Role)).scalars().all()
+    users = session.execute(select(User)).scalars().all()
+
+    role_by_id = {r.id: r for r in roles}
+    user_by_id = {u.id: u for u in users}
+
+    null_subject_users: list[dict] = []
+    cross_space_roles: list[dict] = []
+    synthetic_emails: list[dict] = []
+    emails_by_subject: dict[str, set[str]] = {}
+
+    for u in users:
+        if not (u.subject_id or "").strip():
+            null_subject_users.append({"user_id": str(u.id), "space_id": str(u.space_id)})
+        else:
+            subj = u.subject_id.strip()
+            emails_by_subject.setdefault(subj, set()).add((u.email or "").strip().lower())
+
+        r = role_by_id.get(u.role_id)
+        if r is None or r.space_id != u.space_id:
+            cross_space_roles.append(
+                {
+                    "user_id": str(u.id),
+                    "user_space_id": str(u.space_id),
+                    "role_id": str(u.role_id),
+                    "role_space_id": str(r.space_id) if r else None,
+                }
+            )
+
+        if (u.email or "").strip().lower().endswith("@prp.local"):
+            synthetic_emails.append({"user_id": str(u.id), "space_id": str(u.space_id)})
+
+    divergent_emails = [
+        {"subject_id": subj, "email_count": len(emails)}
+        for subj, emails in emails_by_subject.items()
+        if len(emails) > 1
+    ]
+
+    # Check cross-Space user references in domain tables
+    cross_space_domain_refs: list[dict] = []
+    for td in session.execute(select(TaskDefinition)).scalars().all():
+        for field_name, uid in (
+            ("default_assignee_id", td.default_assignee_id),
+            ("last_assigned_member_id", td.last_assigned_member_id),
+        ):
+            if uid is not None:
+                target = user_by_id.get(uid)
+                if target is None or target.space_id != td.space_id:
+                    cross_space_domain_refs.append(
+                        {"table": "task_definitions", "id": str(td.id), "field": field_name}
+                    )
+
+    for ti in session.execute(select(TaskInstance)).scalars().all():
+        if ti.assigned_to is not None:
+            target = user_by_id.get(ti.assigned_to)
+            if target is None or target.space_id != ti.space_id:
+                cross_space_domain_refs.append(
+                    {"table": "task_instances", "id": str(ti.id), "field": "assigned_to"}
+                )
+
+    for rl in session.execute(select(RewardLedger)).scalars().all():
+        target = user_by_id.get(rl.member_id)
+        if target is None or target.space_id != rl.space_id:
+            cross_space_domain_refs.append(
+                {"table": "reward_ledger", "id": str(rl.id), "field": "member_id"}
+            )
+
+    for ev in session.execute(select(Event)).scalars().all():
+        target = user_by_id.get(ev.actor_id)
+        if target is None or target.space_id != ev.space_id:
+            cross_space_domain_refs.append(
+                {"table": "events", "id": str(ev.id), "field": "actor_id"}
+            )
+
+    # Check every Space has at least one OWNER with a non-null subject_id
+    spaces_missing_owner: list[dict] = []
+    for sp in spaces:
+        owner_role_ids = {r.id for r in roles if r.space_id == sp.id and r.name == "OWNER"}
+        has_valid_owner = any(
+            u.space_id == sp.id and u.role_id in owner_role_ids and bool((u.subject_id or "").strip())
+            for u in users
+        )
+        if not has_valid_owner:
+            spaces_missing_owner.append({"space_id": str(sp.id), "space_name": sp.name})
+
+    blocking_count = (
+        len(null_subject_users)
+        + len(cross_space_roles)
+        + len(cross_space_domain_refs)
+        + len(spaces_missing_owner)
+    )
+
+    return {
+        "total_spaces": len(spaces),
+        "total_users": len(users),
+        "blocking_count": blocking_count,
+        "has_blocking_anomalies": blocking_count > 0,
+        "null_subject_users": null_subject_users,
+        "cross_space_roles": cross_space_roles,
+        "cross_space_domain_refs": cross_space_domain_refs,
+        "spaces_missing_owner": spaces_missing_owner,
+        "divergent_emails": divergent_emails,
+        "synthetic_prp_local_emails": synthetic_emails,
+    }

@@ -215,12 +215,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         <div
           data-testid="current-user-badge"
-          title={currentUser ? `${currentUser.email} (${currentUser.role})` : t.common.loading}
+          title={currentUser ? `${currentUser.display_name || currentUser.email} (${currentUser.role})` : t.common.loading}
           className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap shrink-0"
         >
           <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span className="hidden sm:inline max-w-[95px] xl:max-w-[150px] 2xl:max-w-[200px] truncate">
-            {currentUser?.email || '…'}
+            {currentUser?.display_name || currentUser?.email || '…'}
           </span>
         </div>
 

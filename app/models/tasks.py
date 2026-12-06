@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -24,6 +25,12 @@ VALID_ASSIGNMENT_MODES: set[str] = {"DIRECT", "ROUND_ROBIN", "BOUNTY_POOL"}
 VALID_RECURRENCE_MODES: set[str] = {"FIXED", "FLOATING", "TRIGGER"}
 VALID_FOLLOWUP_ASSIGNMENT_MODES: set[str] = {"INHERIT_PREVIOUS", "BOUNTY_POOL", "USE_TARGET_DEFAULT"}
 VALID_INSTANCE_STATUSES: set[str] = {"SCHEDULED", "OPEN", "IN_PROGRESS", "SNOOZED", "DONE", "SKIPPED"}
+VALID_REWARD_REASON_CODES: set[str] = {
+    "TASK_COMPLETED",
+    "QUEST_CLAIMED",
+    "REWARD_REDEEMED",
+    "MANUAL_ADJUSTMENT",
+}
 
 
 def _default_knowledge_content() -> dict:
@@ -40,6 +47,18 @@ class TaskDefinition(SpaceScopedMixin, TimestampMixin, Base):
         CheckConstraint(
             "default_assignment_mode IN ('DIRECT', 'ROUND_ROBIN', 'BOUNTY_POOL')",
             name="ck_task_def_assignment_mode",
+        ),
+        ForeignKeyConstraint(
+            ["space_id", "default_assignee_profile_id"],
+            ["member_profiles.space_id", "member_profiles.id"],
+            name="fk_task_def_default_assignee_profile",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["space_id", "last_assigned_profile_id"],
+            ["member_profiles.space_id", "member_profiles.id"],
+            name="fk_task_def_last_assigned_profile",
+            ondelete="RESTRICT",
         ),
     )
 
@@ -65,6 +84,8 @@ class TaskDefinition(SpaceScopedMixin, TimestampMixin, Base):
     default_assignment_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="BOUNTY_POOL")
     default_assignee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     last_assigned_member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    default_assignee_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    last_assigned_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -265,6 +286,12 @@ class TaskInstance(SpaceScopedMixin, Base):
         CheckConstraint("actual_minutes IS NULL OR actual_minutes >= 1", name="ck_task_instance_actual_min"),
         Index("idx_task_instances_status_avail", "space_id", "status", "available_at"),
         Index("idx_task_instances_chain_root", "chain_root_id"),
+        ForeignKeyConstraint(
+            ["space_id", "assigned_profile_id"],
+            ["member_profiles.space_id", "member_profiles.id"],
+            name="fk_task_inst_assigned_profile",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -272,6 +299,7 @@ class TaskInstance(SpaceScopedMixin, Base):
         ForeignKey("task_definitions.id", ondelete="CASCADE"), nullable=False, index=True
     )
     assigned_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    assigned_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="OPEN")
 
     parent_instance_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -311,14 +339,26 @@ class RewardLedger(SpaceScopedMixin, Base):
     __tablename__ = "reward_ledger"
     __table_args__ = (
         Index("idx_reward_ledger_member", "space_id", "member_id", "created_at"),
+        ForeignKeyConstraint(
+            ["space_id", "member_profile_id"],
+            ["member_profiles.space_id", "member_profiles.id"],
+            name="fk_reward_ledger_member_profile",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "reason_code IS NULL OR reason_code IN ('TASK_COMPLETED', 'QUEST_CLAIMED', 'REWARD_REDEEMED', 'MANUAL_ADJUSTMENT')",
+            name="ck_reward_ledger_reason_code",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    member_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     instance_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("task_instances.id", ondelete="SET NULL"), nullable=True
     )
     points_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     reason: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

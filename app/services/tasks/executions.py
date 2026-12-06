@@ -49,11 +49,14 @@ def create_task_instance(
         if (assigned_to is not None or not use_default_assignment)
         else resolve_assignee_for_definition(session, space_id, task_def)
     )
+    from app.services.identity_service import get_linked_profile_id_for_membership
+
     instance = TaskInstance(
         id=uuid.uuid4(),
         space_id=space_id,
         task_def_id=task_def.id,
         assigned_to=resolved_assignee,
+        assigned_profile_id=get_linked_profile_id_for_membership(session, space_id, resolved_assignee),
         status=status,
         parent_instance_id=parent_instance_id,
         chain_root_id=chain_root_id,
@@ -290,13 +293,17 @@ def complete_task_instance(
         points_earned = int(round(points_earned * 1.20))
         bonus_applied = True
 
+    from app.services.identity_service import get_linked_profile_id_for_membership
+
     reason = f"Fullført: {task_def.title}" + (" (+20% kjede-tidsfristbonus)" if bonus_applied else "")
     ledger_entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
         member_id=member_id,
+        member_profile_id=get_linked_profile_id_for_membership(session, space_id, member_id),
         instance_id=instance.id,
         points_delta=points_earned,
+        reason_code="TASK_COMPLETED",
         reason=reason[:255],
     )
     session.add(ledger_entry)
@@ -541,8 +548,11 @@ def claim_task_instance(
     if instance.status in ("DONE", "SKIPPED"):
         raise TaskValidationError(f"Cannot claim closed TaskInstance '{instance_id}'")
 
+    from app.services.identity_service import get_linked_profile_id_for_membership
+
     _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
     instance.assigned_to = member_id
+    instance.assigned_profile_id = get_linked_profile_id_for_membership(session, space_id, member_id)
     if instance.status == "SNOOZED":
         instance.status = "OPEN"
     session.flush()
@@ -596,12 +606,16 @@ def redeem_rewards(
     if balance < points:
         raise TaskValidationError(f"Insufficient reward points: balance is {balance}, requested {points}")
 
+    from app.services.identity_service import get_linked_profile_id_for_membership
+
     entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=space_id,
         member_id=member_id,
+        member_profile_id=get_linked_profile_id_for_membership(session, space_id, member_id),
         instance_id=None,
         points_delta=-points,
+        reason_code="REWARD_REDEEMED",
         reason=reason.strip()[:255],
     )
     session.add(entry)
