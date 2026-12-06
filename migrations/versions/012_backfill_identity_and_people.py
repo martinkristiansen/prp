@@ -1,7 +1,7 @@
 """idempotently backfill user_accounts, space_memberships, member_profiles and profile references (People Foundations Inc 1)
 
-Revision ID: 012_backfill_identity_and_people
-Revises: 011_identity_and_people_foundations
+Revision ID: 012_people_backfill
+Revises: 011_people_foundations
 Create Date: 2026-12-06 10:26:00.000000
 
 """
@@ -12,8 +12,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = "012_backfill_identity_and_people"
-down_revision: Union[str, None] = "011_identity_and_people_foundations"
+revision: str = "012_people_backfill"
+down_revision: Union[str, None] = "011_people_foundations"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
