@@ -47,6 +47,8 @@ interface ContainerTasksSectionProps {
   selectedItem: Item | null;
   allContainers: Container[];
   members: MemberRewardBalance[];
+  actorDisplayNames?: Record<string, string | null>;
+  canWrite?: boolean;
   refreshTrigger?: number;
   onShowToast?: (message: string, type?: 'success' | 'error') => void;
   onTaskActivity?: () => void | Promise<void>;
@@ -63,6 +65,8 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
   selectedItem,
   allContainers,
   members,
+  actorDisplayNames,
+  canWrite = true,
   refreshTrigger = 0,
   onShowToast,
   onTaskActivity,
@@ -546,23 +550,27 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
                         className="flex items-center gap-1.5 shrink-0"
                         onDoubleClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          onClick={() => openEditForDefinition(def)}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                          <span>Rediger</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleTriggerDefinition(def)}
-                          data-testid={`container-trigger-task-btn-${def.id}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
-                        >
-                          <Play className="w-3 h-3" />
-                          <span>Start nå</span>
-                        </button>
+                        {canWrite && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditForDefinition(def)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Rediger</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleTriggerDefinition(def)}
+                              data-testid={`container-trigger-task-btn-${def.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+                            >
+                              <Play className="w-3 h-3" />
+                              <span>Start nå</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -576,6 +584,7 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
       {/* Completion Modal */}
       <TaskCompletionModal
         instance={completingInstance}
+        members={members}
         onClose={() => setCompletingInstance(null)}
         onSubmit={handleCompleteSubmit}
       />
@@ -584,6 +593,7 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
       <TaskDefinitionModal
         isOpen={defModalState.isOpen}
         mode={defModalState.mode}
+        spaceId={spaceId}
         initialTitle=""
         initialContainerId={container.id}
         initialAssetId={selectedItem?.id || null}
@@ -592,6 +602,7 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
         containers={allContainers}
         items={effectiveSpaceItems}
         members={members}
+        actorDisplayNames={actorDisplayNames}
         onClose={() => setDefModalState((prev) => ({ ...prev, isOpen: false }))}
         onSubmitCreate={handleCreateTask}
         onSubmitUpdate={handleUpdateTask}

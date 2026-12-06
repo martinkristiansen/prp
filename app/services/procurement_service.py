@@ -418,6 +418,10 @@ def update_procurement_item(
     if "title" in updates and updates["title"] is not None:
         row.title = updates["title"]
     if "status" in updates and updates["status"] is not None:
+        if updates["status"] != row.status and row.status in ("RECEIVED", "CANCELLED"):
+            raise ProcurementValidationError(
+                f"Cannot change status of a {row.status} procurement item"
+            )
         row.status = updates["status"]
     if "domain" in updates:
         row.domain = updates["domain"]
@@ -446,10 +450,12 @@ def update_procurement_item(
 
     session.flush()
 
-    serialized_updates = {
-        k: str(v) if isinstance(v, (uuid.UUID, Decimal)) else v
-        for k, v in updates.items()
-    }
+    serialized_updates = {}
+    for k, v in updates.items():
+        if k == "notes":
+            serialized_updates["has_notes"] = bool(v and str(v).strip())
+        else:
+            serialized_updates[k] = str(v) if isinstance(v, (uuid.UUID, Decimal)) else v
     emit_event(
         session=session,
         space_id=space_id,
@@ -627,29 +633,38 @@ def complete_shopping_trip(
                 preferred_container_id=ov.target_container_id,
             )
 
+    bind = session.get_bind()
+    is_pg = bind is not None and bind.dialect.name == "postgresql"
+
     if payload.item_ids is not None:
         if not payload.item_ids:
             raise ProcurementValidationError("item_ids cannot be empty when explicitly provided")
-        target_rows = list(
-            session.execute(
-                select(ProcurementItem).where(
-                    ProcurementItem.space_id == space_id,
-                    ProcurementItem.id.in_(payload.item_ids),
-                    ProcurementItem.status.in_(ACTIVE_PROCUREMENT_STATUSES),
-                )
-            ).scalars().all()
+        target_stmt = (
+            select(ProcurementItem)
+            .where(
+                ProcurementItem.space_id == space_id,
+                ProcurementItem.id.in_(payload.item_ids),
+                ProcurementItem.status.in_(ACTIVE_PROCUREMENT_STATUSES),
+            )
+            .order_by(ProcurementItem.id.asc())
         )
+        if is_pg:
+            target_stmt = target_stmt.with_for_update()
+        target_rows = list(session.execute(target_stmt).scalars().all())
         if len(target_rows) != len(set(payload.item_ids)):
             raise ProcurementValidationError("One or more specified items were not found or are not active")
     else:
-        target_rows = list(
-            session.execute(
-                select(ProcurementItem).where(
-                    ProcurementItem.space_id == space_id,
-                    ProcurementItem.status == "IN_CART",
-                )
-            ).scalars().all()
+        target_stmt = (
+            select(ProcurementItem)
+            .where(
+                ProcurementItem.space_id == space_id,
+                ProcurementItem.status == "IN_CART",
+            )
+            .order_by(ProcurementItem.id.asc())
         )
+        if is_pg:
+            target_stmt = target_stmt.with_for_update()
+        target_rows = list(session.execute(target_stmt).scalars().all())
 
     if not target_rows:
         raise ProcurementValidationError("No checked items in cart to complete")
@@ -754,18 +769,27 @@ def receive_procurement_item(
     item_id: uuid.UUID,
     payload: ReceiveProcurementItemRequest,
 ) -> ProcurementItemOut:
+    from sqlalchemy import update
+
     now = datetime.now(timezone.utc)
-    row = session.execute(
-        select(ProcurementItem).where(
-            ProcurementItem.id == item_id,
-            ProcurementItem.space_id == space_id,
-        )
-    ).scalar_one_or_none()
+    bind = session.get_bind()
+    row_stmt = select(ProcurementItem).where(
+        ProcurementItem.id == item_id,
+        ProcurementItem.space_id == space_id,
+    )
+    if bind is not None and bind.dialect.name == "postgresql":
+        row_stmt = row_stmt.with_for_update()
+    row = session.execute(row_stmt).scalar_one_or_none()
     if not row:
         raise ProcurementNotFoundError("Procurement item not found in this space")
 
     if row.status in ("RECEIVED", "CANCELLED"):
         raise ProcurementValidationError(f"Cannot receive item with status '{row.status}'")
+
+    # DISC-006 / OD-22: Enforce target domain module is enabled before receiving into inventory
+    from app.core.module_registry import module_for_item_domain, require_module_enabled
+
+    require_module_enabled(space_id, module_for_item_domain(row.domain), session=session)
 
     if payload.container_id is not None:
         _validate_space_links(
@@ -774,14 +798,29 @@ def receive_procurement_item(
             preferred_container_id=payload.container_id,
         )
 
+    # BUG-008: Atomic conditional claim prevents duplicate stock lots under concurrent receipt
+    claim_res = session.execute(
+        update(ProcurementItem)
+        .where(
+            ProcurementItem.id == item_id,
+            ProcurementItem.space_id == space_id,
+            ProcurementItem.status.notin_(("RECEIVED", "CANCELLED")),
+        )
+        .values(
+            status="RECEIVED",
+            purchased_at=row.purchased_at or now,
+        )
+    )
+    if claim_res.rowcount != 1:
+        raise ProcurementValidationError(f"Procurement item '{item_id}' was already received or cancelled concurrently")
+    session.refresh(row)
+
     if payload.quantity is not None:
         row.quantity = Decimal(str(payload.quantity)).quantize(Decimal("0.01"))
     if payload.actual_price is not None:
         row.actual_price = payload.actual_price
     if payload.currency is not None:
         row.currency = payload.currency
-    if row.purchased_at is None:
-        row.purchased_at = now
 
     target_container_id = payload.container_id or row.preferred_container_id
     received = _receive_row_into_inventory(

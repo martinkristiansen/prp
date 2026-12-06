@@ -460,10 +460,131 @@ export function renderEventSummary(
         </p>
       );
     }
-    default: {
+    case 'MEMBER_PROFILE_CREATED': {
       return (
-        <p className="text-xs text-slate-600 dark:text-slate-300 font-mono break-all">
-          {JSON.stringify(p)}
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'La til husstandsprofil' : 'Added household profile'}{' '}
+          {p.profile_kind ? `(${p.profile_kind})` : ''}
+        </p>
+      );
+    }
+    case 'MEMBER_PROFILE_UPDATED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Oppdaterte husstandsprofil' : 'Updated household profile'}
+        </p>
+      );
+    }
+    case 'MEMBER_PROFILE_ARCHIVED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Arkiverte husstandsprofil' : 'Archived household profile'}
+        </p>
+      );
+    }
+    case 'MEMBER_PROFILE_RESTORED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Gjenopprettet husstandsprofil' : 'Restored household profile'}
+        </p>
+      );
+    }
+    case 'MEMBER_PROFILE_ERASED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Slettet profildata permanent' : 'Permanently erased profile data'}
+        </p>
+      );
+    }
+    case 'MEMBER_PROFILE_LINKED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Koblet profil til tilgang' : 'Linked profile to membership'}
+        </p>
+      );
+    }
+    case 'MEMBER_PROFILE_UNLINKED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Koblet profil fra tilgang' : 'Unlinked profile from membership'}
+        </p>
+      );
+    }
+    case 'SPACE_MEMBERSHIP_GRANTED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Ga tilgang til rommet' : 'Granted Space access'}
+          {p.role_name ? ` (${p.role_name})` : ''}
+        </p>
+      );
+    }
+    case 'SPACE_MEMBERSHIP_ROLE_CHANGED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Endret tilgangsrolle' : 'Changed membership role'}
+          {p.old_role && p.new_role ? `: ${p.old_role} → ${p.new_role}` : ''}
+        </p>
+      );
+    }
+    case 'SPACE_MEMBERSHIP_REVOKED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Trakk tilbake tilgang til rommet' : 'Revoked Space access'}
+        </p>
+      );
+    }
+    case 'SPACE_MEMBERSHIP_REACTIVATED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Reaktiverte tilgang til rommet' : 'Reactivated Space access'}
+        </p>
+      );
+    }
+    case 'USER_ACCOUNT_STATUS_CHANGED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Endret kontostatus' : 'Changed account status'}
+          {p.new_status ? ` (${p.new_status})` : ''}
+        </p>
+      );
+    }
+    case 'USER_ACCOUNT_DELETED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Slettet brukerkonto' : 'Deleted user account'}
+        </p>
+      );
+    }
+    case 'SPACE_OWNERSHIP_INITIALIZED':
+    case 'SPACE_OWNERSHIP_TRANSFERRED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {ev.event_type === 'SPACE_OWNERSHIP_INITIALIZED'
+            ? locale === 'no'
+              ? 'Initialiserte eierskap for rommet'
+              : 'Initialized Space ownership'
+            : locale === 'no'
+            ? 'Overførte eierskap for rommet'
+            : 'Transferred Space ownership'}
+        </p>
+      );
+    }
+    case 'SPACE_MODULE_UPDATED': {
+      return (
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          {locale === 'no' ? 'Oppdaterte modul' : 'Updated module'}{' '}
+          <span className="font-semibold text-slate-900 dark:text-white">
+            {p.module_key || ''}
+          </span>{' '}
+          ({p.enabled ? (locale === 'no' ? 'aktivert' : 'enabled') : locale === 'no' ? 'deaktivert' : 'disabled'})
+        </p>
+      );
+    }
+    default: {
+      const readable = ev.event_type.replace(/_/g, ' ').toLowerCase();
+      return (
+        <p className="text-xs text-slate-600 dark:text-slate-300 capitalize">
+          {readable}
         </p>
       );
     }

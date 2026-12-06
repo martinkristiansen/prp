@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -53,6 +53,7 @@ interface TaskBoardViewProps {
   spaceId: string;
   members?: MemberRewardBalance[];
   actorDisplayNames?: Record<string, string | null>;
+  canWrite?: boolean;
   refreshTrigger?: number;
   contextFilter?: TaskContextFilter | null;
   onClearContextFilter?: () => void;
@@ -68,6 +69,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   spaceId,
   members = [],
   actorDisplayNames,
+  canWrite = true,
   refreshTrigger,
   contextFilter = null,
   onClearContextFilter,
@@ -116,7 +118,10 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
   const [chainWindowMins, setChainWindowMins] = useState<string>('60');
   const [chainAssignMode, setChainAssignMode] = useState<FollowUpAssignmentMode>('INHERIT_PREVIOUS');
 
+  const loadSeqRef = useRef(0);
+
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setIsLoading(true);
     try {
       const ctxOpts = contextFilter
@@ -133,15 +138,20 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
         fetchContainers(spaceId).catch(() => [] as Container[]),
         searchItems(spaceId, {}).catch(() => [] as ItemSearchResult[]),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setReadyInstances(ready);
       setScheduledInstances(waiting);
       setDefinitions(defs);
       setContainers(containerList);
       setInventoryItems(itemList);
     } catch (err: any) {
-      onShowToast(err.message || 'Kunne ikke laste oppgavedata', 'error');
+      if (seq === loadSeqRef.current) {
+        onShowToast(err.message || 'Kunne ikke laste oppgavedata', 'error');
+      }
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [spaceId, contextFilter, onShowToast]);
 
@@ -479,6 +489,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
             <TaskReadyTab
               instances={readyInstances}
               actorDisplayNames={actorDisplayNames}
+              canWrite={canWrite}
               contextFilter={contextFilter}
               onClearContextFilter={onClearContextFilter}
               onNavigateToInventory={onNavigateToInventory}
@@ -537,6 +548,7 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
       {/* Completion Modal */}
       <TaskCompletionModal
         instance={completingInstance}
+        members={members}
         onClose={() => setCompletingInstance(null)}
         onSubmit={handleCompleteSubmit}
       />

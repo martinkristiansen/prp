@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Home, Download, AlertCircle, CheckCircle2, Eye } from 'lucide-react';
 import { importHomeAssistant } from '../api/containers';
+import { useModalEscape } from '../utils/useModalEscape';
 
 interface HAImportModalProps {
   isOpen: boolean;
@@ -20,6 +21,24 @@ export const HAImportModal: React.FC<HAImportModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setHaToken('');
+      setHaUrl('http://homeassistant.local:8123');
+      setError(null);
+      setResult(null);
+      setIsSubmitting(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    setHaToken('');
+    setError(null);
+    setResult(null);
+  }, [spaceId]);
+
+  useModalEscape(isOpen, onClose, isSubmitting);
 
   if (!isOpen) return null;
 

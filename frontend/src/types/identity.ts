@@ -19,7 +19,7 @@ export interface CurrentUser {
   user_account_id?: string | null;
   profile_id?: string | null;
   display_name?: string | null;
-  email: string;
+  email?: string | null;
   subject_id?: string | null;
   role: string;
   space_id: string;

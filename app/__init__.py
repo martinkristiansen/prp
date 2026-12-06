@@ -75,6 +75,12 @@ def create_app(test_config: dict | None = None) -> Flask:
             "Production authentication requires stable provider-issued subject identifiers."
         )
 
+    if is_production and os.getenv("PRP_ALLOW_LEGACY_UUID_AUTH", "0").lower() in ("1", "true", "yes"):
+        raise RuntimeError(
+            f"FATAL SECURITY REFUSAL: PRP_ALLOW_LEGACY_UUID_AUTH is strictly forbidden in '{app_env}' environment. "
+            "Production authentication requires stable provider-issued subject identifiers."
+        )
+
     if auth_mode == "development" and not is_production:
         print(
             "[PRP SECURITY NOTICE] Running with DEVELOPMENT authentication mode. "
@@ -172,6 +178,34 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(media_bp)
     app.register_blueprint(quests_bp)
 
+    # Global HTTP defense-in-depth security headers (DISC-008)
+    @app.after_request
+    def apply_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return response
+
+    # Global JSON error handlers for /api/* routes (DISC-008: prevent Werkzeug HTML leaks)
+    @app.errorhandler(404)
+    def handle_not_found(err):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Not found"}), 404
+        return err
+
+    @app.errorhandler(405)
+    def handle_method_not_allowed(err):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Method not allowed"}), 405
+        return err
+
+    @app.errorhandler(500)
+    def handle_internal_server_error(err):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Internal server error"}), 500
+        return err
+
     # Healthcheck endpoint
     @app.route("/health", methods=["GET"])
     def healthcheck():
@@ -197,7 +231,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             candidate = os.path.normpath(os.path.join(frontend_dist_dir, path))
             if (
                 path
-                and candidate.startswith(frontend_dist_dir)
+                and os.path.commonpath([frontend_dist_dir, candidate]) == frontend_dist_dir
                 and os.path.isfile(candidate)
             ):
                 return send_from_directory(frontend_dist_dir, path)

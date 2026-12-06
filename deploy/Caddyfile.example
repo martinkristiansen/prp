@@ -10,6 +10,15 @@
 # ==============================================================================
 
 prp.yourdomain.tld {
+    # Defense-in-depth HTTP security headers (DISC-008)
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+
     # 1. Always proxy Authentik outpost endpoints directly to Authentik without auth interception
     reverse_proxy /outpost.goauthentik.io/* http://<AUTHENTIK_LXC_IP>:9000
 

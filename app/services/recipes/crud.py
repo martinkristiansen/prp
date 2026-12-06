@@ -431,6 +431,11 @@ def update_recipe(
         "linked_task_def_id",
         "is_archived",
     )
+    non_nullable_recipe_fields = ("title", "base_servings", "knowledge_status", "is_archived")
+    for nf in non_nullable_recipe_fields:
+        if nf in updates and updates[nf] is None:
+            raise RecipeValidationError(f"Field '{nf}' cannot be null")
+
     for field in scalar_fields:
         if field in updates:
             val = updates[field]
@@ -478,9 +483,23 @@ def delete_recipe(
     if not recipe:
         raise RecipeNotFoundError("Recipe not found in this space")
 
+    from app.core.storage import get_storage_backend
+    from app.models.media import MediaAttachment
+    from app.services.media_service import schedule_post_commit_storage_delete
+
+    media_rows = session.execute(
+        select(MediaAttachment).where(
+            MediaAttachment.space_id == space_id,
+            MediaAttachment.recipe_id == recipe_id,
+        )
+    ).scalars().all()
+    relpaths = [p for m in media_rows for p in (m.storage_relpath, m.thumb_relpath) if p]
+
     title = recipe.title
     session.delete(recipe)
     session.flush()
+    if relpaths:
+        schedule_post_commit_storage_delete(session, get_storage_backend(), relpaths)
 
     emit_event(
         session=session,

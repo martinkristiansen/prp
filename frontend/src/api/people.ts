@@ -3,12 +3,12 @@ import { requestJson } from './http';
 
 export async function fetchSpacePeople(
   spaceId: string,
-  options: { includeInactive?: boolean } = {}
+  options: { includeInactive?: boolean; signal?: AbortSignal } = {}
 ): Promise<PeopleDirectoryResponse> {
   const qs = options.includeInactive ? '?include_inactive=true' : '';
   return requestJson<PeopleDirectoryResponse>(
     `/api/spaces/${encodeURIComponent(spaceId)}/people${qs}`,
-    { method: 'GET' },
+    { method: 'GET', signal: options.signal },
     'Kunne ikke hente husstandsmedlemmer'
   );
 }

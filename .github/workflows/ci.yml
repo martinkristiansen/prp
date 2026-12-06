@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feat/**"]
+    branches: ["main", "feat/**", "stabilization/**"]
   pull_request:
     branches: ["main"]
 
@@ -23,7 +23,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run pytest suite (SQLite with PRAGMA foreign_keys=ON)
         env:
@@ -61,7 +61,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Create disposable migration, bootstrap, and restore databases
         run: |
@@ -78,6 +78,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg2://prp_test:prp_test_password@localhost:5432/prp_migration_test_db
         run: |
+          alembic upgrade 010_space_modules
           alembic upgrade head
           alembic check
 
@@ -144,10 +145,22 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install dependencies and build production SPA
+      - name: Install dependencies, run unit tests, and build production SPA
         run: |
           npm ci
+          npm test
           npm run build
+
+  docker-build:
+    name: Production Docker Image Build Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: |
+          docker build -t prp-ci:test .
 
   browser-smoke-tests:
     name: Portable Headless Playwright Browser Smoke Suite
@@ -179,7 +192,7 @@ jobs:
       - name: Install Python dependencies and Playwright Chromium
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt playwright
+          pip install -r requirements-dev.txt
           python -m playwright install chromium
 
       - name: Run portable headless browser smoke suite
