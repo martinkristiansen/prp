@@ -1,6 +1,6 @@
 """add user_accounts, space_memberships, member_profiles and profile FK columns (People Foundations Inc 1)
 
-Revision ID: 011_identity_and_people_foundations
+Revision ID: 011_people_foundations
 Revises: 010_space_modules
 Create Date: 2026-12-06 10:25:00.000000
 
@@ -10,7 +10,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = "011_identity_and_people_foundations"
+revision: str = "011_people_foundations"
 down_revision: Union[str, None] = "010_space_modules"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
