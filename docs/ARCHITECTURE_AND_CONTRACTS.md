@@ -1,6 +1,6 @@
 # PRP — Architecture & Platform Contracts
 
-**Purpose:** The concise, authoritative technical reference for PRP's core contracts as implemented after `ADR-0003`, `ADR-0004`, and `EPIC STAB-01` (Alembic revision `016_stabilization_integrity`).
+**Purpose:** The concise, authoritative technical reference for PRP's core contracts as implemented after `ADR-0003`, `ADR-0004`, `EPIC STAB-01`, and `PRP-CAP-040` (Alembic revision `017_media_image_picker`).
 
 > For deeper historical rationale, see [ADRs](adr/) and `archive/stabilization/`. For coding & UX invariants, see [`.antigravity/rules.md`](../.antigravity/rules.md).
 
@@ -73,6 +73,7 @@ Every Space-scoped endpoint evaluates in strict order to prevent Space UUID enum
 ## 5. Integration Security & Migration Boundaries
 
 - **Home Assistant Importer (`RISK-002` / `DEC-007`):** Isolated behind the `integrations` module. Requires explicit per-request `ha_url` + `ha_token` (zero global env-var fallback). Enforces DNS-rebinding-safe `SafeHTTP(S)ConnectionPool`, blocks loopback/link-local/CGNAT/non-global IPs unless explicitly allowlisted via `PRP_HA_TRUSTED_ENDPOINTS`, sets `trust_env = False`, and caps responses at `10 MiB`.
+- **Optional Representative Image Search (`PRP-CAP-040`):** Disabled by default unless `PRP_IMAGE_SEARCH_PROVIDER` (`wikimedia` or `brave`) is explicitly configured server-side; API credentials (`PRP_BRAVE_SEARCH_API_KEY`) never leave the backend. Uses a narrow `ImageSearchProvider` protocol (`app/services/image_search_service.py`, respecting `ADR-0001`) and an independent strict public-egress HTTPS client (`app/core/outbound_http.py`: HTTPS-only, unconditional public-IP DNS-rebinding protection, `trust_env = False`, validated redirect hops, SVG/non-raster blocking, and byte caps). Search candidates carry short-lived HMAC-signed `selection_token`s bound to `space_id`; preview thumbnails are server-proxied (`nosniff`, `CSP: default-src 'none'`), and confirmed imports run through `media_service` (Pillow validation, EXIF/GPS stripping, WebP via `StorageBackend`) with `image_origin='REPRESENTATIVE'`, preserved provenance/licensing metadata, and PII-free `MEDIA_UPLOADED` / `MEDIA_ADDED` (`+3` own photo / `+1` representative) records.
 - **Migration & Rollback Policy (`DEC-008`):**
   - Pre-`011` databases can run `scripts/migrate_user_identities.py --audit-preflight --strict` (auto-detects legacy `users` schema via raw SQL).
   - Migrations `013_passive_rewards` and `015_drop_legacy_users` fail closed on `downgrade()` if passive rewards or lifecycle states would be lost (overrideable only via `PRP_ALLOW_UNSAFE_DOWNGRADE=1`).

@@ -11,12 +11,13 @@ Welcome to the PRP living documentation suite. This index is structured for both
 | [Installation & User Guide](INSTALLATION_AND_USER_GUIDE.md) | Local quickstart, self-hosted setup summary, and module-by-module user walkthrough | End users, household admins, new contributors |
 | [Product Vision & Principles](PRODUCT_VISION_AND_PRINCIPLES.md) | Core product principles (`P1`–`P4`) and design philosophy | Product Owner, engineers, AI agents |
 | [Extended Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) | Cross-domain product direction across Assets, Tasks, Food, and Economy (`EPIC 6`–`7`) | Product Owner, architects |
+| [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) | Exploratory long-term vision (*Manage → Develop → Learn*): progression, cognitive accessibility, Recovery by Design, and double-loop learning *(Draft)* | Product Owner, designers, architects |
 
 ## Living Planning & Governance
 
 | Document | Purpose |
 | --- | --- |
-| [Backlog](BACKLOG.md) | Groomed candidate backlog (`#1`–`#19`), active Discovery Gates, Feature Request inbox, and Definition of Ready |
+| [Backlog](BACKLOG.md) | Groomed candidate backlog (`#1`–`#20`), active Discovery Gates, Feature Request inbox, and Definition of Ready |
 | [Risk Register](RISK_REGISTER.md) | Active operational, security, privacy, migration, and product risks (`RSK-001`–`RSK-012`) |
 | [Project History](PROJECT_HISTORY.md) | Concise narrative thread of milestones delivered so far and the constraints they establish for future epics |
 

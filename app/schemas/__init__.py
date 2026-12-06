@@ -76,7 +76,13 @@ from app.schemas.inventory import (
     clean_status,
     clean_template_domain,
 )
-from app.schemas.media import MediaAttachmentOut
+from app.schemas.media import (
+    ImageSearchCandidateOut,
+    ImageSearchConfigOut,
+    ImageSearchResponseOut,
+    ImportRemoteImageRequest,
+    MediaAttachmentOut,
+)
 from app.schemas.procurement import (
     CompleteTripItemOverride,
     CompleteTripRequest,
@@ -225,6 +231,10 @@ __all__ = [
     "SpaceModulesListOut",
     "SpaceModuleUpdate",
     "MediaAttachmentOut",
+    "ImageSearchConfigOut",
+    "ImageSearchCandidateOut",
+    "ImageSearchResponseOut",
+    "ImportRemoteImageRequest",
     "DataQualityQuestOut",
     "QuestsOverviewOut",
 ]

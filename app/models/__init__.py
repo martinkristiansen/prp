@@ -30,7 +30,7 @@ from app.models.inventory import (
     Item,
     ItemTemplate,
 )
-from app.models.media import VALID_MEDIA_KINDS, MediaAttachment
+from app.models.media import VALID_IMAGE_ORIGINS, VALID_MEDIA_KINDS, MediaAttachment
 from app.models.procurement import (
     ACTIVE_PROCUREMENT_STATUSES,
     VALID_PROCUREMENT_SOURCES,
@@ -104,4 +104,5 @@ __all__ = [
     "VALID_MEAL_SLOTS",
     "VALID_MEAL_PLAN_STATUSES",
     "VALID_MEDIA_KINDS",
+    "VALID_IMAGE_ORIGINS",
 ]

@@ -60,8 +60,12 @@ export const FoodLotRow: React.FC<FoodLotRowProps> = ({
               onOpenLightbox(lot.image_url || lot.thumbnail_url!, lot.name);
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title={t.media.lightboxTitle}
-            className="shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
+            title={
+              lot.primary_media_origin === 'REPRESENTATIVE'
+                ? `${t.media.representativeBadge} · ${t.media.lightboxTitle}`
+                : t.media.lightboxTitle
+            }
+            className="relative shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
           >
             <img
               src={lot.thumbnail_url}
@@ -69,6 +73,11 @@ export const FoodLotRow: React.FC<FoodLotRowProps> = ({
               data-testid={`food-lot-thumbnail-${lot.id}`}
               className="w-10 h-10 object-cover"
             />
+            {lot.primary_media_origin === 'REPRESENTATIVE' && (
+              <span className="absolute bottom-0 right-0 px-1 bg-amber-500/90 text-white text-[8px] font-bold leading-tight rounded-tl">
+                {t.media.representativeShortBadge}
+              </span>
+            )}
           </button>
         )}
         <div className="min-w-0 space-y-1.5">

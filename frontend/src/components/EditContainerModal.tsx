@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Save, Edit3, AlertCircle } from 'lucide-react';
 import { Container, ContainerType, UpdateContainerPayload } from '../types/domain';
 import { buildContainerBreadcrumb, getDescendantIds } from '../utils/hierarchy';
-import { MediaCaptureControl } from './MediaCaptureControl';
+import { ImagePicker } from './ImagePicker';
 import { useI18n } from '../i18n/I18nContext';
 
 interface EditContainerModalProps {
@@ -257,9 +257,10 @@ export const EditContainerModal: React.FC<EditContainerModalProps> = ({
           </div>
 
           {spaceId && (
-            <MediaCaptureControl
+            <ImagePicker
               spaceId={spaceId}
               containerId={container.id}
+              entityTitle={name}
               onMediaChanged={onMediaChanged}
               onShowToast={onShowToast}
             />

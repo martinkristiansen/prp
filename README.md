@@ -43,7 +43,7 @@ The project began with **Find My Stuff**, an inventory and location-management M
 - Global search, location paths and navigation to matching resources.
 - Drag-and-drop movement and guided placement (`Plasser i` / `Vis alt`) of items and containers, with compatibility filtering, machine-readable validation error codes and circular hierarchy protection.
 - Structured metadata, category icons, quantities, lifecycle status and documentation links.
-- Space-isolated photo capture (`JPEG`/`PNG`/`WEBP`/`GIF` converted server-side via `Pillow` to EXIF/GPS-stripped WebP + `160×160` thumbnails), row/card thumbnails and lightbox preview on items, containers and recipes.
+- Space-isolated shared `ImagePicker` (`PRP-CAP-040`): camera capture, file upload, and optional server-side representative image search (`wikimedia` zero-key or `brave` with server-side API key) across items, containers, food, recipes, and tasks — with SSRF-safe signed-token import, EXIF/GPS-stripped WebP + `160×160` thumbnails via `StorageBackend`, `ACTUAL_PHOTO` vs. `REPRESENTATIVE` badges, preserved licensing/attribution metadata, and `+3`/`+1` `RewardLedger` points.
 - Global and context-scoped activity history.
 
 ### Tasks & Knowledge
@@ -245,6 +245,8 @@ Use [`.env.example`](.env.example) for development and [`.env.production.example
 | `PRP_HA_TRUSTED_ENDPOINTS` | Explicitly trusted Home Assistant endpoints |
 | `PRP_ALLOW_PRIVATE_HA` | Controls access to private-network Home Assistant endpoints |
 | `PRP_UPLOADS_DIR` | Directory for space-isolated WebP media and thumbnails (defaults to `./uploads` locally and `/data/uploads` in production) |
+| `PRP_IMAGE_SEARCH_PROVIDER` | Optional representative image search provider (`wikimedia` or `brave`); disabled by default when empty |
+| `PRP_BRAVE_SEARCH_API_KEY` | Server-side Brave Search API key (required only when `PRP_IMAGE_SEARCH_PROVIDER=brave`; never exposed to clients) |
 
 ## Tests and development checks
 
@@ -330,13 +332,13 @@ Start with the product principles and architecture rules before changing the dom
 | Starting point | What to learn |
 | --- | --- |
 | [`app/__init__.py`](app/__init__.py) | Application factory, middleware and blueprint registration |
-| [`app/core/`](app/core/) | Proxy auth (`auth.py`), Space authorization & scoping (`authorization.py`), per-Space module registry (`module_registry.py`) and `StorageBackend` (`storage.py`) |
+| [`app/core/`](app/core/) | Proxy auth (`auth.py`), Space authorization & scoping (`authorization.py`), per-Space module registry (`module_registry.py`), `StorageBackend` (`storage.py`) and strict public-egress SSRF client (`outbound_http.py`) |
 | [`app/models/`](app/models/) | Domain-split ORM relationships and persistence (`identity`, `inventory`, `tasks`, `procurement`, `food`, `events`, `media`) |
 | [`app/schemas/`](app/schemas/) | Domain-split Pydantic v2 request/response contracts |
 | [`app/api/spaces.py`](app/api/spaces.py) | Multi-space listing, start-from-scratch empty Space creation and per-Space module toggling |
 | [`app/api/items.py`](app/api/items.py) | Inventory operations, domain search filtering and capture workflow |
 | [`app/services/inventory_service.py`](app/services/inventory_service.py) | Shared transactional item mutations, placement checks and unit-aware stock updates |
-| [`app/services/media_service.py`](app/services/media_service.py) | `StorageBackend`-backed image upload, Pillow EXIF/GPS stripping and WebP/thumbnail conversion |
+| [`app/services/media_service.py`](app/services/media_service.py) | `StorageBackend`-backed image upload & representative import (`image_search_service.py`), Pillow EXIF/GPS stripping, WebP/thumbnail conversion and `+3`/`+1` media points |
 | [`app/services/event_service.py`](app/services/event_service.py) | Space-isolated append-only event emission with credential and person-PII redaction |
 | [`app/services/quest_service.py`](app/services/quest_service.py) | Optional, idempotent Data Quality Quests integrated with append-only `RewardLedger` |
 | [`app/services/tasks/`](app/services/tasks/) | Task definitions, executions, FEFO deduction, recurrence, chaining and rewards |
@@ -370,6 +372,7 @@ Start at the **[Documentation Hub](docs/README.md)** for the full index (structu
 | [Installation & User Guide](docs/INSTALLATION_AND_USER_GUIDE.md) | Local quickstart, self-hosted setup summary, and module-by-module user walkthrough |
 | [Product Vision & Principles](docs/PRODUCT_VISION_AND_PRINCIPLES.md) | Product direction and core design principles (`P1`–`P4`) |
 | [Extended Product Vision: Food & Economy](docs/EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) | Cross-domain product vision across Assets, Tasks, Food and Economy (`EPIC 6`–`7`) |
+| [Future Vision: The Learning Household](docs/FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) | Exploratory long-term vision (*Manage → Develop → Learn*): progression, cognitive accessibility, Recovery by Design, and double-loop learning *(Draft)* |
 | [Backlog](docs/BACKLOG.md) | Groomed candidate backlog (`#1`–`#20`), active Discovery Gates, Feature Request inbox, and DoR |
 | [Risk Register](docs/RISK_REGISTER.md) | Living operational, security, privacy, migration, and product risk register |
 | [Project History](docs/PROJECT_HISTORY.md) | Narrative thread of delivered milestones and design constraints carrying forward |

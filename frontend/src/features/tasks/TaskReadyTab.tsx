@@ -93,7 +93,27 @@ export const TaskReadyTab: React.FC<TaskReadyTabProps> = ({
             }`}
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1.5">
+              <div className="flex items-start gap-3 min-w-0">
+                {inst.thumbnail_url && (
+                  <div className="relative shrink-0 mt-0.5">
+                    <img
+                      src={inst.thumbnail_url}
+                      alt={inst.task_title || 'Task'}
+                      title={
+                        inst.primary_media_origin === 'REPRESENTATIVE'
+                          ? 'Representativt bilde'
+                          : inst.task_title || 'Task'
+                      }
+                      className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                    />
+                    {inst.primary_media_origin === 'REPRESENTATIVE' && (
+                      <span className="absolute -bottom-1 -right-1 px-1 rounded bg-amber-500 text-white text-[9px] font-bold">
+                        Rep.
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center flex-wrap gap-1.5">
                   {inst.category && (
                     <span className="px-2 py-0.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
@@ -156,6 +176,7 @@ export const TaskReadyTab: React.FC<TaskReadyTabProps> = ({
                   {inst.parent_task_title && <span>→ {inst.parent_task_title}</span>}
                 </div>
                 {renderTaskLowStockChips(inst, onNavigateToInventory)}
+                </div>
               </div>
 
               {canWrite && (

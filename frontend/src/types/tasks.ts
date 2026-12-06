@@ -87,6 +87,10 @@ export interface TaskDefinition {
   immediate_instance?: TaskInstance | null;
   has_low_stock_resources?: boolean;
   low_stock_resource_count?: number;
+  primary_media_id?: string | null;
+  thumbnail_url?: string | null;
+  image_url?: string | null;
+  primary_media_origin?: 'ACTUAL_PHOTO' | 'REPRESENTATIVE' | null;
 }
 
 export interface TaskInstance {
@@ -126,6 +130,10 @@ export interface TaskInstance {
   optional_follow_ups: TaskFollowUpRule[];
   has_low_stock_resources?: boolean;
   low_stock_resource_count?: number;
+  primary_media_id?: string | null;
+  thumbnail_url?: string | null;
+  image_url?: string | null;
+  primary_media_origin?: 'ACTUAL_PHOTO' | 'REPRESENTATIVE' | null;
 }
 
 export interface TaskContextFilter {

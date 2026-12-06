@@ -6,7 +6,14 @@ import { HAImportModal } from '../components/HAImportModal';
 import { ItemTemplatesModal } from '../components/ItemTemplatesModal';
 import { SpaceModulesModal } from '../features/spaces/SpaceModulesModal';
 import { PeopleManagementModal } from '../features/people';
-import type { Container, CreateContainerPayload, CurrentUser, ItemSearchResult, SpaceModuleKey } from '../types/domain';
+import type {
+  Container,
+  CreateContainerPayload,
+  CurrentUser,
+  ItemSearchResult,
+  PendingImageSelection,
+  SpaceModuleKey,
+} from '../types/domain';
 
 interface AppModalsProps {
   spaceId: string;
@@ -28,7 +35,10 @@ interface AppModalsProps {
   onCloseCreateSpace: () => void;
   onCloseSpaceModules: () => void;
   onClosePeopleModal: () => void;
-  onCreateRootContainer: (payload: CreateContainerPayload) => Promise<void>;
+  onCreateRootContainer: (
+    payload: CreateContainerPayload,
+    pendingSelection?: PendingImageSelection | null
+  ) => Promise<void>;
   onRefresh: () => void;
   onSelectSearchResult: (item: ItemSearchResult) => void;
   onShowToast: (message: string, type?: 'success' | 'error') => void;
@@ -73,6 +83,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
         isOpen={isAddRootOpen}
         onClose={onCloseAddRoot}
         onSubmit={onCreateRootContainer}
+        spaceId={spaceId}
         parentId={null}
         parentName={null}
       />

@@ -289,10 +289,11 @@ def test_bug009_free_text_pii_never_persisted_in_immutable_ledgers(
     assert up.status_code == 201
 
     # Verify sentinel NEVER appears in ANY RewardLedger.reason
+    # (1 task complete + 1 reward redeem + 1 MEDIA_ADDED from photo upload)
     ledgers = db_session.execute(
         select(RewardLedger).where(RewardLedger.space_id == sample_space.id)
     ).scalars().all()
-    assert len(ledgers) == 2
+    assert len(ledgers) == 3
     for row in ledgers:
         assert sentinel not in (row.reason or "")
 

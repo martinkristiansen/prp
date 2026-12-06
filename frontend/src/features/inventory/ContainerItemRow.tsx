@@ -125,8 +125,12 @@ export const ContainerItemRow: React.FC<ContainerItemRowProps> = ({
               onOpenLightbox(item.image_url || item.thumbnail_url!, item.name);
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            title={t.media.lightboxTitle}
-            className="shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
+            title={
+              item.primary_media_origin === 'REPRESENTATIVE'
+                ? `${t.media.representativeBadge} · ${t.media.lightboxTitle}`
+                : t.media.lightboxTitle
+            }
+            className="relative shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
           >
             <img
               src={item.thumbnail_url}
@@ -134,6 +138,11 @@ export const ContainerItemRow: React.FC<ContainerItemRowProps> = ({
               data-testid={`item-thumbnail-${item.id}`}
               className="w-10 h-10 object-cover"
             />
+            {item.primary_media_origin === 'REPRESENTATIVE' && (
+              <span className="absolute bottom-0 right-0 px-1 bg-amber-500/90 text-white text-[8px] font-bold leading-tight rounded-tl">
+                {t.media.representativeShortBadge}
+              </span>
+            )}
           </button>
         ) : (
           <div

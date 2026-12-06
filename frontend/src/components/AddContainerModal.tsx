@@ -1,12 +1,18 @@
 import React, { useState } from 'react';
 import { X, Plus, Box } from 'lucide-react';
-import { ContainerType, CreateContainerPayload } from '../types/domain';
+import { ContainerType, CreateContainerPayload, PendingImageSelection } from '../types/domain';
 import { useI18n } from '../i18n/I18nContext';
+import { useModalEscape } from '../utils/useModalEscape';
+import { ImagePicker } from './ImagePicker';
 
 interface AddContainerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (payload: CreateContainerPayload) => Promise<void>;
+  onSubmit: (
+    payload: CreateContainerPayload,
+    pendingSelection?: PendingImageSelection | null
+  ) => Promise<void>;
+  spaceId?: string;
   parentId?: string | null;
   parentName?: string | null;
 }
@@ -22,6 +28,7 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  spaceId,
   parentId = null,
   parentName = null,
 }) => {
@@ -30,8 +37,11 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
   const [code, setCode] = useState('');
   const [containerType, setContainerType] = useState<ContainerType>('CONTAINER');
   const [description, setDescription] = useState('');
+  const [pendingSelection, setPendingSelection] = useState<PendingImageSelection | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -46,16 +56,20 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
     setError(null);
 
     try {
-      await onSubmit({
-        name: name.trim(),
-        code: code.trim() || null,
-        container_type: containerType,
-        description: description.trim() || null,
-        parent_id: parentId,
-      });
+      await onSubmit(
+        {
+          name: name.trim(),
+          code: code.trim() || null,
+          container_type: containerType,
+          description: description.trim() || null,
+          parent_id: parentId,
+        },
+        pendingSelection
+      );
       setName('');
       setCode('');
       setDescription('');
+      setPendingSelection(null);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to create container');
@@ -151,6 +165,15 @@ export const AddContainerModal: React.FC<AddContainerModalProps> = ({
               className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all resize-none"
             />
           </div>
+
+          {spaceId && (
+            <ImagePicker
+              spaceId={spaceId}
+              entityTitle={name}
+              pendingSelection={pendingSelection}
+              onPendingSelectionChange={setPendingSelection}
+            />
+          )}
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button

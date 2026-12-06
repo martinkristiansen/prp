@@ -132,6 +132,7 @@ def list_containers(space_id: uuid.UUID):
                 c_out.primary_media_id = media_info["primary_media_id"]
                 c_out.thumbnail_url = media_info["thumbnail_url"]
                 c_out.image_url = media_info["image_url"]
+                c_out.primary_media_origin = media_info.get("primary_media_origin")
             out_list.append(c_out.model_dump(mode="json"))
         return jsonify(out_list), 200
 
@@ -150,6 +151,7 @@ def list_containers(space_id: uuid.UUID):
             primary_media_id=media_info.get("primary_media_id"),
             thumbnail_url=media_info.get("thumbnail_url"),
             image_url=media_info.get("image_url"),
+            primary_media_origin=media_info.get("primary_media_origin"),
             created_at=c.created_at,
             updated_at=c.updated_at,
             children=[],
@@ -310,6 +312,7 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
             out.primary_media_id = info["primary_media_id"]
             out.thumbnail_url = info["thumbnail_url"]
             out.image_url = info["image_url"]
+            out.primary_media_origin = info.get("primary_media_origin")
         return out
 
     def _enrich_item(it: Item) -> ItemOut:
@@ -319,6 +322,7 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
             out.primary_media_id = info["primary_media_id"]
             out.thumbnail_url = info["thumbnail_url"]
             out.image_url = info["image_url"]
+            out.primary_media_origin = info.get("primary_media_origin")
         return out
 
     detail = ContainerDetailOut(
@@ -332,6 +336,7 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
         primary_media_id=self_media.get("primary_media_id"),
         thumbnail_url=self_media.get("thumbnail_url"),
         image_url=self_media.get("image_url"),
+        primary_media_origin=self_media.get("primary_media_origin"),
         created_at=container.created_at,
         updated_at=container.updated_at,
         children=[_enrich_child(c) for c in children],

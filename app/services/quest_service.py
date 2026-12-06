@@ -66,16 +66,22 @@ def _compute_track_counts(session: Session, space_id: uuid.UUID) -> dict[str, in
             MediaAttachment.item_id,
             MediaAttachment.container_id,
             MediaAttachment.recipe_id,
-        ).where(MediaAttachment.space_id == space_id)
+            MediaAttachment.task_definition_id,
+        ).where(
+            MediaAttachment.space_id == space_id,
+            MediaAttachment.media_kind == "IMAGE",
+        )
     ).all()
     photo_entities: set[tuple[str, uuid.UUID]] = set()
-    for item_id, container_id, recipe_id in media_rows:
+    for item_id, container_id, recipe_id, task_definition_id in media_rows:
         if item_id is not None:
             photo_entities.add(("item", item_id))
         elif container_id is not None:
             photo_entities.add(("container", container_id))
         elif recipe_id is not None:
             photo_entities.add(("recipe", recipe_id))
+        elif task_definition_id is not None:
+            photo_entities.add(("task_definition", task_definition_id))
 
     active_items = (
         session.execute(

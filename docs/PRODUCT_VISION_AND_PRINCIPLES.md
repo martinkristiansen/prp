@@ -4,13 +4,13 @@
 **Dokumenttype:** Produktretning / designprinsipper  
 **Status:** Aktiv produktretning — oppdatert etter fullført EPIC 5 (Food MVP Completion: Oppskrifter & Måltidsflyt) og klar for UX-konsolidering (`EPIC UX-1` / `EPIC UX-2`) før EPIC 6 Economy  
 **Dato:** 2026-12-01  
-**Referanse:** `v0.1.0-rc.1` («Find My Stuff» MVP) + Sprint 1 (`PRP-CAP-002`, `014`, `018`, `023A`, `024A`) + Sprint 2 (`PRP-CAP-025`–`029`) + Sprint 3 (`PRP-CAP-013`, `021`, `030`, `031`, `PRP-UX-002`) + EPIC 3 (`PRP-CAP-005`, `032`) + EPIC 4 (`PRP-CAP-033`, `PRP-CAP-020`) + EPIC 5 (`PRP-CAP-034`) + [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md)
+**Referanse:** `v0.1.0-rc.1` («Find My Stuff» MVP) + Sprint 1 (`PRP-CAP-002`, `014`, `018`, `023A`, `024A`) + Sprint 2 (`PRP-CAP-025`–`029`) + Sprint 3 (`PRP-CAP-013`, `021`, `030`, `031`, `PRP-UX-002`) + EPIC 3 (`PRP-CAP-005`, `032`) + EPIC 4 (`PRP-CAP-033`, `PRP-CAP-020`) + EPIC 5 (`PRP-CAP-034`) + [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) + [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md)
 
 ## 1. Produktvisjon
 
 PRP skal hjelpe mennesker og husholdninger med å forstå, finne, organisere, anvende og planlegge ressursene de disponerer, med minst mulig administrativt arbeid. På tvers av fire kjerneområder — **Assets** (fysiske eiendeler), **Tasks & KCS** (tid, arbeid og kunnskap), og planlagt videreutvikling innen **Food** (matvarer, måltider og ernæring) og **Economy** (penger, forpliktelser og eierkostnader), bundet sammen av **Shopping & Procurement** — bygges ressursoversikten gradvis gjennom hverdagslige handlinger. PRP skal være nyttig før oversikten er komplett, og på sikt bevege seg fra å være et **System of Record** til også å være et **System of Planning**.
 
-*(Utvidet flerdomene-retning for Food og Economy er dokumentert som retningsgivende utredning i [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md), ikke som en umiddelbar sprintforpliktelse.)*
+*(Utvidet flerdomene-retning for Food og Economy er dokumentert som retningsgivende utredning i [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md), og langsiktig utforskningskonsept for progresjon, kognitiv tilgjengelighet og kollektiv læring i [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) — ingen av dem er umiddelbare sprintforpliktelser.)*
 
 **Kjerneproblem:** Tradisjonell inventarisering forutsetter at brukeren utfører omfattende datainnsamling først, før verdien av registeret blir synlig. For mange husholdninger er denne startkostnaden for høy, og informasjonen forfaller dersom registeret krever kontinuerlig manuell vedlikehold.
 
@@ -82,6 +82,20 @@ Når PRP utvides fra rent lager/oppgaver mot tverrgående anskaffelse, Food og E
 - **Bevare individuelt personvern i delte `Space`-miljøer:** Delt fysisk `Space` gir ikke automatisk innsyn i privatøkonomi eller personlige kostholdsprofiler; append-only `events` må støtte eksplisitt synlighetskontroll (`SPACE` | `PRIVATE`).
 - **Selvstendig modulverdi og eksakte domenekontrakter:** Hver modul skal fungere alene; økonomiske beløp lagres med eksakte desimaler/minste valutaenhet + eksplisitt valuta, og blandes aldri med poeng i `RewardLedger`.
 
+### 2.7 Langsiktig opplevelsesretning: The Learning Household (Utforskningskonsept)
+
+På lengre sikt utforsker [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) *(Draft — ikke godkjent for implementering)* hvordan PRP kan vokse langs tre valgfrie verdinivåer som bygger videre på `P1`–`P4` uten å tvinge noen husholdning inn i et progresjons- eller læringsprogram:
+
+- **Manage — Household Operations:** Administrere ressurser og løse praktiske hverdagsbehov (`Assets`, `Tasks`, `Food`, `Procurement`, `Economy`).
+- **Develop — Household Development:** Utvikle praktiske ferdigheter (*Product Literacy* og *Household Literacy*), rutiner og samarbeid gjennom valgfrie *Learning Paths*, kvalitetssikrede *Household Playbooks*, kognitiv tilgjengelighet (*Focus Mode*, *Task Variants*, *Data Confidence*, *Recovery by Design*) og frivillig samarbeid/progresjon.
+- **Learn — Household Learning:** Støtte kollektiv refleksjon, *double-loop learning* (**Observe → Reflect → Question → Experiment → Evaluate → Learn**) og videreutvikling av KCS til husholdningens felles *Household Memory*.
+
+**Sentrale rammer for dette utforskningssporet:**
+- Deltakelse, progresjon og eventuelle spillmekanikker (*Guided Journey* / *Sandbox* / *Minimal*) er helt frivillige; XP skal aldri gi tilgang til private data, administratorrettigheter eller omgå `Space`/RBAC-grenser.
+- Ingen straff for inaktivitet, tap av XP eller påtvungne streaks (*Recovery by Design*).
+- Kognitiv tilgjengelighet utformes som selvvalgte preferanser uten krav om diagnose, og private refleksjoner deles aldri automatisk.
+- Se [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) for alle 12 supplerende designprinsipper, risikomottiltak, kapabilitetsområder og falsifiserbare hypoteser.
+
 ## 3. Prioritering: nyttig datadekning fremfor maks metadata per objekt
 
 Det er en **produkt-hypotese**, ikke en etablert sannhet, at en enklere ressursoversikt med bredere dekning ofte er mer nyttig enn svært detaljert informasjon om få gjenstander. Vi må måle gjenfinnbarhet, datakvalitet og faktisk vedlikehold, ikke bare antall opprettede rader.
@@ -140,7 +154,7 @@ I `v0.1.0-rc.1`-grunnmuren finnes Space-isolerte ressurser, et containerhierarki
 - **EPIC 4 — Food Inventory, Lifecycle & Proactive Alerts (`PRP-CAP-033`, `PRP-CAP-020`):** Domeneklassifisering (`domain`: `ASSET | CONSUMABLE | FOOD`) og støyfiltrering i søk/visning, presisjonsnivåer (`CONFIRMED | ESTIMATED | AVAILABLE_ONLY | UNCONFIRMED`), generisk ingrediensidentitet og multi-lot FEFO-trekk/restock harmonisert med `ItemTemplate` (`007_food_inventory_lifecycle`), hard sikkerhetsinvariant for allergener (`UNKNOWN` inntil eksplisitt verifisert), dedikert 4. primærfane (`Mat & Holdbarhet` / mobil `Mat`) med eget matsvinn-skille (`FOOD_WASTED`) samt delt proaktiv varslingsmotor (`lifecycle_service`) for utløp, garanti og service med 1-klikks oppgaveopprettelse (`tests/test_epic4_food_lifecycle.py`).
 - **EPIC 5 — Food MVP: Oppskrifter, Middagsforslag & Handlelistebro (`PRP-CAP-034`):** Standalone `Recipe`/`RecipeIngredient`/`MealPlanEntry` (`008_recipes_meal_mvp`, ikke subtype av `TaskDefinition`), matlagingsenheter (`ts`/`ss`/`dl`), `P1` hurtigregistrering + 7 norske startoppskrifter, dynamisk porsjonsskalering og sanntids beholdningsmatch, regelbasert «Hva kan jeg lage?» med hard allergen-invariant (`UNKNOWN` ≠ trygg), idempotent handlelistebro (`source="MEAL_PLAN"`), 1-klikks «Lag mat nå» (FEFO-trekk + valgfri Rester-lot og KCS-oppdatering) samt valgfri oppgavebro til `Oppgaver & KCS` (`tests/test_epic5_recipes_meals.py`).
 
-Den eksisterende Home Assistant-importen er fortsatt et avgrenset spesialtilfelle, **ikke** et generelt integrasjonsrammeverk. Nye funksjoner skal gjenbruke den etablerte `space_id`-isolasjonen, autorisasjonen, API-ene og eventreglene. Se [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [Task System Spec](spesifikasjon_og_backlog_task_system.md), [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) og [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md).
+Den eksisterende Home Assistant-importen er fortsatt et avgrenset spesialtilfelle, **ikke** et generelt integrasjonsrammeverk. Nye funksjoner skal gjenbruke den etablerte `space_id`-isolasjonen, autorisasjonen, API-ene og eventreglene. Se [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), [ADR-0002](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md), [ADR-0003](adr/ADR-0003-MODULAR-MONOLITH-SPACE-MODULES-AND-PII-BOUNDARIES.md), [ADR-0004](adr/ADR-0004-PROPOSED-IDENTITY-MEMBERSHIP-AND-PEOPLE.md), [Task System Spec](archive/plans/spesifikasjon_og_backlog_task_system.md), [Backlog](BACKLOG.md), [Extended Product Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) og [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md).
 
 ---
 

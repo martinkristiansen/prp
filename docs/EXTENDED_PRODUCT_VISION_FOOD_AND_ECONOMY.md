@@ -6,7 +6,8 @@
 **Dato:** 2026-11-30 *(statusnotater oppdatert 2026-12-03 etter leveranse av EPIC 4–5 og EPIC UX-1/UX-2)*  
 **Grunnlag og referanser:**
 - [Product Vision & Principles](PRODUCT_VISION_AND_PRINCIPLES.md) (`P1`–`P4`, `UX-1`–`UX-4`)
-- [Future Capability Backlog](FUTURE_CAPABILITY_BACKLOG.md) (`PRP-CAP-005`, `013`, `020`, `021`, `030`–`032`)
+- [Backlog](BACKLOG.md) (`PRP-CAP-005`, `013`, `020`, `021`, `030`–`032`, `035`–`037`)
+- [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) *(utforskende langsiktig visjonskonsept — ikke godkjent for implementering)*
 - [ADR-0001 — Defer General Integration Framework](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md)
 - [ADR-0002 — Stage Unified Slot & Containment Architecture](adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md)
 - [PRP System Architecture & Rules](../.antigravity/rules.md)
@@ -346,7 +347,7 @@ Slike scenarioer skal være helt adskilt fra faktiske transaksjoner og må aldri
 
 Én funksjonalitet fortjener særskilt oppmerksomhet før Food og Economy utvikles videre: **anskaffelse av ressurser**.
 
-Handlelisten (`PRP-CAP-005`) og automatisk restock ved oppgaveforbruk (`PRP-CAP-032`) er nå levert i kodebasen som del av **EPIC 3** (`ProcurementItem` / `ShoppingTrip`, migrasjon `005_procurement_restock`, se [FUTURE_CAPABILITY_BACKLOG.md](FUTURE_CAPABILITY_BACKLOG.md)).
+Handlelisten (`PRP-CAP-005`) og automatisk restock ved oppgaveforbruk (`PRP-CAP-032`) er nå levert i kodebasen som del av **EPIC 3** (`ProcurementItem` / `ShoppingTrip`, migrasjon `005_procurement_restock`, se [BACKLOG.md](BACKLOG.md)).
 
 Shopping & Procurement bør bygges som en felles, tverrgående capability fremfor å gjøre handlelisten til en eksklusiv del av Food. En handleliste kan inneholde melk, skruer, vaskemiddel, en ny skjerm eller reservedeler til bilen — den underliggende prosessen er i stor grad den samme.
 
@@ -608,5 +609,15 @@ Naturlige fremtidige produktmuligheter i samme retning (kun registrert som mulig
 Det viktigste på kort sikt er å etablere en fungerende sammenheng mellom det man har, det man trenger, det man gjør, og det det koster:
 
 **Assets → Tasks → Procurement → Food → Economy**
+
+### Neste visjonslag: Fra System of Planning til The Learning Household
+
+Når grunnmuren i **Manage (Household Operations)** (`Assets → Tasks → Procurement → Food → Economy`) er validert i praktisk husholdningsbruk, peker det utforskende konseptet i [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) mot neste opplevelseslag:
+
+- **Manage (Household Operations):** Ressursoversikt, planlegging og hverdagsgjennomføring som beskrevet i dette dokumentet.
+- **Develop (Household Collaboration & Development):** Gradvis, valgfri introduksjon av kapabiliteter, felles prosjekter, praktiske *Learning Paths* og ekspert-støttede *Household Playbooks*, kognitiv tilgjengelighet (*Focus Mode*, *Task Variants*, *Data Confidence*) og *Recovery by Design*.
+- **Learn (Household Learning):** Frivillig refleksjon, *double-loop learning* (utfordre premisser og antakelser), små reversible husholdningseksperimenter og videreutvikling av KCS til kollektiv *Household Memory*.
+
+*Dette laget er et utforskende visjonskonsept (ikke godkjent for implementering) og forblir nedstrøms for aktive gates (`OPS-GATE-01`, Discovery Gate 1 & 2, `PRP-CAP-035` og `EPIC 6` i [Backlog](BACKLOG.md)).*
 
 *Avgrensning: Dette er en revidert produkt- og mulighetsutredning forankret i eksisterende kildekode, ADRs og produktdokumentasjon per 2026-11-30. Foreslåtte entiteter, dashboards, epics og planleggingsmekanismer er retningsgivende arkitektur- og produktrammer, ikke ferdige tekniske spesifikasjoner eller forpliktede sprinter.*

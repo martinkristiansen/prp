@@ -15,17 +15,26 @@ import {
   Layers,
   Sparkles,
 } from 'lucide-react';
-import { CreateItemPayload, ItemDomain, ItemTemplate, PrecisionLevel } from '../types/domain';
+import {
+  CreateItemPayload,
+  ItemDomain,
+  ItemTemplate,
+  PendingImageSelection,
+  PrecisionLevel,
+} from '../types/domain';
 import { fetchItemTemplates, seedItemTemplates } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
-import { MediaCaptureControl } from './MediaCaptureControl';
+import { ImagePicker } from './ImagePicker';
 import { useI18n } from '../i18n/I18nContext';
 
 interface AddItemModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (payload: CreateItemPayload, pendingPhoto?: File | null) => Promise<void>;
+  onSubmit: (
+    payload: CreateItemPayload,
+    pendingSelection?: PendingImageSelection | File | null
+  ) => Promise<void>;
   onSubmitBatch?: (items: CreateItemPayload[]) => Promise<void>;
   containerName: string;
   containerPath?: string;
@@ -108,7 +117,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [templates, setTemplates] = useState<ItemTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [isSeedingTemplates, setIsSeedingTemplates] = useState(false);
-  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
+  const [pendingSelection, setPendingSelection] = useState<PendingImageSelection | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const batchTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -136,7 +145,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     setIsSubmitting(false);
     setSessionAddedCount(0);
     setLastAddedItemName(null);
-    setPendingPhoto(null);
+    setPendingSelection(null);
     submittingRef.current = false;
   }, [resetAdvancedFields]);
 
@@ -377,9 +386,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
           tags: parsedTags,
           item_metadata: parsedMetadata,
         },
-        pendingPhoto
+        pendingSelection
       );
-      setPendingPhoto(null);
+      setPendingSelection(null);
 
       if (addAnother) {
         setName('');
@@ -669,12 +678,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
             </div>
           )}
 
-          {/* Queued Photo Capture (single mode, PRP-CAP-023B) */}
+          {/* Shared ImagePicker (Camera, File Upload & Representative Image Search, PRP-CAP-040) */}
           {captureMode === 'single' && spaceId && (
-            <MediaCaptureControl
+            <ImagePicker
               spaceId={spaceId}
-              pendingFile={pendingPhoto}
-              onPendingFileChange={setPendingPhoto}
+              entityTitle={name}
+              pendingSelection={pendingSelection}
+              onPendingSelectionChange={setPendingSelection}
             />
           )}
 

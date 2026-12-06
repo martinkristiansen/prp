@@ -4,6 +4,8 @@ from app import create_app
 
 # Load environment variables
 load_dotenv()
+if os.getenv("TESTING") != "true":
+    load_dotenv(".env.local", override=False)
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 5000))

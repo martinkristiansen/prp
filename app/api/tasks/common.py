@@ -25,6 +25,7 @@ from app.schemas.tasks import (
     TaskResourceRequirementOut,
 )
 from app.services.food_service import resolve_ingredient_key
+from app.services.media_service import build_primary_media_maps
 from app.services.tasks import ensure_utc
 from app.services.unit_service import convert_quantity, normalize_unit_key
 
@@ -362,6 +363,14 @@ def _serialize_definition(
         _serialize_followup_rule(rule, defs_by_id)
         for rule in sorted(task_def.follow_up_rules or [], key=lambda r: (r.sort_order, str(r.id)))
     ]
+    td_media = build_primary_media_maps(
+        session, space_id, task_definition_ids=[task_def.id]
+    )["task_definitions"].get(task_def.id)
+    if td_media:
+        base_out["primary_media_id"] = str(td_media["primary_media_id"])
+        base_out["thumbnail_url"] = td_media["thumbnail_url"]
+        base_out["image_url"] = td_media["image_url"]
+        base_out["primary_media_origin"] = td_media.get("primary_media_origin")
     return base_out
 
 
@@ -463,6 +472,14 @@ def _serialize_instance(
             for rule in sorted(task_def.follow_up_rules or [], key=lambda r: (r.sort_order, str(r.id)))
             if rule.is_optional
         ]
+        td_media = build_primary_media_maps(
+            session, space_id, task_definition_ids=[task_def.id]
+        )["task_definitions"].get(task_def.id)
+        if td_media:
+            out["primary_media_id"] = str(td_media["primary_media_id"])
+            out["thumbnail_url"] = td_media["thumbnail_url"]
+            out["image_url"] = td_media["image_url"]
+            out["primary_media_origin"] = td_media.get("primary_media_origin")
 
     return out
 

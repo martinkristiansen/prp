@@ -76,6 +76,7 @@ Production PRP runs as a hardened Docker Compose stack (`prp-app` + `postgres` +
    - `PRP_ALLOWED_ORIGINS` (your exact `https://prp.yourdomain.tld` origin)
    - `PRP_IDENTITY_PROVIDER` (e.g., `authentik-prod`)
    - `INITIAL_ADMIN_SUBJECT` (your verified Authentik UID — email-only bootstrap is refused in production)
+   - *(Optional)* `PRP_IMAGE_SEARCH_PROVIDER` (`wikimedia` for zero-key CC/Public Domain search, or `brave` with `PRP_BRAVE_SEARCH_API_KEY`; leave empty to keep external image search disabled)
 2. **Start the Stack:**
    ```bash
    docker compose -f docker-compose.prod.yml up -d --build
@@ -117,7 +118,7 @@ Organize physical locations and items without upfront complexity:
 - **Quick Capture:** Type an item name and press `Enter` — defaults to `1 pcs` and `AVAILABLE`. Use **Batch Paste** (`4x AA Batteries`) to add a whole list at once.
 - **Edit Anywhere:** **Double-click** any row or card (or click the **Edit** button) to add brand, model, serial number, warranty date, service date, manual URL, or restock threshold.
 - **Move & Guided Placement:** Drag-and-drop items/containers or use **Move (`Plasser i`)** — PRP highlights compatible locations and prevents circular nesting.
-- **Photos:** Snap or upload photos on items, containers, and recipes. PRP strips EXIF/GPS metadata server-side, converts to WebP, and creates thumbnails with click-to-zoom lightbox.
+- **Images (`ImagePicker`):** Attach images to items, containers, food, recipes, and task definitions via **Camera**, **Upload**, or optional **Search image** (initialized from the current title, never transmitted externally until you click Search, and requiring explicit confirmation). PRP strips EXIF/GPS metadata server-side, converts to WebP with thumbnails and click-to-zoom lightbox, clearly distinguishes **Actual photos** (`+3` pts) from **Representative images** (`+1` pt), and preserves source/licensing metadata where available.
 - **Global Search (`Ctrl+K` / `Cmd+K`):** Jump straight to any item and its full container path. Note: `FOOD` items are excluded from default asset search to keep storage views clutter-free.
 
 ![Inventory, nested containers & photo thumbnails](../screenshots/02_inventory_and_boxes.png)

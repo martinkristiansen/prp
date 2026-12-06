@@ -137,6 +137,7 @@ def search_items(space_id: uuid.UUID):
             item_out.primary_media_id = media_info["primary_media_id"]
             item_out.thumbnail_url = media_info["thumbnail_url"]
             item_out.image_url = media_info["image_url"]
+            item_out.primary_media_origin = media_info.get("primary_media_origin")
         item_data = item_out.model_dump(mode="json")
         item_data["path"] = path
         item_data["container_name"] = direct_c_name
@@ -359,6 +360,7 @@ def update_item(space_id: uuid.UUID, item_id: uuid.UUID):
             item_out.primary_media_id = media_info["primary_media_id"]
             item_out.thumbnail_url = media_info["thumbnail_url"]
             item_out.image_url = media_info["image_url"]
+            item_out.primary_media_origin = media_info.get("primary_media_origin")
         out_data = item_out.model_dump(mode="json")
         session.commit()
         return jsonify(out_data), 200

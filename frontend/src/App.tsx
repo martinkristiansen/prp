@@ -8,6 +8,7 @@ import {
   DragPayload,
   Item,
   ItemSearchResult,
+  PendingImageSelection,
   ProcurementSummary,
   RewardSummary,
   SpaceModuleKey,
@@ -626,8 +627,15 @@ export const App: React.FC = () => {
     [spaceId, showToast, loadProcurementSummary, t.nav.procurementShort]
   );
 
-  const handleCreateRootContainer = async (payload: CreateContainerPayload) => {
+  const handleCreateRootContainer = async (
+    payload: CreateContainerPayload,
+    pendingSelection?: PendingImageSelection | null
+  ) => {
     const newContainer = await createContainer(spaceId, payload);
+    if (pendingSelection) {
+      const { attachPendingImageSelection } = await import('./api/media');
+      await attachPendingImageSelection(spaceId, { containerId: newContainer.id }, pendingSelection);
+    }
     showToast(`${t.onboarding.locationCreatedToast}: "${payload.name}"`, 'success');
     await Promise.all([loadTree(spaceId), loadSpaces(spaceId)]);
     setSelectedContainerId(newContainer.id);

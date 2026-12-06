@@ -4,7 +4,7 @@ import { Item, ItemDomain, PrecisionLevel, UpdateItemPayload } from '../types/do
 import { createItemTemplate } from '../api/templates';
 import { ITEM_STATUS_OPTIONS } from '../utils/itemIcons';
 import { StructuredMetadataEditor } from './StructuredMetadataEditor';
-import { MediaCaptureControl } from './MediaCaptureControl';
+import { ImagePicker } from './ImagePicker';
 import { useI18n } from '../i18n/I18nContext';
 
 interface EditItemModalProps {
@@ -339,9 +339,10 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
           />
 
           {spaceId && (
-            <MediaCaptureControl
+            <ImagePicker
               spaceId={spaceId}
               itemId={item.id}
+              entityTitle={name}
               onMediaChanged={onMediaChanged ?? onTemplateCreated}
               onShowToast={onShowToast}
             />

@@ -301,6 +301,10 @@ class TaskDefinitionOut(BaseModel):
     follow_up_rules: list[TaskFollowUpRuleOut] = Field(default_factory=list)
     has_low_stock_resources: bool = False
     low_stock_resource_count: int = 0
+    primary_media_id: uuid.UUID | None = None
+    thumbnail_url: str | None = None
+    image_url: str | None = None
+    primary_media_origin: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -383,6 +387,10 @@ class TaskInstanceOut(BaseModel):
     optional_follow_ups: list[TaskFollowUpRuleOut] = Field(default_factory=list)
     has_low_stock_resources: bool = False
     low_stock_resource_count: int = 0
+    primary_media_id: uuid.UUID | None = None
+    thumbnail_url: str | None = None
+    image_url: str | None = None
+    primary_media_origin: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

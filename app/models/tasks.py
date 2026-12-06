@@ -30,6 +30,7 @@ VALID_REWARD_REASON_CODES: set[str] = {
     "QUEST_CLAIMED",
     "REWARD_REDEEMED",
     "MANUAL_ADJUSTMENT",
+    "MEDIA_ADDED",
 }
 
 
@@ -341,7 +342,7 @@ class RewardLedger(SpaceScopedMixin, Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint(
-            "reason_code IS NULL OR reason_code IN ('TASK_COMPLETED', 'QUEST_CLAIMED', 'REWARD_REDEEMED', 'MANUAL_ADJUSTMENT')",
+            "reason_code IS NULL OR reason_code IN ('TASK_COMPLETED', 'QUEST_CLAIMED', 'REWARD_REDEEMED', 'MANUAL_ADJUSTMENT', 'MEDIA_ADDED')",
             name="ck_reward_ledger_reason_code",
         ),
     )

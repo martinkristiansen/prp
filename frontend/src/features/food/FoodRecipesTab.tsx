@@ -219,8 +219,12 @@ export const FoodRecipesTab: React.FC<FoodRecipesTabProps> = ({
                           onOpenLightbox(recipe.image_url || recipe.thumbnail_url!, recipe.title);
                         }}
                         onDoubleClick={(e) => e.stopPropagation()}
-                        title={t.media.lightboxTitle}
-                        className="shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-lime-500 transition-all"
+                        title={
+                          recipe.primary_media_origin === 'REPRESENTATIVE'
+                            ? `${t.media.representativeBadge} · ${t.media.lightboxTitle}`
+                            : t.media.lightboxTitle
+                        }
+                        className="relative shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-lime-500 transition-all"
                       >
                         <img
                           src={recipe.thumbnail_url}
@@ -228,6 +232,11 @@ export const FoodRecipesTab: React.FC<FoodRecipesTabProps> = ({
                           data-testid={`recipe-thumbnail-${recipe.id}`}
                           className="w-12 h-12 object-cover"
                         />
+                        {recipe.primary_media_origin === 'REPRESENTATIVE' && (
+                          <span className="absolute bottom-0 right-0 px-1 bg-amber-500/90 text-white text-[8px] font-bold leading-tight rounded-tl">
+                            {t.media.representativeShortBadge}
+                          </span>
+                        )}
                       </button>
                     )}
                     <div className="min-w-0 space-y-1">

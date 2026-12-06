@@ -37,6 +37,7 @@ import {
   updateTaskDefinition,
 } from '../api/tasks';
 import { searchItems } from '../api/containers';
+import { attachPendingImageSelection } from '../api/media';
 import { TaskCompletionModal } from './TaskCompletionModal';
 import { TaskDefinitionModal } from './TaskDefinitionModal';
 import { useI18n } from '../i18n/I18nContext';
@@ -210,8 +211,18 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
     openEditForDefinition(matched);
   };
 
-  const handleCreateTask = async (payload: TaskDefinitionCreatePayload) => {
+  const handleCreateTask = async (
+    payload: TaskDefinitionCreatePayload,
+    pendingSelection?: import('../types/domain').PendingImageSelection | null
+  ) => {
     const created = await createTaskDefinition(spaceId, payload);
+    if (pendingSelection) {
+      await attachPendingImageSelection(
+        spaceId,
+        { taskDefinitionId: created.id },
+        pendingSelection
+      );
+    }
     onShowToast?.(`Opprettet oppgavemal «${created.title}».`, 'success');
     await loadTasks();
     await onTaskActivity?.();
@@ -606,6 +617,8 @@ export const ContainerTasksSection: React.FC<ContainerTasksSectionProps> = ({
         onClose={() => setDefModalState((prev) => ({ ...prev, isOpen: false }))}
         onSubmitCreate={handleCreateTask}
         onSubmitUpdate={handleUpdateTask}
+        onMediaChanged={loadTasks}
+        onShowToast={onShowToast}
       />
     </section>
   );

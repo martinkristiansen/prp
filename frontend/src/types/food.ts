@@ -31,6 +31,7 @@ export interface FoodLot {
   primary_media_id?: string | null;
   thumbnail_url?: string | null;
   image_url?: string | null;
+  primary_media_origin?: 'ACTUAL_PHOTO' | 'REPRESENTATIVE' | null;
   created_at: string;
   updated_at: string;
 }
@@ -183,6 +184,7 @@ export interface Recipe {
   primary_media_id?: string | null;
   thumbnail_url?: string | null;
   image_url?: string | null;
+  primary_media_origin?: 'ACTUAL_PHOTO' | 'REPRESENTATIVE' | null;
 }
 
 export interface RecipeIngredientInput {

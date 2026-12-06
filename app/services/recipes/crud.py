@@ -309,6 +309,7 @@ def list_recipes(
             out.primary_media_id = info["primary_media_id"]
             out.thumbnail_url = info["thumbnail_url"]
             out.image_url = info["image_url"]
+            out.primary_media_origin = info.get("primary_media_origin")
     return evaluated
 
 
@@ -333,6 +334,7 @@ def get_recipe(
         out.primary_media_id = info["primary_media_id"]
         out.thumbnail_url = info["thumbnail_url"]
         out.image_url = info["image_url"]
+        out.primary_media_origin = info.get("primary_media_origin")
     return out
 
 

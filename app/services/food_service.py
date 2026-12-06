@@ -308,6 +308,7 @@ def get_food_overview(
             lot.primary_media_id = info["primary_media_id"]
             lot.thumbnail_url = info["thumbnail_url"]
             lot.image_url = info["image_url"]
+            lot.primary_media_origin = info.get("primary_media_origin")
 
     if q and q.strip():
         needle = q.strip().lower()

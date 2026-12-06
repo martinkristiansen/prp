@@ -18,6 +18,7 @@ import {
   KnowledgeStatus,
   MemberProfileSummary,
   MemberRewardBalance,
+  PendingImageSelection,
   TaskDefinition,
   TaskDefinitionCreatePayload,
   TaskDefinitionUpdatePayload,
@@ -27,6 +28,7 @@ import { fetchSpacePeople } from '../../api/people';
 import { fetchItemTemplates } from '../../api/templates';
 import { buildContainerBreadcrumb } from '../../utils/hierarchy';
 import { useModalEscape } from '../../utils/useModalEscape';
+import { ImagePicker } from '../../components/ImagePicker';
 
 interface TaskDefinitionModalProps {
   isOpen: boolean;
@@ -42,8 +44,13 @@ interface TaskDefinitionModalProps {
   members: MemberRewardBalance[];
   actorDisplayNames?: Record<string, string | null>;
   onClose: () => void;
-  onSubmitCreate: (payload: TaskDefinitionCreatePayload) => Promise<void>;
+  onSubmitCreate: (
+    payload: TaskDefinitionCreatePayload,
+    pendingSelection?: PendingImageSelection | null
+  ) => Promise<void>;
   onSubmitUpdate: (taskDefId: string, payload: TaskDefinitionUpdatePayload) => Promise<void>;
+  onMediaChanged?: () => void | Promise<void>;
+  onShowToast?: (message: string, type: 'success' | 'error') => void;
 }
 
 import { DEFAULT_CATEGORIES, KcsListSection, computeBasePoints } from './KcsListSection';
@@ -66,8 +73,11 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
   onClose,
   onSubmitCreate,
   onSubmitUpdate,
+  onMediaChanged,
+  onShowToast,
 }) => {
   const [title, setTitle] = useState('');
+  const [pendingSelection, setPendingSelection] = useState<PendingImageSelection | null>(null);
   const [category, setCategory] = useState('');
   const [summary, setSummary] = useState('');
   const [estimatedMinutes, setEstimatedMinutes] = useState<string>('10');
@@ -451,10 +461,14 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       if (mode === 'edit' && definition) {
         await onSubmitUpdate(definition.id, commonPayload);
       } else {
-        await onSubmitCreate({
-          ...commonPayload,
-          create_immediate_instance: createImmediate,
-        });
+        await onSubmitCreate(
+          {
+            ...commonPayload,
+            create_immediate_instance: createImmediate,
+          },
+          pendingSelection
+        );
+        setPendingSelection(null);
       }
       onClose();
     } catch (err: any) {
@@ -798,6 +812,18 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
             onChangeNewResourceConsumable={setNewResourceConsumable}
             onAddResourceReq={handleAddResourceRequirement}
           />
+
+          {spaceId && (
+            <ImagePicker
+              spaceId={spaceId}
+              taskDefinitionId={mode === 'edit' ? definition?.id : undefined}
+              entityTitle={title}
+              pendingSelection={mode === 'edit' ? undefined : pendingSelection}
+              onPendingSelectionChange={mode === 'edit' ? undefined : setPendingSelection}
+              onMediaChanged={onMediaChanged}
+              onShowToast={onShowToast}
+            />
+          )}
 
           {/* Footer Actions */}
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">

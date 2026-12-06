@@ -172,8 +172,12 @@ export const ContainerHeaderBanner: React.FC<ContainerHeaderBannerProps> = ({
                 onClick={() =>
                   onOpenLightbox(container.image_url || container.thumbnail_url!, container.name)
                 }
-                className="shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
-                title={t.media.lightboxTitle}
+                className="relative shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-blue-500 transition-all"
+                title={
+                  container.primary_media_origin === 'REPRESENTATIVE'
+                    ? `${t.media.representativeBadge} · ${t.media.lightboxTitle}`
+                    : t.media.lightboxTitle
+                }
               >
                 <img
                   src={container.thumbnail_url}
@@ -181,6 +185,11 @@ export const ContainerHeaderBanner: React.FC<ContainerHeaderBannerProps> = ({
                   data-testid={`container-thumbnail-${container.id}`}
                   className="w-12 h-12 object-cover"
                 />
+                {container.primary_media_origin === 'REPRESENTATIVE' && (
+                  <span className="absolute bottom-0 right-0 px-1 bg-amber-500/90 text-white text-[8px] font-bold leading-tight rounded-tl">
+                    {t.media.representativeShortBadge}
+                  </span>
+                )}
               </button>
             )}
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">

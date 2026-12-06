@@ -2,7 +2,7 @@
 
 **Status:** Active Groomed Backlog (`v0.1.0` + `STAB-01` Platform Integrity baseline complete)  
 **Last Updated:** 2026-12-06  
-**References:** [Product Vision & Principles](PRODUCT_VISION_AND_PRINCIPLES.md) (`P1`–`P4`) · [Extended Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) · [Project History](PROJECT_HISTORY.md) · [Risk Register](RISK_REGISTER.md) · [Architecture & Contracts](ARCHITECTURE_AND_CONTRACTS.md)
+**References:** [Product Vision & Principles](PRODUCT_VISION_AND_PRINCIPLES.md) (`P1`–`P4`) · [Extended Vision: Food & Economy](EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) · [Future Vision: The Learning Household](FUTURE_VISION_THE_LEARNING_HOUSEHOLD.md) · [Project History](PROJECT_HISTORY.md) · [Risk Register](RISK_REGISTER.md) · [Architecture & Contracts](ARCHITECTURE_AND_CONTRACTS.md)
 
 ---
 
@@ -11,7 +11,7 @@
 The following platform capabilities are already implemented and covered by automated tests (`293` backend/PG16 tests, Vitest frontend unit tests, and Playwright E2E smoke suite — see [Project History](PROJECT_HISTORY.md)):
 
 - **Core Platform:** Multi-Space isolation, 3-entity identity (`UserAccount`, `SpaceMembership`, `MemberProfile`), passive residents & temporary guests, per-Space module toggles (`space_modules`), self-service JSON export/erasure & account deletion, bilingual `NO`/`EN` UI, `TodayView` + start-from-scratch onboarding.
-- **Inventory & Media:** Nested containers, `ASSET`/`CONSUMABLE`/`FOOD` domains, Quick Capture, Batch Paste, `ItemTemplate`, guided placement, lifecycle statuses, EXIF/GPS-stripped WebP photo capture & lightbox.
+- **Inventory & Media:** Nested containers, `ASSET`/`CONSUMABLE`/`FOOD` domains, Quick Capture, Batch Paste, `ItemTemplate`, guided placement, lifecycle statuses, EXIF/GPS-stripped WebP photo capture & lightbox, and shared `ImagePicker` (`PRP-CAP-040`, `017_media_image_picker`: camera, file upload & optional server-side representative image search via Wikimedia Commons / Brave Search with SSRF-safe signed-token import, provenance/licensing metadata, `ACTUAL_PHOTO` vs. `REPRESENTATIVE` distinction, `+3`/`+1` `RewardLedger` points, and Tasks support).
 - **Tasks & Knowledge:** Quick Task Capture, KCS checklists/pitfalls, `FIXED`/`FLOATING`/`TRIGGER` recurrence, DAG-validated task chaining, FEFO resource deductions, `DIRECT`/`ROUND_ROBIN`/`BOUNTY_POOL`, append-only `RewardLedger`, and hideable Data Quality Quests.
 - **Procurement & Food:** Mobile-first shopping list with offline queue, 1-click trip completion, idempotent low-stock restock suggestions, multi-lot FEFO food tracking, precision levels, food waste logging, proactive lifecycle alerts, standalone `Recipe` + `MealPlanEntry` with hard allergen safety (`UNKNOWN` ≠ safe).
 - **Platform Hardening (`STAB-01`):** Authoritative guest expiration, SSRF/credential isolation, PG16 row-level locking, ledger PII scrubbing, pinned dependencies/Docker images, and hardened backup/restore verification.
@@ -64,6 +64,54 @@ Sorted `#1`–`#20` by recommended priority and architectural dependency order:
 | **18** | **PRP-CAP-010** | **Oda Order Integration** | Reuse grocery order line items and delivery status. | **`DEPENDENT`** | 1/8 | Requires documented, authorized user access; avoid fragile unofficial scraping. |
 | **19** | **PRP-CAP-011** | **REMA / Coop Receipt Import** | Reuse digital grocery history. | **`DEPENDENT`** | 1/8 | Export/API rights, format stability, and terms of service. |
 | **20** | **PRP-CAP-016** | **General Integration Framework (`ADR-0001`)** | Standardized adapter layer for multiple external providers. | **`LATER (ADR-0001)`** | 1/8 | Deferred per [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md) until at least two real integrations prove common contracts. |
+
+### 4.1 Story Specification: `PRP-CAP-040` — Representative Image Search & Shared `ImagePicker` *(DONE — Delivered in Code)*
+
+- **ID:** `PRP-CAP-040`
+- **Status / Phase:** `DONE` *(Delivered in code — 2026-12-06; Alembic `017_media_image_picker`, `tests/test_image_picker.py`, `frontend/src/test/ImagePicker.test.tsx`)*
+- **DoR:** `8/8` *(Implemented and verified)*
+- **Foundation / Related:** Extends `PRP-CAP-023B` (`MediaAttachment`, `app/services/media_service.py`, `app/core/storage.py`, `MediaCaptureControl.tsx`); adheres to `P1`–`P4`, `UX-1`–`UX-4`, [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md), and [ADR-0003](adr/ADR-0003-MODULAR-MONOLITH-SPACE-MODULES-AND-PII-BOUNDARIES.md).
+
+#### User Story
+> As a PRP user, I want to search for an image based on the name of the object I am creating or editing, so that I can add a representative image without taking a photograph or finding and downloading an image manually.
+
+#### Functional Requirements
+1. Provide camera, file upload, and image search through a shared `ImagePicker` component.
+2. Automatically initialize image search using the current entity title.
+3. Allow the user to modify the search query.
+4. Display selectable image search results.
+5. Require explicit confirmation before associating an image with an entity.
+6. Preserve existing image associations when an entity is renamed.
+7. Distinguish actual photographs from representative images.
+8. Preserve source and licensing metadata where available.
+9. Support reuse across Inventory, Containers, Food, Recipes, Tasks, and other appropriate domains.
+
+#### Architectural Requirements
+1. Reuse the existing Media Service (`app/services/media_service.py`) and `StorageBackend` (`app/core/storage.py`).
+2. Abstract the external image search provider.
+3. Store API credentials server-side.
+4. Make external image search optional and configurable.
+5. Validate imported images and prevent unsafe remote resource requests.
+6. Preserve existing Space isolation and authorization boundaries.
+7. Do not transmit entity titles externally until the user initiates image search.
+
+#### Non-Goals
+- Automatic product identification.
+- Reverse image search.
+- AI-generated images.
+- Automatic replacement of existing images.
+- Facial recognition.
+- A comprehensive third-party integration framework (consistent with [ADR-0001](adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md)).
+
+#### Success Criteria
+- Users can add a suitable representative image without leaving the resource capture workflow or manually managing image files.
+
+#### Grooming & Codebase Alignment Notes (To Reach DoR >= 6/8)
+- **Data model (`app/models/media.py` & Alembic):** `MediaAttachment` currently supports `item_id` (covering Inventory and Food), `container_id`, and `recipe_id`. Extending to Tasks (`TaskDefinition` / `TaskInstance`) and storing `ACTUAL_PHOTO` vs. `REPRESENTATIVE` classification plus source/attribution/license metadata will require an Alembic migration with zero drift (`alembic check`) and preserved `space_id` scoping.
+- **Security & SSRF (`STAB-01` / `RSK-006`):** Server-side image downloads must enforce public-IP-only egress, DNS-rebinding protection, redirect validation, `trust_env = False`, timeouts, and byte/pixel limits before passing bytes through `media_service` Pillow validation, EXIF/GPS/XMP/ICC stripping, and WebP transcoding.
+- **Privacy & Events (`ADR-0003`):** Search queries must never be transmitted to external providers automatically on typing or modal open — only when the user explicitly initiates image search. Emitted `events` must remain append-only and free of credentials or person-PII.
+- **Frontend UX (`UX-1`–`UX-4`):** Evolve or wrap `frontend/src/components/MediaCaptureControl.tsx` into the shared `ImagePicker` (supporting both pre-creation queued selection and live entity editing) while maintaining 1-field Quick Capture, `Escape` dismissal, double-submit guards, and bilingual `NO`/`EN` translations.
+- **Provider selection & configuration:** Choose the initial optional provider(s), define server-side environment configuration (disabled cleanly when unconfigured), and confirm attribution/licensing display requirements.
 
 ---
 

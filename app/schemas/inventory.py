@@ -138,6 +138,7 @@ class ContainerOut(ContainerBase):
     primary_media_id: uuid.UUID | None = None
     thumbnail_url: str | None = None
     image_url: str | None = None
+    primary_media_origin: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -328,6 +329,7 @@ class ItemOut(ItemBase):
     primary_media_id: uuid.UUID | None = None
     thumbnail_url: str | None = None
     image_url: str | None = None
+    primary_media_origin: str | None = None
     created_at: datetime
     updated_at: datetime
 

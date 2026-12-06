@@ -38,6 +38,7 @@ import {
   updateTaskDefinition,
 } from '../../api/tasks';
 import { fetchContainers, searchItems } from '../../api/containers';
+import { attachPendingImageSelection } from '../../api/media';
 import { TaskCompletionModal } from '../../components/TaskCompletionModal';
 import { TaskDefinitionModal } from '../../components/TaskDefinitionModal';
 import { LifecycleAlertsBanner } from '../../components/LifecycleAlertsBanner';
@@ -226,8 +227,18 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
     openEditForDefinition(matched);
   };
 
-  const handleCreateTaskDefinitionSubmit = async (payload: TaskDefinitionCreatePayload) => {
+  const handleCreateTaskDefinitionSubmit = async (
+    payload: TaskDefinitionCreatePayload,
+    pendingSelection?: import('../../types/domain').PendingImageSelection | null
+  ) => {
     const created = await createTaskDefinition(spaceId, payload);
+    if (pendingSelection) {
+      await attachPendingImageSelection(
+        spaceId,
+        { taskDefinitionId: created.id },
+        pendingSelection
+      );
+    }
     setQuickTitle('');
     onShowToast(`Opprettet oppgavemal «${created.title}».`, 'success');
     await loadAll();
@@ -570,6 +581,8 @@ export const TaskBoardView: React.FC<TaskBoardViewProps> = ({
         onClose={() => setDefModalState((prev) => ({ ...prev, isOpen: false }))}
         onSubmitCreate={handleCreateTaskDefinitionSubmit}
         onSubmitUpdate={handleUpdateTaskDefinitionSubmit}
+        onMediaChanged={loadAll}
+        onShowToast={onShowToast}
       />
     </div>
   );

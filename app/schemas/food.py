@@ -76,6 +76,7 @@ class FoodLotOut(BaseModel):
     primary_media_id: uuid.UUID | None = None
     thumbnail_url: str | None = None
     image_url: str | None = None
+    primary_media_origin: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -449,6 +450,7 @@ class RecipeOut(BaseModel):
     primary_media_id: uuid.UUID | None = None
     thumbnail_url: str | None = None
     image_url: str | None = None
+    primary_media_origin: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

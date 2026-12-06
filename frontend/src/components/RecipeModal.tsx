@@ -3,12 +3,14 @@ import { AlertCircle, ChefHat, Plus, Save, Trash2, X } from 'lucide-react';
 import {
   CreateRecipePayload,
   ItemTemplate,
+  PendingImageSelection,
   Recipe,
   RecipeIngredientInput,
   UpdateRecipePayload,
 } from '../types/domain';
 import { createRecipe, deleteRecipe, updateRecipe } from '../api/recipes';
-import { MediaCaptureControl } from './MediaCaptureControl';
+import { attachPendingImageSelection } from '../api/media';
+import { ImagePicker } from './ImagePicker';
 
 interface EditableIngredientRow {
   localId: string;
@@ -68,6 +70,7 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
   const [ingredients, setIngredients] = useState<EditableIngredientRow[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingSelection, setPendingSelection] = useState<PendingImageSelection | null>(null);
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
@@ -238,7 +241,11 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
           tags,
           ingredients: parsedIngredients,
         };
-        await createRecipe(spaceId, payload);
+        const created = await createRecipe(spaceId, payload);
+        if (pendingSelection) {
+          await attachPendingImageSelection(spaceId, { recipeId: created.id }, pendingSelection);
+          setPendingSelection(null);
+        }
         onShowToast?.(`Opprettet oppskriften "${cleanedTitle}".`, 'success');
       }
       await onSuccess();
@@ -576,14 +583,15 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
             </div>
           </div>
 
-          {recipe && (
-            <MediaCaptureControl
-              spaceId={spaceId}
-              recipeId={recipe.id}
-              onMediaChanged={onSuccess}
-              onShowToast={onShowToast}
-            />
-          )}
+          <ImagePicker
+            spaceId={spaceId}
+            recipeId={recipe?.id}
+            entityTitle={title}
+            pendingSelection={recipe ? undefined : pendingSelection}
+            onPendingSelectionChange={recipe ? undefined : setPendingSelection}
+            onMediaChanged={onSuccess}
+            onShowToast={onShowToast}
+          />
 
           <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
             <div>

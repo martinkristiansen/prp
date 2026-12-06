@@ -8,7 +8,7 @@ import {
   updateContainer,
   updateItem,
 } from '../../api/containers';
-import { uploadMedia } from '../../api/media';
+import { attachPendingImageSelection, uploadMedia } from '../../api/media';
 import { AddContainerModal } from '../../components/AddContainerModal';
 import { AddItemModal } from '../../components/AddItemModal';
 import { ContainerTasksSection } from '../../components/ContainerTasksSection';
@@ -28,6 +28,7 @@ import type {
   DragPayload,
   Item,
   MemberRewardBalance,
+  PendingImageSelection,
   TaskContextFilter,
   UpdateContainerPayload,
   UpdateItemPayload,
@@ -215,8 +216,14 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     );
   });
 
-  const handleCreateSubContainer = async (payload: CreateContainerPayload) => {
-    await createContainer(spaceId, payload);
+  const handleCreateSubContainer = async (
+    payload: CreateContainerPayload,
+    pendingSelection?: PendingImageSelection | null
+  ) => {
+    const created = await createContainer(spaceId, payload);
+    if (pendingSelection) {
+      await attachPendingImageSelection(spaceId, { containerId: created.id }, pendingSelection);
+    }
     onShowToast?.(`Sub-container "${payload.name}" created successfully.`, 'success');
     onRefresh(container.id);
   };
@@ -236,9 +243,18 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
     onRefresh(container.id);
   };
 
-  const handleCreateItem = async (payload: CreateItemPayload, pendingPhoto?: File | null) => {
+  const handleCreateItem = async (
+    payload: CreateItemPayload,
+    pendingSelection?: PendingImageSelection | File | null
+  ) => {
     const created = await createItem(spaceId, container.id, payload);
-    if (pendingPhoto) await uploadMedia(spaceId, { file: pendingPhoto, itemId: created.id });
+    if (pendingSelection) {
+      if (pendingSelection instanceof File) {
+        await uploadMedia(spaceId, { file: pendingSelection, itemId: created.id });
+      } else {
+        await attachPendingImageSelection(spaceId, { itemId: created.id }, pendingSelection);
+      }
+    }
     onShowToast?.(`${t.inventory.quickCaptureAdded}: "${payload.name}"`, 'success');
     onRefresh(container.id);
   };
@@ -594,6 +610,7 @@ export const ContainerDetail: React.FC<ContainerDetailProps> = ({
         isOpen={isAddContainerOpen}
         onClose={() => setIsAddContainerOpen(false)}
         onSubmit={handleCreateSubContainer}
+        spaceId={spaceId}
         parentId={container.id}
         parentName={container.name}
       />
