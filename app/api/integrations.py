@@ -5,7 +5,7 @@ from sqlalchemy import select
 from app.database import get_db_session
 from app.models.inventory import Container
 from app.core.authorization import authorize_space_access
-from app.core.module_registry import register_blueprint_module_guard
+from app.core.module_registry import require_module_enabled
 from app.services.ha_importer import (
     import_from_homeassistant,
     HomeAssistantImportError,
@@ -14,7 +14,6 @@ from app.services.ha_importer import (
 )
 
 integrations_bp = Blueprint("integrations", __name__)
-register_blueprint_module_guard(integrations_bp, "integrations")
 
 
 @integrations_bp.route("/api/spaces/<uuid:space_id>/integrations/homeassistant/import", methods=["POST"])
@@ -28,8 +27,14 @@ def import_homeassistant(space_id: uuid.UUID):
     """
     session = get_db_session()
 
-    # Enforce space existence, membership, and 'space:import' capability
-    user, _ = authorize_space_access(session, space_id, required_capability="space:import")
+    # Enforce space existence, membership, 'space:import' capability, and integrations + inventory modules
+    user, _ = authorize_space_access(
+        session,
+        space_id,
+        required_capability="space:import",
+        required_module="integrations",
+    )
+    require_module_enabled(space_id, "inventory", session=session)
 
     data = request.get_json(silent=True) or {}
 

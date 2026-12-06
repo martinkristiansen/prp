@@ -2,6 +2,7 @@ import os
 import shutil
 import time
 import uuid
+import tempfile
 from playwright.sync_api import sync_playwright
 from sqlalchemy import select
 
@@ -11,11 +12,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from app.database import SessionLocal
 from app.models import Space, Role, User, Container, Item, Event
 
-CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-BASE_URL = "http://localhost:3000"
-API_URL = "http://localhost:5000"
-ARTIFACT_DIR = os.getenv("ARTIFACT_DIR", r"C:\Users\Retrogaming\.gemini\antigravity\brain\26b3e26d-39a1-46b7-814b-2e959c06adf2")
-SCREENSHOTS_DIR = os.path.abspath("screenshots")
+CHROME_PATH = (os.getenv("CHROME_PATH") or "").strip() or None
+BASE_URL = os.getenv("BASE_URL", "http://localhost:3000")
+API_URL = os.getenv("API_URL", "http://localhost:5000")
+ARTIFACT_DIR = os.getenv("ARTIFACT_DIR") or os.path.join(tempfile.gettempdir(), "prp_dnd_artifacts")
+SCREENSHOTS_DIR = os.path.abspath(os.getenv("SCREENSHOTS_DIR", "screenshots"))
 
 
 def copy_to_artifacts(src_path: str):
@@ -102,10 +103,10 @@ def run_dnd_tests():
     os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            executable_path=CHROME_PATH,
-            headless=True,
-        )
+        launch_kwargs = {"headless": True}
+        if CHROME_PATH and os.path.isfile(CHROME_PATH):
+            launch_kwargs["executable_path"] = CHROME_PATH
+        browser = p.chromium.launch(**launch_kwargs)
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()
         page.set_default_timeout(5000)

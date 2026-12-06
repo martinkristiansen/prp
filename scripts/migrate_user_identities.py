@@ -22,7 +22,9 @@ from sqlalchemy.orm import Session
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.models import User, Space, Event
+from app.models import User, Space
+from app.schemas.events import UserSubjectMigratedPayload
+from app.services.event_service import emit_event
 
 
 def list_unmapped_users(session: Session):
@@ -95,21 +97,19 @@ def migrate_user_subject(
     user.subject_id = target_subject
     session.flush()
 
-    # Emit audit event for identity migration
-    audit_event = Event(
-        id=uuid.uuid4(),
+    # Emit audit event via approved emit_event() with strict allowlist payload (no email/subject_id)
+    migration_payload = UserSubjectMigratedPayload(
+        user_id=str(user.id),
+        had_previous_subject=old_subject is not None,
+        migration_type="explicit_reviewed_migration",
+    ).model_dump()
+    emit_event(
+        session=session,
         space_id=user.space_id,
         actor_id=user.id,
         event_type="USER_SUBJECT_MIGRATED",
-        payload={
-            "user_id": str(user.id),
-            "email": user.email,
-            "old_subject_id": old_subject,
-            "new_subject_id": target_subject,
-            "migration_type": "explicit_reviewed_migration",
-        },
+        payload=migration_payload,
     )
-    session.add(audit_event)
     session.commit()
 
     print(f"[Migration Success] Successfully bound user {user.id} ({user.email}) to subject '{target_subject}'.")

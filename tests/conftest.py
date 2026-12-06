@@ -13,7 +13,7 @@ os.environ["TESTING"] = "true"
 # Ensure project root is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event as sa_event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
@@ -55,12 +55,20 @@ def get_test_engine():
                 "Refusing to silently switch databases."
             ) from exc
 
-    # Default safe isolated disposable alternative: in-memory SQLite with StaticPool
-    return create_engine(
+    # Default safe isolated disposable alternative: in-memory SQLite with StaticPool + strict FK enforcement
+    sqlite_engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    @sa_event.listens_for(sqlite_engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    return sqlite_engine
 
 
 test_engine = get_test_engine()
@@ -172,32 +180,40 @@ def db_session() -> Generator[Session, None, None]:
             raise RuntimeError(
                 f"FATAL SAFETY REFUSAL: Refusing to clean tables on non-test database: {test_engine.url}"
             )
-        # Clean data between test runs while keeping schema & triggers
-        for table in reversed(Base.metadata.sorted_tables):
-            if table.name == "events":
-                # Events cannot be deleted directly due to trigger; in SQLite or PG, disable trigger or drop
-                if test_engine.dialect.name == "sqlite":
-                    with test_engine.connect() as conn:
-                        conn.execute(text("DROP TRIGGER IF EXISTS prevent_event_delete"))
-                        conn.execute(table.delete())
-                        conn.execute(text("""
-                            CREATE TRIGGER IF NOT EXISTS prevent_event_delete
-                            BEFORE DELETE ON events
-                            BEGIN
-                                SELECT RAISE(ABORT, 'PRP Invariant Violation: Events are append-only. UPDATE and DELETE are strictly forbidden.');
-                            END;
-                        """))
-                        conn.commit()
+        # Clean data between test runs while keeping schema & triggers.
+        # For SQLite, temporarily pause FK checks ONLY during table-truncation teardown
+        # (self-referential tables like containers/task_instances) and immediately re-enable ON.
+        if test_engine.dialect.name == "sqlite":
+            session.execute(text("PRAGMA foreign_keys=OFF"))
+        try:
+            for table in reversed(Base.metadata.sorted_tables):
+                if table.name == "events":
+                    # Events cannot be deleted directly due to trigger; in SQLite or PG, disable trigger or drop
+                    if test_engine.dialect.name == "sqlite":
+                        with test_engine.connect() as conn:
+                            conn.execute(text("DROP TRIGGER IF EXISTS prevent_event_delete"))
+                            conn.execute(table.delete())
+                            conn.execute(text("""
+                                CREATE TRIGGER IF NOT EXISTS prevent_event_delete
+                                BEFORE DELETE ON events
+                                BEGIN
+                                    SELECT RAISE(ABORT, 'PRP Invariant Violation: Events are append-only. UPDATE and DELETE are strictly forbidden.');
+                                END;
+                            """))
+                            conn.commit()
+                    else:
+                        with test_engine.connect() as conn:
+                            conn.execute(text("ALTER TABLE events DISABLE TRIGGER prevent_event_update_delete"))
+                            conn.execute(table.delete())
+                            conn.execute(text("ALTER TABLE events ENABLE TRIGGER prevent_event_update_delete"))
+                            conn.commit()
                 else:
-                    with test_engine.connect() as conn:
-                        conn.execute(text("ALTER TABLE events DISABLE TRIGGER prevent_event_update_delete"))
-                        conn.execute(table.delete())
-                        conn.execute(text("ALTER TABLE events ENABLE TRIGGER prevent_event_update_delete"))
-                        conn.commit()
-            else:
-                session.execute(table.delete())
-        session.commit()
-        session.close()
+                    session.execute(table.delete())
+            session.commit()
+        finally:
+            if test_engine.dialect.name == "sqlite":
+                session.execute(text("PRAGMA foreign_keys=ON"))
+            session.close()
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@ import uuid
 import json
 import sqlite3
 import requests
+import tempfile
 from playwright.sync_api import sync_playwright
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -18,10 +19,10 @@ from app.core.module_registry import seed_default_space_modules
 from app.database import engine, SessionLocal
 from app.models import Space, Role, User, Container, Item, Event
 
-CHROME_PATH = os.getenv("CHROME_PATH", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+CHROME_PATH = (os.getenv("CHROME_PATH") or "").strip() or None
 BASE_URL = os.getenv("BASE_URL", "http://localhost:3000")
 API_URL = os.getenv("API_URL", "http://localhost:5000")
-ARTIFACT_DIR = os.getenv("ARTIFACT_DIR", r"C:\Users\Retrogaming\.gemini\antigravity\brain\461cbbbc-1ae0-4e65-827e-c415a8b2b53e")
+ARTIFACT_DIR = os.getenv("ARTIFACT_DIR") or os.path.join(tempfile.gettempdir(), "prp_e2e_artifacts")
 SCREENSHOTS_DIR = os.path.abspath(os.getenv("SCREENSHOTS_DIR", "screenshots"))
 
 
@@ -298,10 +299,10 @@ def run_e2e_journey():
     os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            executable_path=CHROME_PATH,
-            headless=True,
-        )
+        launch_kwargs = {"headless": True}
+        if CHROME_PATH and os.path.isfile(CHROME_PATH):
+            launch_kwargs["executable_path"] = CHROME_PATH
+        browser = p.chromium.launch(**launch_kwargs)
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         context.add_init_script("localStorage.setItem('prp-locale', 'en');")
         page = context.new_page()

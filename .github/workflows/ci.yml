@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend-tests:
-    name: Backend Regression & Security Suite
+    name: Backend Regression & Security Suite (SQLite + FK)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -25,9 +25,100 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run pytest suite
+      - name: Run pytest suite (SQLite with PRAGMA foreign_keys=ON)
         env:
           TESTING: "true"
+        run: |
+          pytest -v
+
+  postgres-integration-tests:
+    name: PostgreSQL 16 Integration, Migration & Backup/Restore Suite
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: prp_test
+          POSTGRES_PASSWORD: prp_test_password
+          POSTGRES_DB: prp_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prp_test -d prp_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Create disposable migration, bootstrap, and restore databases
+        env:
+          PGPASSWORD: prp_test_password
+        run: |
+          psql -h localhost -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_migration_test_db;"
+          psql -h localhost -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_bootstrap_test_db;"
+          psql -h localhost -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_restore_verify_db;"
+
+      - name: Verify Alembic upgrade head and zero model drift on PostgreSQL 16
+        env:
+          DATABASE_URL: postgresql+psycopg2://prp_test:prp_test_password@localhost:5432/prp_migration_test_db
+        run: |
+          alembic upgrade head
+          alembic check
+
+      - name: Verify idempotent production bootstrap on PostgreSQL 16
+        env:
+          DATABASE_URL: postgresql+psycopg2://prp_test:prp_test_password@localhost:5432/prp_bootstrap_test_db
+          INITIAL_ADMIN_SUBJECT: ci-verified-owner-001
+          INITIAL_ADMIN_EMAIL: ci-owner@example.com
+        run: |
+          alembic upgrade head
+          python scripts/bootstrap_prod.py
+          python scripts/bootstrap_prod.py
+
+      - name: Verify PostgreSQL backup and disposable restore pipeline
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: "5432"
+          POSTGRES_USER: prp_test
+          POSTGRES_PASSWORD: prp_test_password
+          POSTGRES_DB: prp_bootstrap_test_db
+          BACKUP_DIR: /tmp/prp_ci_backups
+          BACKUP_MEDIA_DIR: /tmp/prp_ci_uploads
+          VERIFY_PG_HOST: localhost
+          VERIFY_PG_PORT: "5432"
+          VERIFY_PG_USER: prp_test
+          VERIFY_PG_PASSWORD: prp_test_password
+          VERIFY_PG_DB: prp_restore_verify_db
+        run: |
+          mkdir -p /tmp/prp_ci_uploads
+          printf "synthetic-media-check" > /tmp/prp_ci_uploads/check.txt
+          chmod +x scripts/backup_db.sh scripts/verify_restore.sh
+          ./scripts/backup_db.sh --once
+          DUMP_FILE="$(ls -1 /tmp/prp_ci_backups/prp_prp_bootstrap_test_db_*.dump | head -n 1)"
+          ./scripts/verify_restore.sh "${DUMP_FILE}"
+
+      - name: Run full pytest suite against PostgreSQL 16
+        env:
+          TESTING: "true"
+          TEST_DATABASE_URL: postgresql+psycopg2://prp_test:prp_test_password@localhost:5432/prp_test_db
         run: |
           pytest -v
 
@@ -52,3 +143,40 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  browser-smoke-tests:
+    name: Portable Headless Playwright Browser Smoke Suite
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-build]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend SPA
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Python dependencies and Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt playwright
+          python -m playwright install chromium
+
+      - name: Run portable headless browser smoke suite
+        run: |
+          python scripts/e2e_smoke_suite.py

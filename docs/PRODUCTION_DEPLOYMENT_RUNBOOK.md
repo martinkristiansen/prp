@@ -181,30 +181,39 @@ docker compose -f docker-compose.prod.yml up -d --build
 The container entrypoint automatically runs any new Alembic migrations (`alembic upgrade head`) and verifies the database bootstrap before starting Gunicorn.
 
 ### Verifying & Restoring Backups (Database & Uploaded Media)
-- **Inspect Daily Backups:**
+- **Backup Format & Health Monitoring:**
+  - `prp-backup` creates validated PostgreSQL custom-format dumps (`prp_<db>_<timestamp>.dump` via `pg_dump -Fc -Z 9`) paired with uploaded media archives (`prp_uploads_<timestamp>.tar.gz` from `prp_uploads_data:/data/uploads:ro`).
+  - Every archive is written to a temporary file, validated (`pg_restore --list` and `tar -tzf`), and published atomically. Failed backup cycles **never** prune older valid backups.
+  - Monitor container health (`docker inspect --format='{{.State.Health.Status}}' prp-backup`) and `/opt/prp/backups/.last_status.json` / `.last_success_epoch`.
+  - **Consistency note:** Because PostgreSQL dumps and media tarballs are taken sequentially while the app is live, an image uploaded mid-cycle may appear in the media tarball without a DB row (harmless orphan). For zero-skew snapshots prior to major schema migrations, stop `prp-app` briefly before triggering a manual backup.
+- **Inspect Daily Backups & Status:**
   ```bash
   ls -lh /opt/prp/backups/
+  cat /opt/prp/backups/.last_status.json
   ```
-- **Trigger an Immediate Manual Backup:**
+- **Trigger an Immediate One-Shot Manual Backup (DB + Media):**
   ```bash
-  docker compose -f docker-compose.prod.yml exec postgres \
-    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl' \
-    | gzip -9 > /opt/prp/backups/manual_backup_$(date -u +%Y%m%dT%H%M%SZ).sql.gz
+  docker compose -f docker-compose.prod.yml exec prp-backup /tmp/backup_db.sh --once
   ```
-- **Back Up Uploaded Media (`prp_uploads_data` Volume):**
-  > `prp-backup` dumps PostgreSQL metadata only. Ensure Proxmox LXC/PBS snapshots cover Docker volumes, or export `prp_uploads_data` explicitly before upgrades:
+- **Restore from a Validated Custom-Format Backup Archive (`.dump` + Paired Media):**
+  > Stop `prp-app` before restoring production data to avoid concurrent writes during restore.
   ```bash
-  docker run --rm -v prp_prp_uploads_data:/data:ro -v /opt/prp/backups:/backups alpine \
-    tar czf /backups/uploads_$(date -u +%Y%m%dT%H%M%SZ).tar.gz -C /data .
+  docker compose -f docker-compose.prod.yml stop prp-app
+  docker compose -f docker-compose.prod.yml exec -T postgres \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-acl' \
+    < /opt/prp/backups/<backup_file>.dump
   ```
-- **Restore from a Backup Archive:**
-  ```bash
-  gunzip -c /opt/prp/backups/<backup_file>.sql.gz | \
-    docker compose -f docker-compose.prod.yml exec -T postgres \
-    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-  ```
-  If restoring `prp_uploads_data` from an archive as well:
+  Restore the matching uploaded media archive (`prp_uploads_<timestamp>.tar.gz`):
   ```bash
   docker run --rm -v prp_prp_uploads_data:/data -v /opt/prp/backups:/backups alpine \
-    sh -c 'tar xzf /backups/<uploads_archive>.tar.gz -C /data'
+    sh -c 'rm -rf /data/* && tar xzf /backups/<uploads_archive>.tar.gz -C /data'
+  docker compose -f docker-compose.prod.yml start prp-app
   ```
+- **Legacy Pre-Hardening `.sql.gz` Restore (for older dumps created before custom-format migration):**
+  ```bash
+  gunzip -c /opt/prp/backups/<legacy_backup>.sql.gz | \
+    docker compose -f docker-compose.prod.yml exec -T postgres \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'
+  ```
+- **Repeatable Disposable Restore Verification:**
+  Use `scripts/verify_restore.sh <backup_file>` against a **disposable** PostgreSQL database (target DB name must include `test`, `verify`, or `restore`; the script refuses production DB names) to validate restore integrity, core tables, and the `prevent_event_update_delete` trigger.

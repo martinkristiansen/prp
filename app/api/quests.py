@@ -8,7 +8,6 @@ from app.core.authorization import authorize_space_access
 from app.core.module_registry import (
     ModuleDisabledError,
     abort_module_disabled,
-    register_blueprint_module_guard,
 )
 from app.database import get_db_session
 from app.services.quest_service import (
@@ -20,7 +19,6 @@ from app.services.quest_service import (
 )
 
 quests_bp = Blueprint("quests", __name__)
-register_blueprint_module_guard(quests_bp, "tasks")
 
 
 @quests_bp.route("/api/spaces/<uuid:space_id>/quests", methods=["GET"])
@@ -30,7 +28,7 @@ def list_space_quests(space_id: uuid.UUID):
     Requires 'space:read' capability.
     """
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="tasks")
     overview = get_quests_overview(session, space_id)
     return jsonify(overview.model_dump(mode="json")), 200
 
@@ -43,7 +41,7 @@ def claim_space_quest(space_id: uuid.UUID, quest_key: str):
     Requires 'space:write' capability.
     """
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="tasks")
     try:
         res = claim_quest(session, space_id, user.id, quest_key)
         session.commit()

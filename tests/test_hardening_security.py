@@ -203,15 +203,19 @@ def test_audited_administrative_ownership_transfer():
         assert bob.role_id == owner_role.id
         assert alice.role_id == member_role.id
 
-        # Verify audit event in append-only log
+        # Verify audit event in append-only log uses pseudonymous internal UUIDs only (no external subjects or free-text PII)
         events = session.execute(
             select(Event).where(Event.space_id == space_id, Event.event_type == "SPACE_OWNERSHIP_TRANSFERRED")
         ).scalars().all()
         assert len(events) == 1
         payload = events[0].payload
-        assert payload["previous_owner_subject"] == "alice-owner-001"
-        assert payload["new_owner_subject"] == "bob-new-owner-002"
-        assert payload["reason"] == "Scheduled executive leadership rotation"
+        assert payload["previous_owner_id"] == str(alice.id)
+        assert payload["new_owner_id"] == str(bob.id)
+        assert payload["has_reason"] is True
+        assert "previous_owner_subject" not in payload
+        assert "new_owner_subject" not in payload
+        assert "admin_actor_subject" not in payload
+        assert "reason" not in payload
 
 
 # ==============================================================================
@@ -715,11 +719,13 @@ def test_bootstrap_works_against_clean_migrated_database():
     assert res["created_new_owner"] is True
     assert res["owner_subject_id"] == admin_sub
 
-    # 3. Verify audit event in database:
+    # 3. Verify audit event in database uses pseudonymous UUIDs only (no external subject or cleartext email):
     with Session(engine) as session:
         event = session.execute(
             select(Event).where(Event.space_id == space_id, Event.event_type == "SPACE_OWNERSHIP_INITIALIZED")
         ).scalar_one()
-        assert event.payload["owner_subject_id"] == admin_sub
+        assert event.payload["owner_user_id"] == res["owner_user_id"]
         assert event.payload["space_name"] == "Clean Migrated Workshop"
+        assert "owner_subject_id" not in event.payload
+        assert "owner_email" not in event.payload
 

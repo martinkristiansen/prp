@@ -71,10 +71,23 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-prp_db}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_MEDIA_DIR: /data/uploads
+      BACKUP_MAX_AGE_SECONDS: ${BACKUP_MAX_AGE_SECONDS:-93600}
     volumes:
       - ./backups:/backups
+      - prp_uploads_data:/data/uploads:ro
       - ./scripts/backup_db.sh:/usr/local/bin/backup_db.sh:ro
     entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /usr/local/bin/backup_db.sh > /tmp/backup_db.sh && chmod +x /tmp/backup_db.sh && exec /tmp/backup_db.sh"]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -f /backups/.last_success_epoch && now=$$(date -u +%s) && last=$$(cat /backups/.last_success_epoch) && [ $$((now - last)) -le $${BACKUP_MAX_AGE_SECONDS:-93600} ]",
+        ]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     networks:
       - prp_internal
 

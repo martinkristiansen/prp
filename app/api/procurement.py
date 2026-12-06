@@ -7,7 +7,6 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.authorization import authorize_space_access
-from app.core.module_registry import register_blueprint_module_guard
 from app.database import get_db_session
 from app.schemas.procurement import (
     CompleteTripRequest,
@@ -28,13 +27,12 @@ from app.services.procurement_service import (
 )
 
 procurement_bp = Blueprint("procurement", __name__)
-register_blueprint_module_guard(procurement_bp, "procurement")
 
 
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement", methods=["GET"])
 def list_procurement(space_id: uuid.UUID):
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="procurement")
 
     status = request.args.get("status")
     active_only = request.args.get("active_only", "").lower() in ("1", "true", "yes")
@@ -55,7 +53,7 @@ def list_procurement(space_id: uuid.UUID):
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement", methods=["POST"])
 def create_procurement(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="procurement")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -90,7 +88,7 @@ def create_procurement(space_id: uuid.UUID):
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement/<uuid:item_id>", methods=["PATCH"])
 def update_procurement(space_id: uuid.UUID, item_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="procurement")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -129,7 +127,7 @@ def update_procurement(space_id: uuid.UUID, item_id: uuid.UUID):
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement/complete-trip", methods=["POST"])
 def complete_trip(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="procurement")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -167,7 +165,7 @@ def complete_trip(space_id: uuid.UUID):
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement/<uuid:item_id>/receive", methods=["POST"])
 def receive_procurement(space_id: uuid.UUID, item_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="procurement")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -206,7 +204,7 @@ def receive_procurement(space_id: uuid.UUID, item_id: uuid.UUID):
 @procurement_bp.route("/api/spaces/<uuid:space_id>/procurement/trips", methods=["GET"])
 def list_trips(space_id: uuid.UUID):
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="procurement")
 
     try:
         limit = int(request.args.get("limit", 20))

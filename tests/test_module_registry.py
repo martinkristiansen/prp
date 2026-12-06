@@ -231,7 +231,9 @@ def test_cross_space_isolation_never_leaks_disabled_module_status(
         subject_id="sub-user-b",
         email="userb@example.com",
     )
-    db_session.add_all([space_b, role_b, user_b])
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add_all([role_b, user_b])
     db_session.commit()
     headers_b = _make_headers(user_b)
 

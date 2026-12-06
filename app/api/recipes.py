@@ -6,7 +6,7 @@ from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
 
 from app.core.authorization import authorize_space_access
-from app.core.module_registry import register_blueprint_module_guard, require_module_enabled
+from app.core.module_registry import require_module_enabled
 from app.database import get_db_session
 from app.schemas.common import clean_iso_date_str
 from app.schemas.food import (
@@ -39,13 +39,12 @@ from app.services.recipes import (
 )
 
 recipes_bp = Blueprint("recipes", __name__)
-register_blueprint_module_guard(recipes_bp, "food")
 
 
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes", methods=["GET"])
 def get_recipes_route(space_id: uuid.UUID):
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="food")
 
     servings_raw = request.args.get("servings")
     servings: int | None = None
@@ -95,7 +94,7 @@ def get_recipes_route(space_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes", methods=["POST"])
 def create_recipe_route(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -121,7 +120,7 @@ def create_recipe_route(space_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/seed", methods=["POST"])
 def seed_recipes_route(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     try:
         res = seed_starter_recipes(session=session, space_id=space_id, actor_id=user.id)
@@ -135,7 +134,7 @@ def seed_recipes_route(space_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/<uuid:recipe_id>", methods=["GET"])
 def get_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="food")
 
     servings_raw = request.args.get("servings")
     servings: int | None = None
@@ -157,7 +156,7 @@ def get_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/<uuid:recipe_id>", methods=["PATCH"])
 def update_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -192,7 +191,7 @@ def update_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/<uuid:recipe_id>", methods=["DELETE"])
 def delete_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     try:
         delete_recipe(session=session, space_id=space_id, actor_id=user.id, recipe_id=recipe_id)
@@ -209,7 +208,7 @@ def delete_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/<uuid:recipe_id>/shop-missing", methods=["POST"])
 def shop_missing_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
     require_module_enabled(space_id, "procurement", session=session)
 
     data = request.get_json(silent=True) or {}
@@ -242,7 +241,7 @@ def shop_missing_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/<uuid:recipe_id>/cook", methods=["POST"])
 def cook_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True) or {}
     try:
@@ -274,7 +273,7 @@ def cook_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/recipes/<uuid:recipe_id>/create-task", methods=["POST"])
 def create_task_from_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
     require_module_enabled(space_id, "tasks", session=session)
 
     data = request.get_json(silent=True) or {}
@@ -307,7 +306,7 @@ def create_task_from_recipe_route(space_id: uuid.UUID, recipe_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/meal-plan", methods=["GET"])
 def get_meal_plan_route(space_id: uuid.UUID):
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="food")
 
     try:
         date_from = clean_iso_date_str(request.args.get("date_from"), field_name="date_from")
@@ -327,7 +326,7 @@ def get_meal_plan_route(space_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/meal-plan", methods=["POST"])
 def create_meal_plan_route(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -353,7 +352,7 @@ def create_meal_plan_route(space_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/meal-plan/<uuid:entry_id>", methods=["PATCH"])
 def update_meal_plan_route(space_id: uuid.UUID, entry_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -388,7 +387,7 @@ def update_meal_plan_route(space_id: uuid.UUID, entry_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/meal-plan/<uuid:entry_id>", methods=["DELETE"])
 def delete_meal_plan_route(space_id: uuid.UUID, entry_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     try:
         delete_meal_plan_entry(session=session, space_id=space_id, actor_id=user.id, entry_id=entry_id)
@@ -405,7 +404,7 @@ def delete_meal_plan_route(space_id: uuid.UUID, entry_id: uuid.UUID):
 @recipes_bp.route("/api/spaces/<uuid:space_id>/meal-plan/shop-missing", methods=["POST"])
 def shop_missing_meal_plan_route(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
     require_module_enabled(space_id, "procurement", session=session)
 
     data = request.get_json(silent=True) or {}

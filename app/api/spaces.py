@@ -15,6 +15,7 @@ from app.core.module_registry import (
 from app.database import get_db_session
 from app.models.identity import Role, Space, User
 from app.models.inventory import Container, Item
+from app.schemas.events import SpaceOwnershipInitializedPayload
 from app.schemas.identity import CreateSpaceSchema, SpaceModulesListOut, SpaceModuleUpdate
 from app.services.event_service import emit_event
 
@@ -60,7 +61,7 @@ def list_user_spaces():
     stmt = (
         select(Space, User, Role)
         .join(User, User.space_id == Space.id)
-        .join(Role, Role.id == User.role_id)
+        .join(Role, (Role.id == User.role_id) & (Role.space_id == Space.id))
     )
     if actor.subject_id:
         stmt = stmt.where(User.subject_id == actor.subject_id)
@@ -108,7 +109,7 @@ def create_empty_space():
     hint_space_id = _parse_optional_space_hint()
     actor = get_current_actor(session, hint_space_id)
 
-    role = actor.role or get_space_entity(session, Role, actor.space_id, actor.role_id)
+    role = get_space_entity(session, Role, actor.space_id, actor.role_id)
     role_name = role.name if role else ""
     if "space:write" not in ROLE_CAPABILITIES.get(role_name, set()):
         return jsonify({"error": "Forbidden: Role does not have permission to create spaces"}), 403
@@ -144,16 +145,18 @@ def create_empty_space():
 
     seed_default_space_modules(session, new_space.id)
 
+    init_payload = SpaceOwnershipInitializedPayload(
+        space_id=str(new_space.id),
+        space_name=new_space.name,
+        owner_user_id=str(new_user.id),
+        created_via="space_switcher",
+    ).model_dump(exclude_none=True)
     emit_event(
         session,
         space_id=new_space.id,
         actor_id=new_user.id,
         event_type="SPACE_OWNERSHIP_INITIALIZED",
-        payload={
-            "space_name": new_space.name,
-            "owner_subject_id": actor.subject_id,
-            "created_via": "space_switcher",
-        },
+        payload=init_payload,
     )
     enabled_modules = list_enabled_module_keys(session, new_space.id)
     session.commit()

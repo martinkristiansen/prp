@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, or_, func, cast, Text
 from sqlalchemy.exc import IntegrityError
 from app.database import get_db_session
-from app.models.inventory import Container, Item, VALID_ITEM_DOMAINS
+from app.models.inventory import Container, Item, ItemTemplate, VALID_ITEM_DOMAINS
 from app.schemas.inventory import ItemCreate, BatchItemCreate, ItemUpdate, ItemOut, ItemSearchOut
 from app.services.inventory_service import (
     InventoryNotFoundError,
@@ -164,7 +164,18 @@ def create_item(space_id: uuid.UUID, container_id: uuid.UUID):
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
 
-    require_module_enabled(space_id, module_for_item_domain(payload.domain), session=session)
+    effective_domain = payload.domain
+    if effective_domain is None and payload.template_id is not None:
+        tpl_domain = session.execute(
+            select(ItemTemplate.domain).where(
+                ItemTemplate.id == payload.template_id,
+                ItemTemplate.space_id == space_id,
+            )
+        ).scalar_one_or_none()
+        if tpl_domain:
+            effective_domain = tpl_domain
+
+    require_module_enabled(space_id, module_for_item_domain(effective_domain), session=session)
 
     try:
         item = svc_create_item(
@@ -226,7 +237,22 @@ def create_items_batch(space_id: uuid.UUID, container_id: uuid.UUID):
     except ValidationError as e:
         return jsonify({"error": "Validation failed", "details": json.loads(e.json())}), 422
 
-    for mod in {module_for_item_domain(it.domain) for it in batch_payload.items}:
+    template_domains: dict[uuid.UUID, str] = {}
+    tpl_ids = {it.template_id for it in batch_payload.items if it.domain is None and it.template_id is not None}
+    if tpl_ids:
+        for tid, tdom in session.execute(
+            select(ItemTemplate.id, ItemTemplate.domain).where(
+                ItemTemplate.space_id == space_id,
+                ItemTemplate.id.in_(tpl_ids),
+            )
+        ).all():
+            template_domains[tid] = tdom
+
+    required_mods = {
+        module_for_item_domain(it.domain or (template_domains.get(it.template_id) if it.template_id else None))
+        for it in batch_payload.items
+    }
+    for mod in required_mods:
         require_module_enabled(space_id, mod, session=session)
 
     # Invariant 4: Reject mismatched container_id if specified in any item payload

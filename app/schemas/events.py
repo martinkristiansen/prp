@@ -32,3 +32,36 @@ class PaginatedEventsOut(BaseModel):
     total_pages: int
     has_next: bool
     has_prev: bool
+
+
+class SpaceOwnershipInitializedPayload(BaseModel):
+    """Strict allowlist payload for SPACE_OWNERSHIP_INITIALIZED (no email or external subject_id)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    space_id: str | None = None
+    space_name: str
+    owner_user_id: str
+    initial_bootstrap: bool | None = None
+    created_via: str | None = None
+
+
+class SpaceOwnershipTransferredPayload(BaseModel):
+    """Strict allowlist payload for SPACE_OWNERSHIP_TRANSFERRED (pseudonymous internal UUIDs only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    space_id: str
+    previous_owner_id: str
+    new_owner_id: str
+    has_reason: bool
+
+
+class UserSubjectMigratedPayload(BaseModel):
+    """Strict allowlist payload for USER_SUBJECT_MIGRATED (no cleartext email or external subject_id)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    had_previous_subject: bool
+    migration_type: str

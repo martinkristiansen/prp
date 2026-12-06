@@ -8,7 +8,7 @@ from dateutil.rrule import rrulestr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.identity import User
+from app.models.identity import Role, User
 from app.models.inventory import Container, Item, ItemTemplate
 from app.models.tasks import TaskDefinition
 
@@ -141,7 +141,13 @@ def resolve_assignee_for_definition(
     if mode == "ROUND_ROBIN":
         member_ids = list(
             session.execute(
-                select(User.id).where(User.space_id == space_id).order_by(User.id)
+                select(User.id)
+                .join(Role, (Role.id == User.role_id) & (Role.space_id == space_id))
+                .where(
+                    User.space_id == space_id,
+                    Role.name.in_(("OWNER", "MEMBER")),
+                )
+                .order_by(User.id)
             ).scalars().all()
         )
         if not member_ids:

@@ -16,7 +16,9 @@ def _create_space_context(db_session: Session, name: str = "Space B"):
         subject_id=f"sub-{space.id.hex[:8]}",
         email=f"owner-{space.id.hex[:8]}@example.com",
     )
-    db_session.add_all([space, role, user])
+    db_session.add(space)
+    db_session.flush()
+    db_session.add_all([role, user])
     db_session.commit()
     return space, user
 
