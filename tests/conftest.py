@@ -202,11 +202,9 @@ def db_session() -> Generator[Session, None, None]:
                             """))
                             conn.commit()
                     else:
-                        with test_engine.connect() as conn:
-                            conn.execute(text("ALTER TABLE events DISABLE TRIGGER prevent_event_update_delete"))
-                            conn.execute(table.delete())
-                            conn.execute(text("ALTER TABLE events ENABLE TRIGGER prevent_event_update_delete"))
-                            conn.commit()
+                        session.execute(text("ALTER TABLE events DISABLE TRIGGER prevent_event_update_delete"))
+                        session.execute(table.delete())
+                        session.execute(text("ALTER TABLE events ENABLE TRIGGER prevent_event_update_delete"))
                 else:
                     session.execute(table.delete())
             session.commit()
