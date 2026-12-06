@@ -1,25 +1,14 @@
 # ADR-0004 — Separating Authentication Identity, Space Membership, and MemberProfile (People Foundations — Revised)
 
-> **STATUS: Accepted (2026-12-06)**  
-> Product Owner approved `ADR-0004` and resolved `OD-01` through `OD-22` on 2026-12-06. Increment 1 implementation is gated solely on green GitHub Actions PostgreSQL 16 CI + live restore verification (`OD-12`).
+> **STATUS: Accepted & Implemented (2026-12-06)**  
+> Product Owner approved `ADR-0004` (`OD-01`–`OD-22`) on 2026-12-06. Increments 1–3 (`011`–`015`, including dropping legacy `users`) and `EPIC STAB-01` hardening (`016`, `DEC-001`–`DEC-008`: `SpaceMembership.access_expires_at`, bidirectional `OD-18`, ledger free-text scrubbing) are implemented and verified. See [Architecture & Contracts](../ARCHITECTURE_AND_CONTRACTS.md) for the current living contract.
 
 - **Status:** `Accepted`
 - **Date:** 2026-12-06 *(Revised after Independent Architecture Review & Track A Platform Hardening)*
 - **Decision owners:** PRP Product Owner / Maintainers
 - **Baseline:** Post-Track A Platform Hardening on top of `bfeac6f`, Alembic revision `010_space_modules`, [ADR-0003](./ADR-0003-MODULAR-MONOLITH-SPACE-MODULES-AND-PII-BOUNDARIES.md)
-- **Discovery & Review Package:**
-  - [01_EXISTING_IDENTITY_DEPENDENCIES.md](../discovery/member-profile/01_EXISTING_IDENTITY_DEPENDENCIES.md)
-  - [02_CONCEPTUAL_DOMAIN_MODEL.md](../discovery/member-profile/02_CONCEPTUAL_DOMAIN_MODEL.md)
-  - [03_AUTHORIZATION_AND_DELEGATION.md](../discovery/member-profile/03_AUTHORIZATION_AND_DELEGATION.md)
-  - [04_PRIVACY_AND_EVENT_BOUNDARIES.md](../discovery/member-profile/04_PRIVACY_AND_EVENT_BOUNDARIES.md)
-  - [05_PROFILE_LIFECYCLE.md](../discovery/member-profile/05_PROFILE_LIFECYCLE.md)
-  - [06_MIGRATION_STRATEGY.md](../discovery/member-profile/06_MIGRATION_STRATEGY.md)
-  - [07_PEOPLE_FOUNDATIONS_SCOPE.md](../discovery/member-profile/07_PEOPLE_FOUNDATIONS_SCOPE.md)
-  - [08_IMPLEMENTATION_BACKLOG.md](../discovery/member-profile/08_IMPLEMENTATION_BACKLOG.md)
-  - [09_OPEN_DECISIONS_AND_RISKS.md](../discovery/member-profile/09_OPEN_DECISIONS_AND_RISKS.md)
-  - [10_PLATFORM_HARDENING_REPORT.md](../discovery/member-profile/10_PLATFORM_HARDENING_REPORT.md)
-  - [11_PRODUCT_OWNER_REVIEW_PACK.md](../discovery/member-profile/11_PRODUCT_OWNER_REVIEW_PACK.md)
-  - [12_IMPLEMENTATION_READINESS.md](../discovery/member-profile/12_IMPLEMENTATION_READINESS.md)
+- **Discovery & Review Package (Archived):**
+  - [Archived Member Profile Discovery Pack](../archive/discovery/member-profile/) (`01_EXISTING_IDENTITY_DEPENDENCIES.md` through `12_IMPLEMENTATION_READINESS.md`)
 
 ---
 

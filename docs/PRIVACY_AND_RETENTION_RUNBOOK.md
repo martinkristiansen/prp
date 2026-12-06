@@ -1,6 +1,6 @@
 # Privacy, Erasure & Backup Retention Runbook (`PPL-046`, `OD-20`)
 
-**Status:** Active Operational Guide (People Foundations Increment 2)
+**Status:** Active Operational Guide (Updated post-`STAB-01`, 2026-12-06)
 **Scope:** Clarifies the boundary between PRP's self-service product export/erasure tools and formal GDPR Data Subject Access Request (DSAR) / backup-retention obligations.
 
 ---
@@ -18,11 +18,11 @@
 
 ## 2. Profile Erasure (`POST /api/spaces/<id>/people/<profile_id>/erase`)
 
-When a `MemberProfile` is erased:
-1. **Immediate Space-local PII scrubbing:** `display_name` is set to `NULL`, `household_role` is set to `NULL`, `eligible_for_rotation` is set to `FALSE`, `status` transitions irreversibly to `'ERASED'`, and `erased_at` is recorded.
+When a `MemberProfile` is erased (by an `OWNER` or by the linked member themselves, including `VIEWER` self-erasure):
+1. **Immediate Space-local PII scrubbing (`DEC-003`):** `display_name`, `household_role`, `expires_at`, and `membership_id` are set to `NULL`, `eligible_for_rotation` is set to `FALSE`, `status` transitions irreversibly to `'ERASED'`, and `erased_at` is recorded. Repeat calls are idempotent (`200 OK`). Linked `GUEST` memberships and self-erased memberships are revoked automatically (guarded by effective last-`OWNER` `409 Conflict`).
 2. **Synchronous cross-module cleanup (`ProfileLifecycleHook`):** Pending/open `TaskInstance` assignments and `TaskDefinition` default/last assignee pointers are cleared inside the **same database transaction** (even if the `tasks` module is currently disabled).
-3. **Append-only integrity preserved:** Historical `events` and `reward_ledger` rows are **never rewritten or deleted**. In the UI (`ActivityFeed`, `RewardsPanel`), erased profiles resolve cleanly to the localized placeholder **`"Former member"`** / **`"Tidligere medlem"`**.
-4. **Zero PII in People audit events:** `MEMBER_PROFILE_ERASED` emits only pseudonymous internal UUIDs (`profile_id`, `previous_status`).
+3. **Append-only integrity & zero free-text PII (`DEC-005`):** Historical `events` and `reward_ledger` rows are **never rewritten or deleted**. New writes to `events.payload` and `reward_ledger.reason` emit only pseudonymous UUIDs and structured `reason_code`s (user free text is stripped). In the UI (`ActivityFeed`, `RewardsPanel`), erased profiles resolve cleanly to **`"Former member"`** / **`"Tidligere medlem"`**.
+4. **Global Account Deletion (`DELETE /api/auth/account`):** Authenticated `UserAccount`s — including accounts with zero active Space memberships (`BUG-012`) — can self-delete globally (with strict boolean payload validation `{"erase_linked_profiles": true|false}`), subject to effective sole-`OWNER` protection across all Spaces.
 
 ---
 
