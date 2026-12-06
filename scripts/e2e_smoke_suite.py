@@ -214,17 +214,23 @@ def run_smoke_suite() -> int:
             page.wait_for_selector("[data-testid='space-module-toggle-procurement']", timeout=10000)
             proc_switch = page.locator("[data-testid='space-module-toggle-procurement']")
             proc_switch.click()
-            page.wait_for_timeout(400)
-            assert proc_switch.get_attribute("aria-checked") == "false"
+            page.wait_for_selector(
+                "[data-testid='space-module-toggle-procurement'][aria-checked='false']",
+                timeout=10000,
+            )
             proc_switch.click()
-            page.wait_for_timeout(400)
-            assert proc_switch.get_attribute("aria-checked") == "true"
+            page.wait_for_selector(
+                "[data-testid='space-module-toggle-procurement'][aria-checked='true']",
+                timeout=10000,
+            )
 
             # Verify Core /people endpoint works with display_name (no email/subject_id) even when tasks is disabled
             tasks_switch = page.locator("[data-testid='space-module-toggle-tasks']")
             tasks_switch.click()
-            page.wait_for_timeout(400)
-            assert tasks_switch.get_attribute("aria-checked") == "false"
+            page.wait_for_selector(
+                "[data-testid='space-module-toggle-tasks'][aria-checked='false']",
+                timeout=10000,
+            )
             people_check = page.evaluate(
                 """async (sid) => {
                     const res = await fetch(`/api/spaces/${sid}/people`);
@@ -238,8 +244,10 @@ def run_smoke_suite() -> int:
             assert first_person.get("display_name")
             assert "email" not in first_person and "subject_id" not in first_person
             tasks_switch.click()
-            page.wait_for_timeout(400)
-            assert tasks_switch.get_attribute("aria-checked") == "true"
+            page.wait_for_selector(
+                "[data-testid='space-module-toggle-tasks'][aria-checked='true']",
+                timeout=10000,
+            )
 
             page.keyboard.press("Escape")
             print("  [PASS] SpaceModulesModal toggle & Core People API verified.")
