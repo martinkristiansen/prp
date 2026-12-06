@@ -52,14 +52,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install PostgreSQL 16 client tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-          /usr/lib/postgresql/16/bin/pg_dump --version
-          /usr/lib/postgresql/16/bin/pg_restore --version
-
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -72,12 +64,15 @@ jobs:
           pip install -r requirements.txt
 
       - name: Create disposable migration, bootstrap, and restore databases
-        env:
-          PGPASSWORD: prp_test_password
         run: |
-          psql -h localhost -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_migration_test_db;"
-          psql -h localhost -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_bootstrap_test_db;"
-          psql -h localhost -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_restore_verify_db;"
+          docker run --rm --network host \
+            -e PGPASSWORD=prp_test_password \
+            postgres:16-alpine \
+            sh -eu -c '
+              psql -h 127.0.0.1 -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_migration_test_db;"
+              psql -h 127.0.0.1 -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_bootstrap_test_db;"
+              psql -h 127.0.0.1 -U prp_test -d prp_test_db -v ON_ERROR_STOP=1 -c "CREATE DATABASE prp_restore_verify_db;"
+            '
 
       - name: Verify Alembic upgrade head and zero model drift on PostgreSQL 16
         env:
@@ -97,28 +92,33 @@ jobs:
           python scripts/bootstrap_prod.py
 
       - name: Verify PostgreSQL backup and disposable restore pipeline
-        env:
-          POSTGRES_HOST: localhost
-          POSTGRES_PORT: "5432"
-          POSTGRES_USER: prp_test
-          POSTGRES_PASSWORD: prp_test_password
-          POSTGRES_DB: prp_bootstrap_test_db
-          BACKUP_DIR: /tmp/prp_ci_backups
-          BACKUP_MEDIA_DIR: /tmp/prp_ci_uploads
-          VERIFY_PG_HOST: localhost
-          VERIFY_PG_PORT: "5432"
-          VERIFY_PG_USER: prp_test
-          VERIFY_PG_PASSWORD: prp_test_password
-          VERIFY_PG_DB: prp_restore_verify_db
         run: |
-          pg_dump --version
-          pg_restore --version
-          mkdir -p /tmp/prp_ci_uploads
+          mkdir -p /tmp/prp_ci_backups /tmp/prp_ci_uploads
           printf "synthetic-media-check" > /tmp/prp_ci_uploads/check.txt
-          chmod +x scripts/backup_db.sh scripts/verify_restore.sh
-          ./scripts/backup_db.sh --once
-          DUMP_FILE="$(ls -1 /tmp/prp_ci_backups/prp_prp_bootstrap_test_db_*.dump | head -n 1)"
-          ./scripts/verify_restore.sh "${DUMP_FILE}"
+          docker run --rm --network host \
+            -v "$PWD/scripts:/scripts:ro" \
+            -v "/tmp/prp_ci_backups:/backups" \
+            -v "/tmp/prp_ci_uploads:/data/uploads:ro" \
+            -e POSTGRES_HOST=127.0.0.1 \
+            -e POSTGRES_PORT=5432 \
+            -e POSTGRES_USER=prp_test \
+            -e POSTGRES_PASSWORD=prp_test_password \
+            -e POSTGRES_DB=prp_bootstrap_test_db \
+            -e BACKUP_DIR=/backups \
+            -e BACKUP_MEDIA_DIR=/data/uploads \
+            -e VERIFY_PG_HOST=127.0.0.1 \
+            -e VERIFY_PG_PORT=5432 \
+            -e VERIFY_PG_USER=prp_test \
+            -e VERIFY_PG_PASSWORD=prp_test_password \
+            -e VERIFY_PG_DB=prp_restore_verify_db \
+            postgres:16-alpine \
+            /bin/sh -eu -c '
+              pg_dump --version
+              pg_restore --version
+              /bin/sh /scripts/backup_db.sh --once
+              DUMP_FILE="$(ls -1 /backups/prp_prp_bootstrap_test_db_*.dump | head -n 1)"
+              /bin/sh /scripts/verify_restore.sh "${DUMP_FILE}"
+            '
 
       - name: Run full pytest suite against PostgreSQL 16
         env:
