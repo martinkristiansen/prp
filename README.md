@@ -6,7 +6,30 @@ The project began with **Find My Stuff**, an inventory and location-management M
 
 **Status:** Active MVP + Platform Integrity Release (`STAB-01`) · application version `0.1.0` · snapshot 2026-12-06 (`293` backend & PG16 concurrency tests, Vitest frontend unit tests, Playwright E2E smoke suite, Alembic revision `016`). Live production deployment (`OPS-GATE-01`) and 14-day household dogfooding remain separate operational gates.
 
-![PRP inventory dashboard](screenshots/01_initial_dashboard.png)
+![PRP Home & Today overview (Dark Mode)](screenshots/01_today_overview_dark.png)
+
+## Screenshots
+
+### Desktop (Dark & Light Modes)
+
+| Inventory, Nested Containers & Photo Thumbnails (Light) | Food Inventory, FEFO Lots & Recipes (Dark) |
+| :---: | :---: |
+| ![Inventory & Boxes](screenshots/02_inventory_and_boxes.png) | ![Food & Recipes](screenshots/03_food_and_recipes.png) |
+| **Tasks, KCS, Lifecycle Alerts & Rewards Ledger (Dark)** | **Shopping List & Automatic Restock (Light)** |
+| ![Tasks, KCS & Rewards](screenshots/04_tasks_kcs_rewards.png) | ![Shopping & Procurement](screenshots/05_shopping_procurement.png) |
+
+<details>
+<summary><strong>Household People, Passive Residents & Temporary Guests</strong></summary>
+
+![Household People & Guests](screenshots/06_people_and_guests.png)
+
+</details>
+
+### Mobile (`390×844` Responsive & Bottom-Sheet Drawers)
+
+| Today Overview | Inventory Drawer (Light) | Shopping List |
+| :---: | :---: | :---: |
+| <img src="screenshots/07_mobile_today.png" alt="Mobile Today Overview" width="240" /> | <img src="screenshots/08_mobile_inventory_drawer.png" alt="Mobile Inventory Drawer" width="240" /> | <img src="screenshots/09_mobile_shopping.png" alt="Mobile Shopping List" width="240" /> |
 
 ## Features
 
@@ -291,7 +314,7 @@ The production entrypoint waits for PostgreSQL, applies `alembic upgrade head`, 
 │   └── adr/                  # Architecture Decision Records
 ├── scripts/                  # Bootstrap, backup, maintenance and browser tests
 ├── tests/                    # Backend regression and security tests
-├── screenshots/              # Captured workflow evidence
+├── screenshots/              # Desktop & mobile UI showcase screenshots
 ├── deploy/                   # Reverse proxy configuration example
 ├── main.py                   # Local backend entry point
 ├── Dockerfile                # Multi-stage production build
