@@ -41,8 +41,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Container is persisted, appears in the sidebar tree, and fires `CONTAINER_CREATED` event.
 - **Observed Result:** Container `Garage` immediately rendered in sidebar tree and loaded in main view. HTTP 201 Created returned by API.
 - **Evidence:** 
-  - Screenshot: [02_garage_created.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/02_garage_created.png)
-  - Code: [`scripts/e2e_browser_test.py#L277-L290`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L277-L290)
+  - Screenshot: `02_garage_created.png`
+  - Code: [`scripts/e2e_browser_test.py#L277-L290`](../../../scripts/e2e_browser_test.py#L277-L290)
 - **Status:** **PASS**
 
 #### REQ-FMS-02: Nested Sub-container Creation (Intermediate Level)
@@ -51,8 +51,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Sub-container is nested under `Garage` with `parent_id` set to `Garage.id`.
 - **Observed Result:** `Shelf` correctly positioned under `Garage` in tree; parent pointer verified.
 - **Evidence:** 
-  - Screenshot: [03_shelf_created.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/03_shelf_created.png)
-  - Code: [`scripts/e2e_browser_test.py#L292-L307`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L292-L307)
+  - Screenshot: `03_shelf_created.png`
+  - Code: [`scripts/e2e_browser_test.py#L292-L307`](../../../scripts/e2e_browser_test.py#L292-L307)
 - **Status:** **PASS**
 
 #### REQ-FMS-03: Deeply Nested Sub-container with Unique Code
@@ -61,8 +61,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** `Box` created at depth 3 (`Garage > Shelf > Box`) with assigned unique code.
 - **Observed Result:** Container rendered in hierarchy; code `BOX-01` stored and rendered on badge.
 - **Evidence:** 
-  - Screenshot: [04_box_created.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/04_box_created.png)
-  - Code: [`scripts/e2e_browser_test.py#L309-L325`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L309-L325)
+  - Screenshot: `04_box_created.png`
+  - Code: [`scripts/e2e_browser_test.py#L309-L325`](../../../scripts/e2e_browser_test.py#L309-L325)
 - **Status:** **PASS**
 
 #### REQ-FMS-04: Item Registration with Rich Metadata
@@ -71,8 +71,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Item created, `ITEM_CREATED` event emitted, item row rendered with badge status and tag chips.
 - **Observed Result:** Item rendered in container table with status chip `AVAILABLE` and parsed tags.
 - **Evidence:** 
-  - Screenshot: [05_multimeter_registered.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/05_multimeter_registered.png)
-  - Code: [`scripts/e2e_browser_test.py#L327-L345`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L327-L345)
+  - Screenshot: `05_multimeter_registered.png`
+  - Code: [`scripts/e2e_browser_test.py#L327-L345`](../../../scripts/e2e_browser_test.py#L327-L345)
 - **Status:** **PASS**
 
 #### REQ-FMS-05: In-Place Item Property Mutation
@@ -81,8 +81,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Item row updates in place, status changes to `IN_USE`, `ITEM_UPDATED` event emitted with diff payload.
 - **Observed Result:** Row refreshed immediately; UI reflects quantity `2 pcs` and updated name.
 - **Evidence:** 
-  - Screenshot: [06_multimeter_properties_edited.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/06_multimeter_properties_edited.png)
-  - Code: [`scripts/e2e_browser_test.py#L347-L362`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L347-L362)
+  - Screenshot: `06_multimeter_properties_edited.png`
+  - Code: [`scripts/e2e_browser_test.py#L347-L362`](../../../scripts/e2e_browser_test.py#L347-L362)
 - **Status:** **PASS**
 
 #### REQ-FMS-06: Strict Hierarchy Move Prevention (Anti-Cycle)
@@ -91,8 +91,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** `Garage` itself, `Shelf` (child), and `Box` (grandchild) must all be disabled in the dropdown with explicit explanatory warnings.
 - **Observed Result:** Disabled options detected: `['Garage (Current container)', 'Garage > Shelf (Descendant - cannot move inside self/child)', 'Garage > Shelf > Box (Descendant - cannot move inside self/child)']`. Form submission to descendants is prevented.
 - **Evidence:** 
-  - Screenshot: [07_circular_move_prevented.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/07_circular_move_prevented.png)
-  - Code: [`scripts/e2e_browser_test.py#L364-L383`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L364-L383)
+  - Screenshot: `07_circular_move_prevented.png`
+  - Code: [`scripts/e2e_browser_test.py#L364-L383`](../../../scripts/e2e_browser_test.py#L364-L383)
 - **Status:** **PASS**
 
 #### REQ-FMS-07: Container Re-parenting (Hierarchy Mutation)
@@ -101,8 +101,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** `Box` is now a direct child of `Garage`. Hierarchy updates to `Garage > Box`. `CONTAINER_MOVED` event recorded.
 - **Observed Result:** Sidebar tree re-rendered with `Box` immediately under `Garage`.
 - **Evidence:** 
-  - Screenshot: [08_box_moved_to_garage.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/08_box_moved_to_garage.png)
-  - Code: [`scripts/e2e_browser_test.py#L385-L404`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L385-L404)
+  - Screenshot: `08_box_moved_to_garage.png`
+  - Code: [`scripts/e2e_browser_test.py#L385-L404`](../../../scripts/e2e_browser_test.py#L385-L404)
 - **Status:** **PASS**
 
 #### REQ-FMS-08: Cross-Container Item Relocation
@@ -111,8 +111,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Item disappears from `Box` and appears under `Shelf`. `ITEM_MOVED` event emitted with `source_container_id` and `target_container_id`.
 - **Observed Result:** Box items table shows empty state (`No items yet`). Navigating to `Shelf` displays the multimeter.
 - **Evidence:** 
-  - Screenshot: [09_multimeter_moved_to_shelf.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/09_multimeter_moved_to_shelf.png)
-  - Code: [`scripts/e2e_browser_test.py#L406-L430`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L406-L430)
+  - Screenshot: `09_multimeter_moved_to_shelf.png`
+  - Code: [`scripts/e2e_browser_test.py#L406-L430`](../../../scripts/e2e_browser_test.py#L406-L430)
 - **Status:** **PASS**
 
 #### REQ-FMS-09: Global Search with Full Breadcrumb Path Resolution
@@ -121,8 +121,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Matching search result returned showing the resolved location breadcrumb `Garage > Shelf`.
 - **Observed Result:** Search result returned `Fluke 115 True-RMS Multimeter` with path text `Garage > Shelf`.
 - **Evidence:** 
-  - Screenshot: [10_global_search_path_verified.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/10_global_search_path_verified.png)
-  - Code: [`scripts/e2e_browser_test.py#L432-L442`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L432-L442)
+  - Screenshot: `10_global_search_path_verified.png`
+  - Code: [`scripts/e2e_browser_test.py#L432-L442`](../../../scripts/e2e_browser_test.py#L432-L442)
 - **Status:** **PASS**
 
 #### REQ-FMS-10: Search Result Jump & Highlight
@@ -131,8 +131,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Modal closes, container `Shelf` is selected in tree, and item row displays a highlight badge/ring.
 - **Observed Result:** Container `Shelf` loaded; yellow/blue highlight ring and "Selected Result" badge rendered on multimeter row.
 - **Evidence:** 
-  - Screenshot: [11_search_jump_and_highlight.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/11_search_jump_and_highlight.png)
-  - Code: [`scripts/e2e_browser_test.py#L444-L451`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L444-L451)
+  - Screenshot: `11_search_jump_and_highlight.png`
+  - Code: [`scripts/e2e_browser_test.py#L444-L451`](../../../scripts/e2e_browser_test.py#L444-L451)
 - **Status:** **PASS**
 
 #### REQ-FMS-11: Data Persistence Across Page Reload
@@ -141,8 +141,8 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Expected Result:** Full hierarchy `Garage`, `Shelf`, `Box` preserved, and `Fluke 115 True-RMS Multimeter` rendered under `Shelf`.
 - **Observed Result:** All containers and items verified intact after complete page reload.
 - **Evidence:** 
-  - Screenshot: [12_page_reload_persistence_verified.png](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/12_page_reload_persistence_verified.png)
-  - Code: [`scripts/e2e_browser_test.py#L453-L467`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L453-L467)
+  - Screenshot: `12_page_reload_persistence_verified.png`
+  - Code: [`scripts/e2e_browser_test.py#L453-L467`](../../../scripts/e2e_browser_test.py#L453-L467)
 - **Status:** **PASS**
 
 ---
@@ -154,7 +154,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** `POST /api/spaces/{space_id}/containers` with `{"name": "   ", "container_type": "LOCATION"}`.
 - **Expected Result:** HTTP 400 Bad Request or 422 Unprocessable Entity.
 - **Observed Result:** HTTP 422 returned with validation error payload.
-- **Evidence:** [`scripts/e2e_browser_test.py#L70-L76`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L70-L76)
+- **Evidence:** [`scripts/e2e_browser_test.py#L70-L76`](../../../scripts/e2e_browser_test.py#L70-L76)
 - **Status:** **PASS**
 
 #### NEG-02: Negative Item Quantity Rejection
@@ -162,7 +162,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** `POST /api/spaces/{space_id}/containers/{container_id}/items` with `{"name": "Negative Test", "quantity": -5.0}`.
 - **Expected Result:** HTTP 422 Unprocessable Entity.
 - **Observed Result:** HTTP 422 returned (`quantity: Input should be greater than or equal to 0`).
-- **Evidence:** [`scripts/e2e_browser_test.py#L88-L94`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L88-L94)
+- **Evidence:** [`scripts/e2e_browser_test.py#L88-L94`](../../../scripts/e2e_browser_test.py#L88-L94)
 - **Status:** **PASS**
 
 #### NEG-03: Invalid Item Status Rejection
@@ -170,7 +170,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** `POST` item with `{"name": "Bad Status", "status": "NONEXISTENT_STATUS"}`.
 - **Expected Result:** HTTP 422 Unprocessable Entity.
 - **Observed Result:** HTTP 422 returned with schema validation error.
-- **Evidence:** [`scripts/e2e_browser_test.py#L96-L102`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L96-L102)
+- **Evidence:** [`scripts/e2e_browser_test.py#L96-L102`](../../../scripts/e2e_browser_test.py#L96-L102)
 - **Status:** **PASS**
 
 #### NEG-04: Duplicate Container Code Collision Handling
@@ -178,7 +178,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** Create `Bin Alpha` with code `DUP-CODE-01`, then attempt to create `Bin Beta` with the same code `DUP-CODE-01`.
 - **Expected Result:** HTTP 409 Conflict.
 - **Observed Result:** HTTP 409 Conflict returned with `Container code 'DUP-CODE-01' already exists in this space`.
-- **Evidence:** [`scripts/e2e_browser_test.py#L104-L113`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L104-L113)
+- **Evidence:** [`scripts/e2e_browser_test.py#L104-L113`](../../../scripts/e2e_browser_test.py#L104-L113)
 - **Status:** **PASS**
 
 #### NEG-05: API Cycle Detection in Container Re-parenting
@@ -186,7 +186,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** `PATCH /api/spaces/{space_id}/containers/{root_id}` with `{"parent_id": child_id}`.
 - **Expected Result:** HTTP 400 Bad Request with cycle detection error.
 - **Observed Result:** HTTP 400 returned with message `Cannot move container into its own descendant`.
-- **Evidence:** [`scripts/e2e_browser_test.py#L115-L133`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L115-L133)
+- **Evidence:** [`scripts/e2e_browser_test.py#L115-L133`](../../../scripts/e2e_browser_test.py#L115-L133)
 - **Status:** **PASS**
 
 #### NEG-06: Cross-Space Isolation Boundary
@@ -194,7 +194,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** `GET /api/spaces/{other_space_id}/containers/{space_a_container_id}`.
 - **Expected Result:** HTTP 404 Not Found (or 403 Forbidden without leaking existence).
 - **Observed Result:** HTTP 404 Not Found returned (`Space not found` / actor does not belong to Space B).
-- **Evidence:** [`scripts/e2e_browser_test.py#L135-L147`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L135-L147)
+- **Evidence:** [`scripts/e2e_browser_test.py#L135-L147`](../../../scripts/e2e_browser_test.py#L135-L147)
 - **Status:** **PASS**
 
 #### NEG-07: SSRF Protection on Integrations (Home Assistant Importer)
@@ -202,7 +202,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** `POST /api/spaces/{space_id}/integrations/homeassistant/import` with `ha_url: "http://169.254.169.254/latest/meta-data"`.
 - **Expected Result:** HTTP 400 Bad Request.
 - **Observed Result:** HTTP 400 returned (`Invalid Home Assistant URL: Unsafe host or internal metadata IP`).
-- **Evidence:** [`scripts/e2e_browser_test.py#L149-L156`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L149-L156)
+- **Evidence:** [`scripts/e2e_browser_test.py#L149-L156`](../../../scripts/e2e_browser_test.py#L149-L156)
 - **Status:** **PASS**
 
 #### NEG-08: Capability-Based Access Control (RBAC) Enforcement
@@ -210,7 +210,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** Authenticate as user with `VIEWER` role and attempt `POST /api/spaces/{space_id}/containers`.
 - **Expected Result:** HTTP 403 Forbidden.
 - **Observed Result:** HTTP 403 Forbidden returned (`Role 'VIEWER' does not have capability 'space:write'`).
-- **Evidence:** [`scripts/e2e_browser_test.py#L158-L181`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L158-L181)
+- **Evidence:** [`scripts/e2e_browser_test.py#L158-L181`](../../../scripts/e2e_browser_test.py#L158-L181)
 - **Status:** **PASS**
 
 ---
@@ -222,7 +222,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** Query database for audit trail of the clean QA space.
 - **Expected Result:** At least 5 event types recorded: `CONTAINER_CREATED`, `ITEM_CREATED`, `ITEM_UPDATED`, `CONTAINER_MOVED`, `ITEM_MOVED`.
 - **Observed Result:** 9 events retrieved in chronological order with non-empty payload and valid actor IDs.
-- **Evidence:** [`scripts/e2e_browser_test.py#L236-L256`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L236-L256)
+- **Evidence:** [`scripts/e2e_browser_test.py#L236-L256`](../../../scripts/e2e_browser_test.py#L236-L256)
 - **Status:** **PASS**
 
 #### REQ-EVT-02: Database Trigger Immutability Enforcement
@@ -230,7 +230,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method:** Issue raw SQL `UPDATE events SET event_type='TAMPERED' WHERE id=:id` and `DELETE FROM events WHERE id=:id`.
 - **Expected Result:** Database raises exception; operation is rolled back.
 - **Observed Result:** SQLite trigger `prevent_event_update` and `prevent_event_delete` aborted both operations with `sqlite3.IntegrityError: PRP Invariant Violation: Events are append-only. UPDATE and DELETE are strictly forbidden.`.
-- **Evidence:** [`scripts/e2e_browser_test.py#L258-L282`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L258-L282)
+- **Evidence:** [`scripts/e2e_browser_test.py#L258-L282`](../../../scripts/e2e_browser_test.py#L258-L282)
 - **Status:** **PASS**
 
 ---
@@ -242,7 +242,7 @@ The test suite is structured into explicit verification tiers distinguishing moc
 - **Test Method (Development SQLite):** Create disposable test database with active inventory records, create file copy snapshot, simulate data loss (`DELETE FROM items`), restore snapshot, verify data consistency.
 - **Expected Result:** Restored database matches pre-deletion row count and field values with 100% fidelity.
 - **Observed Result:** 100% item count and properties restored from backup. Zero data corruption on disposable SQLite file.
-- **Evidence:** [`scripts/e2e_browser_test.py#L185-L233`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/scripts/e2e_browser_test.py#L185-L233)
+- **Evidence:** [`scripts/e2e_browser_test.py#L185-L233`](../../../scripts/e2e_browser_test.py#L185-L233)
 - **Status:** **PASS (SQLite Development Snapshot Verification Only)**
 
 > [!IMPORTANT]
@@ -295,18 +295,18 @@ The automated verification suite explicitly distinguishes five testing tiers:
 
 | ID | Caption | Local File Path | Artifact Storage Path |
 | :--- | :--- | :--- | :--- |
-| **01** | Initial Dashboard | [`screenshots/01_initial_dashboard.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/01_initial_dashboard.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\01_initial_dashboard.png` |
-| **02** | Root Container 'Garage' Created | [`screenshots/02_garage_created.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/02_garage_created.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\02_garage_created.png` |
-| **03** | Sub-container 'Shelf' in 'Garage' | [`screenshots/03_shelf_created.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/03_shelf_created.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\03_shelf_created.png` |
-| **04** | Sub-container 'Box' in 'Shelf' | [`screenshots/04_box_created.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/04_box_created.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\04_box_created.png` |
-| **05** | Multimeter Item Registered | [`screenshots/05_multimeter_registered.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/05_multimeter_registered.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\05_multimeter_registered.png` |
-| **06** | Multimeter Properties Edited | [`screenshots/06_multimeter_properties_edited.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/06_multimeter_properties_edited.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\06_multimeter_properties_edited.png` |
-| **07** | Circular Move Prevention Active | [`screenshots/07_circular_move_prevented.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/07_circular_move_prevented.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\07_circular_move_prevented.png` |
-| **08** | 'Box' Moved Directly to 'Garage' | [`screenshots/08_box_moved_to_garage.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/08_box_moved_to_garage.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\08_box_moved_to_garage.png` |
-| **09** | Multimeter Moved to 'Shelf' | [`screenshots/09_multimeter_moved_to_shelf.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/09_multimeter_moved_to_shelf.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\09_multimeter_moved_to_shelf.png` |
-| **10** | Global Search Breadcrumb Path | [`screenshots/10_global_search_path_verified.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/10_global_search_path_verified.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\10_global_search_path_verified.png` |
-| **11** | Search Jump & Target Highlight | [`screenshots/11_search_jump_and_highlight.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/11_search_jump_and_highlight.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\11_search_jump_and_highlight.png` |
-| **12** | Page Reload & State Persistence | [`screenshots/12_page_reload_persistence_verified.png`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/screenshots/12_page_reload_persistence_verified.png) | `C:\Users\Retrogaming\.gemini\antigravity\brain\06d518c4-8115-4274-b9c4-6fd73c82738c\12_page_reload_persistence_verified.png` |
+| **01** | Initial Dashboard | `screenshots/01_initial_dashboard.png` | (archived local artifact) |
+| **02** | Root Container 'Garage' Created | `screenshots/02_garage_created.png` | (archived local artifact) |
+| **03** | Sub-container 'Shelf' in 'Garage' | `screenshots/03_shelf_created.png` | (archived local artifact) |
+| **04** | Sub-container 'Box' in 'Shelf' | `screenshots/04_box_created.png` | (archived local artifact) |
+| **05** | Multimeter Item Registered | `screenshots/05_multimeter_registered.png` | (archived local artifact) |
+| **06** | Multimeter Properties Edited | `screenshots/06_multimeter_properties_edited.png` | (archived local artifact) |
+| **07** | Circular Move Prevention Active | `screenshots/07_circular_move_prevented.png` | (archived local artifact) |
+| **08** | 'Box' Moved Directly to 'Garage' | `screenshots/08_box_moved_to_garage.png` | (archived local artifact) |
+| **09** | Multimeter Moved to 'Shelf' | `screenshots/09_multimeter_moved_to_shelf.png` | (archived local artifact) |
+| **10** | Global Search Breadcrumb Path | `screenshots/10_global_search_path_verified.png` | (archived local artifact) |
+| **11** | Search Jump & Target Highlight | `screenshots/11_search_jump_and_highlight.png` | (archived local artifact) |
+| **12** | Page Reload & State Persistence | `screenshots/12_page_reload_persistence_verified.png` | (archived local artifact) |
 
 ---
 
@@ -315,4 +315,4 @@ The automated verification suite explicitly distinguishes five testing tiers:
 All core browser journeys, edge cases, security controls, and event immutability triggers have met all explicit criteria across 115 backend automated tests and 12 browser journeys.
 
 **Deployment Requirements Notice:**
-As detailed in [`docs/MVP_RELEASE_NOTES.md`](file:///C:/Users/Retrogaming/Documents/DevOps/Personal%20Resource%20Planner/docs/MVP_RELEASE_NOTES.md), production database provisioning (PostgreSQL 14+), authenticating reverse proxy configuration (`PRP_PROXY_SECRET`), and operational backup automation (`pg_dump`) are classified as Tier 5 Deployment Gates that must be verified on staging/production infrastructure prior to public release.
+As detailed in `docs/MVP_RELEASE_NOTES.md`, production database provisioning (PostgreSQL 14+), authenticating reverse proxy configuration (`PRP_PROXY_SECRET`), and operational backup automation (`pg_dump`) are classified as Tier 5 Deployment Gates that must be verified on staging/production infrastructure prior to public release.

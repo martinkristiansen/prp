@@ -10,7 +10,7 @@ from flask.testing import FlaskClient
 from app.models import Space, Container, Item, Event
 
 MOCK_HA_CONFIG = {
-    "location_name": "Retrogaming Smart Home",
+    "location_name": "Family Smart Home",
     "version": "2026.10.1",
 }
 
@@ -91,7 +91,7 @@ def test_ha_importer_creates_containers_and_items(client: FlaskClient, db_sessio
         assert response.status_code == 200
         data = response.get_json()
         assert data["status"] == "success"
-        assert data["ha_location"] == "Retrogaming Smart Home"
+        assert data["ha_location"] == "Family Smart Home"
         assert data["containers_created"] == 2
         assert data["items_created"] == 3
 

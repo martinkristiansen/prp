@@ -1,6 +1,6 @@
 # Production Deployment Runbook (Proxmox + Caddy + Authentik + GitHub)
 
-This runbook walks through preparing and operating **Personal Resource Planner (PRP)** in production across your **GitHub private repository** and **Proxmox VE server** (with isolated LXC containers for **Caddy**, **Authentik**, and **PRP**).
+This runbook walks through preparing and operating **Personal Resource Planner (PRP)** in production across your **GitHub repository** and **Proxmox VE server** (with isolated LXC containers for **Caddy**, **Authentik**, and **PRP**).
 
 ---
 
@@ -17,12 +17,12 @@ This runbook walks through preparing and operating **Personal Resource Planner (
 
 ## 2. Step-by-Step Preparation Guide
 
-### Phase A: Push Code to Your Private GitHub Repository
+### Phase A: Push Code to Your GitHub Repository
 
-1. **Create a New Private Repository on GitHub:**
+1. **Create or Fork a Repository on GitHub:**
    - Go to [https://github.com/new](https://github.com/new)
    - Repository name: `personal-resource-planner` (or your preferred name)
-   - Visibility: **Private**
+   - Visibility: **Public** or **Private** (configure a deploy key below if private)
    - Leave "Add a README file" unchecked (since the repo already exists locally).
 
 2. **Push `main` and Tags from Your Local Machine:**
@@ -83,7 +83,7 @@ Log in to your Authentik Admin UI (`https://auth.yourdomain.tld/if/admin/`):
    systemctl enable --now docker
    ```
 
-3. **Create an SSH Deploy Key for GitHub:**
+3. **Create an SSH Deploy Key for GitHub** *(optional for public repositories; required if cloning a private fork)*:
    ```bash
    ssh-keygen -t ed25519 -C "prp-proxmox-prod" -f /root/.ssh/id_ed25519 -N ""
    cat /root/.ssh/id_ed25519.pub
