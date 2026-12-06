@@ -4,7 +4,7 @@ PRP is a self-hosted, modular resource management application for individuals, h
 
 The project began with **Find My Stuff**, an inventory and location-management MVP, and has expanded into a **Home & Today** operational overview, **inventory & containers**, **food inventory, recipes & meal planning**, **tasks & KCS knowledge**, and **procurement & restock** with **proactive lifecycle alerts** across five primary modules (`Home & Today`, `Inventory & Boxes`, `Food & Shelf Life`, `Tasks & KCS`, and `Shopping / Procurement`) and multi-Space start-from-scratch onboarding.
 
-**Status:** Active MVP development · application version `0.1.0` · repository snapshot 2026-12-05 (`198` automated backend regression tests, modular monolith cleanup Phases 1–5 complete). Production deployment and real-world usage validation remain separate acceptance gates.
+**Status:** Active MVP + Platform Integrity Release (`STAB-01`) · application version `0.1.0` · snapshot 2026-12-06 (`293` backend & PG16 concurrency tests, Vitest frontend unit tests, Playwright E2E smoke suite, Alembic revision `016`). Live production deployment (`OPS-GATE-01`) and 14-day household dogfooding remain separate operational gates.
 
 ![PRP inventory dashboard](screenshots/01_initial_dashboard.png)
 
@@ -101,7 +101,7 @@ flowchart TD
     R --> D
 ```
 
-The main domain entities are `Space`, `User`, `Role`, `Container`, `Item`, `ItemTemplate`, `MediaAttachment`, `Recipe`, `RecipeIngredient`, `MealPlanEntry`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
+The main domain entities are `Space`, `SpaceModule`, `Role`, `UserAccount`, `SpaceMembership`, `MemberProfile`, `Container`, `Item`, `ItemTemplate`, `MediaAttachment`, `Recipe`, `RecipeIngredient`, `MealPlanEntry`, `TaskDefinition`, `TaskInstance`, `TaskResourceRequirement`, `RecurrenceRule`, `TaskFollowUpRule`, `ShoppingTrip`, `ProcurementItem`, `Event` and `RewardLedger`.
 
 A `Space` defines the shared resource and authorization context. Containers represent locations; items represent physical resources classified by domain (`ASSET`, `CONSUMABLE`, `FOOD`). Shared transactional services (`inventory_service` and `unit_service`) normalize units and keep stock updates, lot splits and restock triggers consistent across modules. Task definitions describe reusable work and can reference containers, assets or generic ingredients/templates resolved at runtime with FEFO. Task instances represent concrete executions. Events and reward entries provide append-only history alongside the current relational state.
 
@@ -113,9 +113,9 @@ A `Space` defines the shared resource and authorization context. Containers repr
 | Backend | Python 3.12+, Flask, Pydantic v2, SQLAlchemy 2, Pillow |
 | Database | SQLite for local development; PostgreSQL 16 in Docker Compose |
 | Schema migrations | Alembic |
-| Testing | pytest, browser workflow scripts using Playwright |
-| Production | Docker Compose, Gunicorn, Caddy, Authentik (documented deployment topology) |
-| CI | GitHub Actions: backend tests and frontend production build |
+| Testing | pytest (SQLite + PostgreSQL 16 concurrency), Vitest + React Testing Library, Playwright E2E smoke suite |
+| Production | Docker Compose (pinned images & `requirements.txt`), Gunicorn, Caddy, Authentik |
+| CI | GitHub Actions: SQLite & PG16 tests, Alembic migration/restore verify, Vitest + SPA build, Docker build, Playwright E2E |
 
 ## Getting started
 
@@ -134,7 +134,7 @@ Run the following commands from the repository root. The quickest development se
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 $env:HOST = "127.0.0.1"
 python main.py
@@ -145,7 +145,7 @@ python main.py
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 cp .env.example .env
 HOST=127.0.0.1 python main.py
 ```
@@ -212,8 +212,10 @@ Use [`.env.example`](.env.example) for development and [`.env.production.example
 | `PRP_AUTH_MODE` | Local development identity or trusted proxy authentication |
 | `DATABASE_URL` | Application database connection |
 | `TEST_DATABASE_URL` | Optional isolated test database connection |
+| `PRP_IDENTITY_PROVIDER` | Trusted identity provider namespace (e.g. `authentik-prod`, `dev-local`) |
 | `PRP_PROXY_SECRET` | Shared secret for the trusted reverse proxy boundary |
 | `PRP_ALLOWED_ORIGINS` | Trusted browser origins |
+| `PRP_ALLOW_LEGACY_UUID_AUTH` | Must remain `0` in production/staging (strict subject-only auth) |
 | `INITIAL_ADMIN_SUBJECT` | Verified provider-issued stable identifier for initial production owner |
 | `INITIAL_ADMIN_EMAIL` | Email associated with the initial owner |
 | `DEFAULT_SPACE_ID` | Default Space identifier |
@@ -231,15 +233,16 @@ python -m pytest -v
 
 The default test database is isolated in-memory SQLite. If using `TEST_DATABASE_URL`, follow the test database naming and isolation requirements in `.env.example`. Never point tests at production or a database containing valuable data.
 
-Build and type-check the frontend:
+Test, type-check, and build the frontend:
 
 ```bash
 cd frontend
 npm ci
+npm test
 npm run build
 ```
 
-The [CI workflow](.github/workflows/ci.yml) runs both checks. Browser workflow scripts are available in `scripts/`; the `screenshots/` directory contains captured workflow evidence from earlier development iterations.
+The [CI workflow](.github/workflows/ci.yml) runs backend SQLite & PostgreSQL 16 suites, Alembic migration/backup-restore verification, frontend unit tests & production build, Docker image build, and the portable Playwright E2E smoke suite (`scripts/e2e_smoke_suite.py`).
 
 ## Production deployment
 
@@ -337,24 +340,26 @@ Read [`.antigravity/rules.md`](.antigravity/rules.md) before implementing change
 
 ## Documentation and roadmap
 
+Start at the **[Documentation Hub](docs/README.md)** for the full index (structured for GitHub and Obsidian).
+
 | Document | Purpose |
 | --- | --- |
-| [Product Vision & Principles](docs/PRODUCT_VISION_AND_PRINCIPLES.md) | Product direction and design principles |
-| [Extended Product Vision: Food & Economy](docs/EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) | Cross-domain product vision across Assets, Tasks, Food and Economy |
-| [Future Capability Backlog](docs/FUTURE_CAPABILITY_BACKLOG.md) | Delivered capabilities, priorities, discovery scenarios and acceptance gates |
-| [Task system specification](docs/spesifikasjon_og_backlog_task_system.md) | Task, KCS, recurrence, chaining and reward design |
-| [Technical Modularization Plan](docs/TECHNICAL_MODULARIZATION_PLAN.md) | Pre-MemberProfile modular monolith refactoring roadmap |
-| [ADR-0001: Defer general integration framework](docs/adr/ADR-0001-DEFER-GENERAL-INTEGRATION-FRAMEWORK.md) | Integration architecture decision |
-| [ADR-0002: Stage slot and containment architecture](docs/adr/ADR-0002-STAGE-SLOT-AND-CONTAINMENT-ARCHITECTURE.md) | Physical resource model evolution |
-| [ADR-0003: Modular monolith, Space modules and PII boundaries](docs/adr/ADR-0003-MODULAR-MONOLITH-SPACE-MODULES-AND-PII-BOUNDARIES.md) | Module registry, tenant isolation and PII rules |
-| [MVP Acceptance](docs/MVP_ACCEPTANCE.md) | MVP acceptance criteria |
-| [MVP Release Notes](docs/MVP_RELEASE_NOTES.md) | Earlier release scope and changes |
-| [Release baseline v0.1.0-rc.1](docs/RELEASE_BASELINE_v0.1.0-rc.1.md) | Historical reference baseline |
-| [Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) | Deployment, configuration and operations |
+| [Installation & User Guide](docs/INSTALLATION_AND_USER_GUIDE.md) | Local quickstart, self-hosted setup summary, and module-by-module user walkthrough |
+| [Product Vision & Principles](docs/PRODUCT_VISION_AND_PRINCIPLES.md) | Product direction and core design principles (`P1`–`P4`) |
+| [Extended Product Vision: Food & Economy](docs/EXTENDED_PRODUCT_VISION_FOOD_AND_ECONOMY.md) | Cross-domain product vision across Assets, Tasks, Food and Economy (`EPIC 6`–`7`) |
+| [Backlog](docs/BACKLOG.md) | Groomed candidate backlog (`#1`–`#20`), active Discovery Gates, Feature Request inbox, and DoR |
+| [Risk Register](docs/RISK_REGISTER.md) | Living operational, security, privacy, migration, and product risk register |
+| [Project History](docs/PROJECT_HISTORY.md) | Narrative thread of delivered milestones and design constraints carrying forward |
+| [Architecture & Contracts](docs/ARCHITECTURE_AND_CONTRACTS.md) | Living 3-entity identity, authorization, concurrency, ledger privacy, and rollback contracts |
+| [Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) | Proxmox LXC + Docker + Caddy + Authentik deployment, `OD-13` migrations, and backup/restore |
+| [Privacy & Retention Runbook](docs/PRIVACY_AND_RETENTION_RUNBOOK.md) | Self-service export vs. GDPR DSAR, profile/account erasure, and 14-day backup retention |
+| [Architecture Decision Records (`docs/adr/`)](docs/adr/) | Permanent ADRs (`ADR-0001` through `ADR-0004`) |
 
-Future capabilities include personal resource economy foundations — private event visibility in shared spaces (`PRP-CAP-035`), commitments, asset TCO and acquisition planning (`EPIC 6`), staged slot and containment modeling (`ADR-0002`), PDF/document uploads (`PRP-CAP-024B`), receipt/CSV observation staging, and broader integrations (`ADR-0001`). Both UX consolidation phases (`EPIC UX-1` and `EPIC UX-2` — calm daily overview, `NO`/`EN` UI, start-from-scratch Spaces, mobile bottom sheets, 1-tap stock confirmation, space-isolated photo capture/thumbnails and optional Data Quality Quests) are implemented in code and verified locally. These future capabilities are product opportunities, not commitments or claims of implemented functionality. The general integration framework and major containment-model changes are explicitly staged through ADRs.
+Completed specs, early release baselines, discovery packs, and `STAB-01` audit registers are preserved under [`docs/archive/`](docs/archive/).
 
-The current backlog is the primary reference for capability status; historical release documents describe earlier baselines. A successful build or test suite does not replace household dogfooding, multi-user validation or operational acceptance.
+Future capabilities include private event visibility in shared spaces (`PRP-CAP-035`), personal resource economy foundations — commitments, asset TCO and acquisition planning (`EPIC 6`), local PDF manual uploads (`PRP-CAP-024B`), staged slot and containment modeling (`ADR-0002`), receipt/CSV observation staging, and broader integrations (`ADR-0001`). These future capabilities are product opportunities, not commitments or claims of implemented functionality.
+
+The [Backlog](docs/BACKLOG.md) and [Risk Register](docs/RISK_REGISTER.md) are the primary references for upcoming work and open gates. A successful build or test suite does not replace household dogfooding, multi-user validation, or live production acceptance (`OPS-GATE-01`).
 
 ## License
 
