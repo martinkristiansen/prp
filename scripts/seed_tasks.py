@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 load_dotenv()
 
 from app.database import get_engine
-from app.models import Base, Space, User
+from app.models import Base, Space, SpaceMembership
 from app.services.task_seed_service import seed_household_tasks
 
 
@@ -46,7 +46,12 @@ def main() -> None:
         if not space:
             raise SystemExit(f"Space '{target_space_id}' not found. Run database bootstrap first.")
 
-        actor = session.execute(select(User).where(User.space_id == target_space_id)).scalars().first()
+        actor = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.space_id == target_space_id,
+                SpaceMembership.status == "ACTIVE",
+            )
+        ).scalars().first()
         stats = seed_household_tasks(
             session=session,
             space_id=target_space_id,

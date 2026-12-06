@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.lifecycle_hooks import dispatch_profile_deactivated
-from app.models.identity import MemberProfile, Role, SpaceMembership, User
+from app.models.identity import MemberProfile, Role, SpaceMembership
 from app.schemas.events import (
     MemberProfileArchivedPayload,
     MemberProfileCreatedPayload,
@@ -160,33 +160,6 @@ def list_space_people(
     for mem in memberships:
         if mem.id not in covered_membership_ids:
             actor_display_names[str(mem.id)] = None
-
-    # Read-only fallback for legacy test fixtures that inserted `users` directly without `member_profiles`
-    legacy_users = session.execute(
-        select(User).where(User.space_id == space_id).order_by(User.id.asc())
-    ).scalars().all()
-    for u in legacy_users:
-        if u.id in covered_membership_ids or u.id in membership_by_id:
-            continue
-        role_name = role_name_by_id.get(u.role_id)
-        fallback_label = "Owner" if role_name == "OWNER" else ("Viewer" if role_name == "VIEWER" else "Member")
-        derived_name = derive_default_display_name(u.email, fallback=fallback_label)
-        actor_display_names[str(u.id)] = derived_name
-        people_out.append(
-            MemberProfileDirectoryOut(
-                id=u.id,
-                space_id=u.space_id,
-                membership_id=u.id,
-                display_name=derived_name,
-                profile_kind="RESIDENT",
-                household_role=None,
-                eligible_for_rotation=(role_name != "VIEWER"),
-                status="ACTIVE",
-                is_linked=True,
-                expires_at=None,
-                role_name=role_name,
-            )
-        )
 
     return PeopleDirectoryOut(
         space_id=space_id,

@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.database_safety import validate_safe_test_url
 from app.database import bootstrap_production_database, init_engine, transfer_space_ownership
 from app import create_app
-from app.models import Space, Role, User, Event
+from app.models import Space, Role, SpaceMembership, UserAccount, Event
+from tests.helpers import create_test_member
 from app.services.ha_importer import (
     validate_ha_url,
     fetch_ha_config,
@@ -132,7 +133,13 @@ def test_production_bootstrap_refuses_conflicting_owner_subject():
     # 3. Verify in database that Bob was NOT created as a second owner
     with Session(engine) as session:
         owners = session.execute(
-            select(User).join(Role).where(User.space_id == space_id, Role.name == "OWNER")
+            select(SpaceMembership)
+            .join(Role, (Role.id == SpaceMembership.role_id) & (Role.space_id == SpaceMembership.space_id))
+            .where(
+                SpaceMembership.space_id == space_id,
+                Role.name == "OWNER",
+                SpaceMembership.status == "ACTIVE",
+            )
         ).scalars().all()
         assert len(owners) == 1
         assert owners[0].subject_id == "alice-provider-sub-001"
@@ -191,10 +198,14 @@ def test_audited_administrative_ownership_transfer():
     # 4. Verify in DB: Bob is OWNER, Alice is demoted to MEMBER, and audit event exists
     with Session(engine) as session:
         bob = session.execute(
-            select(User).where(User.space_id == space_id, User.subject_id == "bob-new-owner-002")
+            select(SpaceMembership)
+            .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+            .where(SpaceMembership.space_id == space_id, UserAccount.subject_id == "bob-new-owner-002")
         ).scalar_one()
         alice = session.execute(
-            select(User).where(User.space_id == space_id, User.subject_id == "alice-owner-001")
+            select(SpaceMembership)
+            .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+            .where(SpaceMembership.space_id == space_id, UserAccount.subject_id == "alice-owner-001")
         ).scalar_one()
 
         owner_role = session.execute(select(Role).where(Role.space_id == space_id, Role.name == "OWNER")).scalar_one()
@@ -223,7 +234,7 @@ def test_audited_administrative_ownership_transfer():
 # ==============================================================================
 
 def test_proxy_auth_rejects_silent_email_fallback_on_unmatched_subject(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     """
     CRITICAL SECURITY VULNERABILITY TEST:
@@ -246,7 +257,7 @@ def test_proxy_auth_rejects_silent_email_fallback_on_unmatched_subject(
 
 
 def test_proxy_auth_rejects_unmatched_remote_user_subject_with_matching_email(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     """
     If Remote-User contains an unknown subject ID, and Remote-Email matches an existing user,
@@ -291,7 +302,7 @@ def test_production_and_staging_strictly_prohibit_legacy_email_auth():
 
 
 def test_production_proxy_auth_rejects_email_matching(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     """
     In production mode, email matching CANNOT grant unauthorized access.
@@ -324,18 +335,18 @@ def test_legacy_user_requires_identity_migration_in_production(
     """
     from scripts.migrate_user_identities import migrate_user_subject
 
-    # 1. Create a legacy user with subject_id = None
+    # 1. Create an unmapped/revoked membership lacking a verified UserAccount
     role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="MEMBER")
     db_session.add(role)
     db_session.flush()
-    legacy_user = User(
-        id=uuid.uuid4(),
+    legacy_mem = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=role.id,
         subject_id=None,
         email="legacy-engineer@production.org",
+        status="REVOKED",
     )
-    db_session.add(legacy_user)
     db_session.commit()
 
     with patch.dict(os.environ, {

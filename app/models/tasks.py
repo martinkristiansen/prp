@@ -82,8 +82,6 @@ class TaskDefinition(SpaceScopedMixin, TimestampMixin, Base):
     knowledge_content: Mapped[dict] = mapped_column(JSONB, nullable=False, default=_default_knowledge_content)
 
     default_assignment_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="BOUNTY_POOL")
-    default_assignee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    last_assigned_member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     default_assignee_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     last_assigned_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
@@ -113,7 +111,6 @@ class TaskDefinition(SpaceScopedMixin, TimestampMixin, Base):
     )
     asset: Mapped["Item | None"] = relationship("Item", foreign_keys=[asset_id])
     container: Mapped["Container | None"] = relationship("Container", foreign_keys=[container_id])
-    default_assignee: Mapped["User | None"] = relationship("User", foreign_keys=[default_assignee_id])
 
     @validates("title")
     def validate_title(self, key, value):
@@ -298,7 +295,6 @@ class TaskInstance(SpaceScopedMixin, Base):
     task_def_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("task_definitions.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    assigned_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     assigned_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="OPEN")
 
@@ -317,7 +313,6 @@ class TaskInstance(SpaceScopedMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     task_definition: Mapped["TaskDefinition"] = relationship("TaskDefinition", back_populates="instances")
-    assignee: Mapped["User | None"] = relationship("User", foreign_keys=[assigned_to])
     parent_instance: Mapped["TaskInstance | None"] = relationship(
         "TaskInstance", foreign_keys=[parent_instance_id], remote_side=[id]
     )
@@ -338,7 +333,6 @@ class TaskInstance(SpaceScopedMixin, Base):
 class RewardLedger(SpaceScopedMixin, Base):
     __tablename__ = "reward_ledger"
     __table_args__ = (
-        Index("idx_reward_ledger_member", "space_id", "member_id", "created_at"),
         Index("idx_reward_ledger_profile", "space_id", "member_profile_id", "created_at"),
         ForeignKeyConstraint(
             ["space_id", "member_profile_id"],
@@ -347,18 +341,13 @@ class RewardLedger(SpaceScopedMixin, Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint(
-            "member_id IS NOT NULL OR member_profile_id IS NOT NULL",
-            name="ck_reward_ledger_target_present",
-        ),
-        CheckConstraint(
             "reason_code IS NULL OR reason_code IN ('TASK_COMPLETED', 'QUEST_CLAIMED', 'REWARD_REDEEMED', 'MANUAL_ADJUSTMENT')",
             name="ck_reward_ledger_reason_code",
         ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    member_profile_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    member_profile_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
     instance_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("task_instances.id", ondelete="SET NULL"), nullable=True
     )
@@ -367,7 +356,6 @@ class RewardLedger(SpaceScopedMixin, Base):
     reason: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    member: Mapped["User | None"] = relationship("User", foreign_keys=[member_id])
     instance: Mapped["TaskInstance | None"] = relationship("TaskInstance", foreign_keys=[instance_id])
 
 

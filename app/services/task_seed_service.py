@@ -536,7 +536,7 @@ def seed_household_tasks(
                         id=uuid.uuid4(),
                         space_id=space_id,
                         task_def_id=task_def.id,
-                        assigned_to=None,
+                        assigned_profile_id=None,
                         status="OPEN",
                         available_at=now_utc,
                     )

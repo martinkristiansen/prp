@@ -13,12 +13,12 @@ from app.core.module_registry import (
     set_space_module_enabled,
 )
 from app.database import get_db_session
-from app.models.identity import Role, Space, SpaceMembership, User
+from app.models.identity import Role, Space, SpaceMembership
 from app.models.inventory import Container, Item
 from app.schemas.events import SpaceOwnershipInitializedPayload
 from app.schemas.identity import CreateSpaceSchema, SpaceModulesListOut, SpaceModuleUpdate
 from app.services.event_service import emit_event
-from app.services.identity_service import ensure_identity_records_for_user
+from app.services.identity_service import create_membership_with_identity
 
 spaces_bp = Blueprint("spaces", __name__)
 
@@ -75,29 +75,18 @@ def list_user_spaces():
     else:
         actor = get_current_actor(session, hint_space_id)
         stmt = (
-            select(Space, User, Role)
-            .join(User, User.space_id == Space.id)
-            .join(Role, (Role.id == User.role_id) & (Role.space_id == Space.id))
+            select(Space, SpaceMembership, Role)
+            .join(SpaceMembership, SpaceMembership.space_id == Space.id)
+            .join(Role, (Role.id == SpaceMembership.role_id) & (Role.space_id == Space.id))
+            .where(SpaceMembership.status == "ACTIVE")
         )
-        if actor.subject_id:
-            stmt = stmt.where(User.subject_id == actor.subject_id)
+        if actor.user_account_id is not None:
+            stmt = stmt.where(SpaceMembership.user_account_id == actor.user_account_id)
         else:
-            stmt = stmt.where(User.id == actor.id)
+            stmt = stmt.where(SpaceMembership.id == actor.id)
 
         stmt = stmt.order_by(Space.created_at.asc())
-        raw_rows = session.execute(stmt).all()
-        # Exclude any Space where a SpaceMembership row exists for this user and is REVOKED
-        rows = []
-        for sp, usr, rl in raw_rows:
-            mem = session.execute(
-                select(SpaceMembership).where(
-                    SpaceMembership.id == usr.id,
-                    SpaceMembership.space_id == sp.id,
-                )
-            ).scalar_one_or_none()
-            if mem is not None and mem.status != "ACTIVE":
-                continue
-            rows.append((sp, usr, rl))
+        rows = session.execute(stmt).all()
 
     spaces_out: list[dict] = []
     seen_space_ids: set[uuid.UUID] = set()
@@ -161,29 +150,26 @@ def create_empty_space():
     session.add_all([owner_role, member_role, viewer_role])
     session.flush()
 
-    new_user = User(
-        id=uuid.uuid4(),
+    _, new_membership, _ = create_membership_with_identity(
+        session=session,
         space_id=new_space.id,
         role_id=owner_role.id,
         subject_id=actor.subject_id,
         email=actor.email,
+        identity_provider=actor.user_account.identity_provider if actor.user_account else None,
     )
-    session.add(new_user)
-    session.flush()
-
-    ensure_identity_records_for_user(session, new_user)
     seed_default_space_modules(session, new_space.id)
 
     init_payload = SpaceOwnershipInitializedPayload(
         space_id=str(new_space.id),
         space_name=new_space.name,
-        owner_user_id=str(new_user.id),
+        owner_user_id=str(new_membership.id),
         created_via="space_switcher",
     ).model_dump(exclude_none=True)
     emit_event(
         session,
         space_id=new_space.id,
-        actor_id=new_user.id,
+        actor_id=new_membership.id,
         event_type="SPACE_OWNERSHIP_INITIALIZED",
         payload=init_payload,
     )

@@ -28,9 +28,9 @@ from app.models import (
     TaskDefinition,
     TaskInstance,
     TaskResourceRequirement,
-    User,
+    SpaceMembership,
 )
-from app.services.identity_service import ensure_identity_records_for_user
+from app.services.identity_service import create_membership_with_identity, get_linked_profile_id_for_membership
 
 
 def _headers(subject_or_id: str) -> dict[str, str]:
@@ -50,17 +50,21 @@ def _make_member(db_session: Session, space: Space, role_name: str, subject: str
         role = Role(id=uuid.uuid4(), space_id=space.id, name=role_name)
         db_session.add(role)
         db_session.flush()
-    user = User(
-        id=uuid.uuid4(),
+    acct, mem, prof = create_membership_with_identity(
+        db_session,
         space_id=space.id,
         role_id=role.id,
         subject_id=subject,
         email=email,
+        display_name=name,
     )
-    db_session.add(user)
-    db_session.flush()
-    acct, mem, prof = ensure_identity_records_for_user(db_session, user, display_name=name)
-    return user, acct, mem, prof
+    return mem, acct, mem, prof
+
+
+def _owner_profile(db_session: Session, space: Space, sample_user: SpaceMembership) -> MemberProfile:
+    pid = get_linked_profile_id_for_membership(db_session, space.id, sample_user.id)
+    assert pid is not None
+    return db_session.get(MemberProfile, pid)  # type: ignore[return-value]
 
 
 # ==============================================================================
@@ -69,9 +73,9 @@ def _make_member(db_session: Session, space: Space, role_name: str, subject: str
 
 
 def test_od01_profile_creation_authority_and_guest_expiry(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
+    _owner_profile(db_session, sample_space, sample_user)
     member_user, _, _, _ = _make_member(
         db_session, sample_space, "MEMBER", "sub-member-od01", "member@example.com", "Partner"
     )
@@ -131,9 +135,9 @@ def test_od01_profile_creation_authority_and_guest_expiry(
 
 
 def test_profile_lifecycle_hook_clears_open_tasks_even_when_tasks_module_disabled(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
+    _owner_profile(db_session, sample_space, sample_user)
     emma = MemberProfile(
         id=uuid.uuid4(),
         space_id=sample_space.id,
@@ -209,9 +213,9 @@ def test_profile_lifecycle_hook_clears_open_tasks_even_when_tasks_module_disable
 
 
 def test_passive_profile_task_rotation_completion_and_tightened_od02_redemption(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    _, _, owner_prof = ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
+    owner_prof = _owner_profile(db_session, sample_space, sample_user)
     member_user, _, _, member_prof = _make_member(
         db_session, sample_space, "MEMBER", "sub-partner-od02", "partner@example.com", "Partner"
     )
@@ -288,7 +292,6 @@ def test_passive_profile_task_rotation_completion_and_tightened_od02_redemption(
     rl = db_session.execute(
         select(RewardLedger).where(RewardLedger.member_profile_id == emma.id)
     ).scalar_one()
-    assert rl.member_id is None
     assert rl.points_delta == 25
     assert rl.reason_code == "TASK_COMPLETED"
 
@@ -362,9 +365,9 @@ def test_passive_profile_task_rotation_completion_and_tightened_od02_redemption(
 
 
 def test_profile_erasure_and_export_privacy_boundaries(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    _, _, owner_prof = ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
+    owner_prof = _owner_profile(db_session, sample_space, sample_user)
     member_user, _, _, member_prof = _make_member(
         db_session, sample_space, "MEMBER", "sub-member-priv", "mpriv@example.com", "Partner"
     )
@@ -419,9 +422,9 @@ def test_profile_erasure_and_export_privacy_boundaries(
 
 
 def test_od22_disabled_inventory_skips_task_deduction_and_procurement_auto_receive(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
+    _owner_profile(db_session, sample_space, sample_user)
     box = Container(id=uuid.uuid4(), space_id=sample_space.id, name="Garage", container_type="CONTAINER")
     db_session.add(box)
     db_session.flush()
@@ -492,8 +495,7 @@ def test_reward_ledger_target_check_rejects_both_null(db_session: Session, sampl
     bad = RewardLedger(
         id=uuid.uuid4(),
         space_id=sample_space.id,
-        member_id=None,
-        member_profile_id=None,
+        member_profile_id=None,  # type: ignore[arg-type]
         points_delta=5,
         reason="Orphan",
     )

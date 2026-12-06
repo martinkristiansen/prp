@@ -3,22 +3,24 @@ import uuid
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session
 
-from app.models import Container, Item, Role, Space, User
+from app.models import Container, Item, Role, Space
+from tests.helpers import create_test_member
 
 
 def _create_space_context(db_session: Session, name: str = "Space B"):
     space = Space(id=uuid.uuid4(), name=name)
     role = Role(id=uuid.uuid4(), space_id=space.id, name="OWNER")
-    user = User(
-        id=uuid.uuid4(),
+    db_session.add(space)
+    db_session.flush()
+    db_session.add(role)
+    db_session.flush()
+    user = create_test_member(
+        db_session,
         space_id=space.id,
         role_id=role.id,
         subject_id=f"sub-{space.id.hex[:8]}",
         email=f"owner-{space.id.hex[:8]}@example.com",
     )
-    db_session.add(space)
-    db_session.flush()
-    db_session.add_all([role, user])
     db_session.commit()
     return space, user
 

@@ -20,10 +20,9 @@ from app.models import (
     SpaceMembership,
     TaskDefinition,
     TaskInstance,
-    User,
     UserAccount,
 )
-from app.services.identity_service import ensure_identity_records_for_user
+from app.services.identity_service import get_linked_profile_id_for_membership
 
 
 def _headers_for(subject_or_id: str) -> dict[str, str]:
@@ -35,21 +34,21 @@ def _headers_for(subject_or_id: str) -> dict[str, str]:
     }
 
 
-def _seed_roles_and_owner(db_session, sample_space: Space, sample_user: User):
+def _seed_roles_and_owner(db_session, sample_space: Space, sample_user: SpaceMembership):
     for name in ("MEMBER", "VIEWER"):
         existing = db_session.execute(
             select(Role).where(Role.space_id == sample_space.id, Role.name == name)
         ).scalar_one_or_none()
         if existing is None:
             db_session.add(Role(id=uuid.uuid4(), space_id=sample_space.id, name=name))
-    db_session.flush()
-    acct, mem, prof = ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
     db_session.commit()
-    return acct, mem, prof
+    prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
+    prof = db_session.get(MemberProfile, prof_id) if prof_id else None
+    return sample_user.user_account, sample_user, prof
 
 
 def test_membership_rbac_grant_role_change_and_last_owner_guard(
-    client, db_session, sample_space: Space, sample_user: User, auth_headers
+    client, db_session, sample_space: Space, sample_user: SpaceMembership, auth_headers
 ):
     _, owner_mem, _ = _seed_roles_and_owner(db_session, sample_space, sample_user)
 
@@ -124,7 +123,7 @@ def test_membership_rbac_grant_role_change_and_last_owner_guard(
 
 
 def test_revocation_profile_outcomes_archived_vs_keep_passive(
-    client, db_session, sample_space: Space, sample_user: User, auth_headers
+    client, db_session, sample_space: Space, sample_user: SpaceMembership, auth_headers
 ):
     _seed_roles_and_owner(db_session, sample_space, sample_user)
 
@@ -142,7 +141,6 @@ def test_revocation_profile_outcomes_archived_vs_keep_passive(
         id=uuid.uuid4(),
         space_id=sample_space.id,
         task_def_id=td.id,
-        assigned_to=uuid.UUID(mem_a["id"]),
         assigned_profile_id=uuid.UUID(mem_a["linked_profile_id"]),
         status="OPEN",
     )
@@ -162,7 +160,6 @@ def test_revocation_profile_outcomes_archived_vs_keep_passive(
     db_session.expire_all()
     ti_after = db_session.get(TaskInstance, ti.id)
     assert ti_after.assigned_profile_id is None
-    assert ti_after.assigned_to is None
 
     # Revoked member can no longer access Space (404 non-leak)
     denied = client.get(f"/api/spaces/{sample_space.id}/people", headers=_headers_for("sub-rev-a"))
@@ -190,7 +187,7 @@ def test_revocation_profile_outcomes_archived_vs_keep_passive(
 
 
 def test_profile_link_unlink_and_od18_relink_guard(
-    client, db_session, sample_space: Space, sample_user: User, auth_headers
+    client, db_session, sample_space: Space, sample_user: SpaceMembership, auth_headers
 ):
     _seed_roles_and_owner(db_session, sample_space, sample_user)
 
@@ -248,7 +245,7 @@ def test_profile_link_unlink_and_od18_relink_guard(
 
 
 def test_od21_lazy_guest_expiration_blocks_auth_and_renewal_restores(
-    client, db_session, sample_space: Space, sample_user: User, auth_headers
+    client, db_session, sample_space: Space, sample_user: SpaceMembership, auth_headers
 ):
     _seed_roles_and_owner(db_session, sample_space, sample_user)
 
@@ -301,7 +298,7 @@ def test_od21_lazy_guest_expiration_blocks_auth_and_renewal_restores(
 
 
 def test_od05_self_account_deletion_blocks_sole_owner_and_erases_member(
-    client, db_session, sample_space: Space, sample_user: User, auth_headers
+    client, db_session, sample_space: Space, sample_user: SpaceMembership, auth_headers
 ):
     _seed_roles_and_owner(db_session, sample_space, sample_user)
 
@@ -328,7 +325,6 @@ def test_od05_self_account_deletion_blocks_sole_owner_and_erases_member(
     ledger_row = RewardLedger(
         id=uuid.uuid4(),
         space_id=sample_space.id,
-        member_id=uuid.UUID(mem["id"]),
         member_profile_id=uuid.UUID(mem["linked_profile_id"]),
         points_delta=25,
         reason_code="MANUAL_ADJUSTMENT",
@@ -386,14 +382,14 @@ def test_od05_self_account_deletion_blocks_sole_owner_and_erases_member(
 
 
 def test_ppl060_reward_ledger_db_triggers_forbid_update_and_delete(
-    db_session, sample_space: Space, sample_user: User
+    db_session, sample_space: Space, sample_user: SpaceMembership
 ):
-    _, _, prof = ensure_identity_records_for_user(db_session, sample_user, display_name="Owner")
+    prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
+    assert prof_id is not None
     entry = RewardLedger(
         id=uuid.uuid4(),
         space_id=sample_space.id,
-        member_id=sample_user.id,
-        member_profile_id=prof.id,
+        member_profile_id=prof_id,
         points_delta=15,
         reason_code="MANUAL_ADJUSTMENT",
         reason="Immutable ledger test",

@@ -45,7 +45,8 @@ class MediaAttachment(SpaceScopedMixin, Base):
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("space_memberships.id", name="fk_media_uploaded_by_membership", ondelete="SET NULL"),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

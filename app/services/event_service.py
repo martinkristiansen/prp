@@ -3,7 +3,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.events import Event
-from app.models.identity import User
+from app.models.identity import SpaceMembership
 
 SENSITIVE_KEY_PATTERNS = {
     "token",
@@ -105,7 +105,10 @@ def emit_event(
 
     # Invariant 4: Enforce actor belongs strictly to target space
     actor = session.execute(
-        select(User.id).where(User.id == actor_id, User.space_id == space_id)
+        select(SpaceMembership.id).where(
+            SpaceMembership.id == actor_id,
+            SpaceMembership.space_id == space_id,
+        )
     ).scalar_one_or_none()
     if not actor:
         raise ValueError(f"PRP Invariant Violation: Actor '{actor_id}' does not belong to Space '{space_id}'.")

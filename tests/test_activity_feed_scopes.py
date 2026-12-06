@@ -1,11 +1,11 @@
 from flask.testing import FlaskClient
-from app.models import Space, User
+from app.models import Space, SpaceMembership
 
 
 def test_activity_feed_root_container_and_item_scopes(
     client: FlaskClient,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     """

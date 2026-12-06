@@ -22,26 +22,34 @@ from sqlalchemy.orm import Session
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.models import Space, User, UserAccount
+from app.models import Space, SpaceMembership, UserAccount
 from app.schemas.events import UserSubjectMigratedPayload
 from app.services.event_service import emit_event
-from app.services.identity_service import audit_legacy_identities, set_user_account_status
+from app.services.identity_service import (
+    audit_legacy_identities,
+    get_configured_identity_provider,
+    set_user_account_status,
+)
 
 
 def list_unmapped_users(session: Session):
-    stmt = select(User, Space.name).join(Space, User.space_id == Space.id).where(User.subject_id.is_(None))
+    stmt = (
+        select(SpaceMembership, Space.name)
+        .join(Space, SpaceMembership.space_id == Space.id)
+        .where(SpaceMembership.user_account_id.is_(None))
+    )
     unmapped = session.execute(stmt).all()
 
     if not unmapped:
-        print("[PRP Identity Migration] All users currently have verified stable subject identifiers.")
+        print("[PRP Identity Migration] All space memberships currently have verified UserAccounts.")
         return
 
-    print(f"[PRP Identity Migration] Found {len(unmapped)} user(s) lacking stable subject identifiers:")
+    print(f"[PRP Identity Migration] Found {len(unmapped)} membership(s) lacking a linked UserAccount:")
     print("-" * 80)
-    print(f"{'User ID':<38} {'Space Name':<20} {'Email':<25}")
+    print(f"{'Membership ID':<38} {'Space Name':<20} {'Status':<15}")
     print("-" * 80)
-    for user, space_name in unmapped:
-        print(f"{str(user.id):<38} {space_name[:18]:<20} {user.email:<25}")
+    for mem, space_name in unmapped:
+        print(f"{str(mem.id):<38} {space_name[:18]:<20} {mem.status:<15}")
     print("-" * 80)
 
 
@@ -52,68 +60,115 @@ def migrate_user_subject(
     space_id: uuid.UUID | None = None,
     dry_run: bool = False,
 ) -> bool:
-    stmt = select(User).where(User.email == email.strip())
+    cleaned_email = email.strip()
+    cleaned_subject = target_subject.strip()
+    provider = get_configured_identity_provider()
+
+    stmt = (
+        select(SpaceMembership)
+        .outerjoin(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+        .where(UserAccount.email == cleaned_email)
+    )
     if space_id is not None:
-        stmt = stmt.where(User.space_id == space_id)
+        stmt = stmt.where(SpaceMembership.space_id == space_id)
 
-    users = session.execute(stmt).scalars().all()
-    if not users:
-        print(f"[Error] No user found with email '{email}'.", file=sys.stderr)
-        return False
+    memberships = session.execute(stmt).scalars().all()
+    if not memberships:
+        # Also support binding a REVOKED unmapped membership in the target space if specified
+        if space_id is not None:
+            memberships = session.execute(
+                select(SpaceMembership).where(
+                    SpaceMembership.space_id == space_id,
+                    SpaceMembership.user_account_id.is_(None),
+                )
+            ).scalars().all()
+        if not memberships:
+            print(f"[Error] No membership or account found matching email '{email}'.", file=sys.stderr)
+            return False
 
-    if len(users) > 1 and space_id is None:
+    if len(memberships) > 1 and space_id is None:
         print(
-            f"[Error] Multiple users found with email '{email}' across multiple spaces. "
+            f"[Error] Multiple memberships found for email '{email}' across multiple spaces. "
             "Please specify --space-id to target an exact space.",
             file=sys.stderr,
         )
         return False
 
-    user = users[0]
-    old_subject = user.subject_id
+    membership = memberships[0]
+    existing_account = membership.user_account
+    old_subject = existing_account.subject_id if existing_account is not None else None
 
-    # Check if another user in this space already has target_subject
     collision = session.execute(
-        select(User).where(User.space_id == user.space_id, User.subject_id == target_subject, User.id != user.id)
-    ).scalar_one_or_none()
-    if collision:
-        print(
-            f"[Security Conflict] Subject identifier '{target_subject}' is already assigned to user {collision.id} in this space.",
-            file=sys.stderr,
+        select(UserAccount).where(
+            UserAccount.identity_provider == provider,
+            UserAccount.subject_id == cleaned_subject,
         )
-        return False
+    ).scalar_one_or_none()
+    if collision is not None and (existing_account is None or collision.id != existing_account.id):
+        other_mem = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.space_id == membership.space_id,
+                SpaceMembership.user_account_id == collision.id,
+                SpaceMembership.id != membership.id,
+            )
+        ).scalar_one_or_none()
+        if other_mem is not None:
+            print(
+                f"[Security Conflict] Subject identifier '{cleaned_subject}' is already assigned to membership {other_mem.id} in this space.",
+                file=sys.stderr,
+            )
+            return False
 
-    print(f"[Migration Review]")
-    print(f"  User ID:        {user.id}")
-    print(f"  Space ID:       {user.space_id}")
-    print(f"  Email:          {user.email}")
-    print(f"  Current Subject: {old_subject or '<None (Legacy User)>'}")
-    print(f"  Target Subject:  {target_subject}")
-    print(f"  Dry Run:        {'Yes (No database modifications)' if dry_run else 'No (Committing changes)'}")
+    print("[Migration Review]")
+    print(f"  Membership ID:   {membership.id}")
+    print(f"  Space ID:        {membership.space_id}")
+    print(f"  Email:           {cleaned_email}")
+    print(f"  Current Subject: {old_subject or '<None>'}")
+    print(f"  Target Subject:  {cleaned_subject}")
+    print(f"  Dry Run:         {'Yes (No database modifications)' if dry_run else 'No (Committing changes)'}")
 
     if dry_run:
         print("[Migration Dry Run] Validation successful. Rerun without --dry-run to commit.")
         return True
 
-    user.subject_id = target_subject
+    if existing_account is not None and existing_account.status != "ERASED":
+        existing_account.subject_id = cleaned_subject
+        existing_account.identity_provider = provider
+        if not existing_account.email:
+            existing_account.email = cleaned_email
+    else:
+        target_account = collision
+        if target_account is None:
+            target_account = UserAccount(
+                id=uuid.uuid4(),
+                identity_provider=provider,
+                subject_id=cleaned_subject,
+                email=cleaned_email,
+                status="ACTIVE",
+            )
+            session.add(target_account)
+            session.flush()
+        membership.user_account_id = target_account.id
+        membership.status = "ACTIVE"
+        membership.revoked_at = None
+
     session.flush()
 
-    # Emit audit event via approved emit_event() with strict allowlist payload (no email/subject_id)
     migration_payload = UserSubjectMigratedPayload(
-        user_id=str(user.id),
+        user_id=str(membership.id),
         had_previous_subject=old_subject is not None,
         migration_type="explicit_reviewed_migration",
     ).model_dump()
     emit_event(
         session=session,
-        space_id=user.space_id,
-        actor_id=user.id,
+        space_id=membership.space_id,
+        actor_id=membership.id,
         event_type="USER_SUBJECT_MIGRATED",
         payload=migration_payload,
     )
     session.commit()
 
-    print(f"[Migration Success] Successfully bound user {user.id} ({user.email}) to subject '{target_subject}'.")
+    print(f"[Migration Success] Successfully bound membership {membership.id} to subject '{cleaned_subject}'.")
     return True
 
 

@@ -19,11 +19,12 @@ from app.models import (
     Space,
     SpaceModule,
     TaskDefinition,
-    User,
+    SpaceMembership,
 )
+from tests.helpers import create_test_member
 
 
-def _make_headers(user: User) -> dict[str, str]:
+def _make_headers(user: SpaceMembership) -> dict[str, str]:
     return {
         "X-PRP-Proxy-Secret": os.getenv("PRP_PROXY_SECRET", "test-proxy-secret-xyz"),
         "Remote-User": user.subject_id or str(user.id),
@@ -114,7 +115,7 @@ def test_space_modules_api_defaults_rbac_and_audit_event(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     expected_modules = ["inventory", "tasks", "procurement", "food", "integrations"]
@@ -184,14 +185,15 @@ def test_space_modules_api_defaults_rbac_and_audit_event(
     # MEMBER and VIEWER cannot toggle modules (403)
     for role_name in ("MEMBER", "VIEWER"):
         r = Role(id=uuid.uuid4(), space_id=sample_space.id, name=role_name)
-        u = User(
-            id=uuid.uuid4(),
+        db_session.add(r)
+        db_session.flush()
+        u = create_test_member(
+            db_session,
             space_id=sample_space.id,
             role_id=r.id,
             subject_id=f"sub-{role_name.lower()}",
             email=f"{role_name.lower()}@example.com",
         )
-        db_session.add_all([r, u])
         db_session.commit()
         res_forbidden = client.patch(
             f"/api/spaces/{sample_space.id}/modules/food",
@@ -219,21 +221,22 @@ def test_cross_space_isolation_never_leaks_disabled_module_status(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     space_b = Space(id=uuid.uuid4(), name="Space B")
     role_b = Role(id=uuid.uuid4(), space_id=space_b.id, name="OWNER")
-    user_b = User(
-        id=uuid.uuid4(),
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add(role_b)
+    db_session.flush()
+    user_b = create_test_member(
+        db_session,
         space_id=space_b.id,
         role_id=role_b.id,
         subject_id="sub-user-b",
         email="userb@example.com",
     )
-    db_session.add(space_b)
-    db_session.flush()
-    db_session.add_all([role_b, user_b])
     db_session.commit()
     headers_b = _make_headers(user_b)
 
@@ -270,7 +273,7 @@ def test_all_five_business_modules_and_shared_domain_boundaries(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     # Seed baseline entities across domains

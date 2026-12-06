@@ -28,7 +28,10 @@ class ShoppingTrip(SpaceScopedMixin, Base):
     total_actual_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="NOK")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    completed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("space_memberships.id", name="fk_shopping_trips_completed_by_membership", ondelete="RESTRICT"),
+        nullable=True,
+    )
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -112,7 +115,10 @@ class ProcurementItem(SpaceScopedMixin, TimestampMixin, Base):
 
     purchased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("space_memberships.id", name="fk_procurement_items_created_by_membership", ondelete="RESTRICT"),
+        nullable=True,
+    )
 
     linked_item: Mapped["Item | None"] = relationship("Item", foreign_keys=[linked_item_id])
     template: Mapped["ItemTemplate | None"] = relationship("ItemTemplate", foreign_keys=[template_id])

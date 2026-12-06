@@ -65,7 +65,6 @@ echo "[PRP Restore Verify] Checking core tables and row counts..."
 psql -h "${VERIFY_PG_HOST}" -p "${VERIFY_PG_PORT}" -U "${VERIFY_PG_USER}" -d "${VERIFY_PG_DB}" \
     -v ON_ERROR_STOP=1 -tAc "
     SELECT 'spaces=' || COUNT(*) FROM spaces;
-    SELECT 'users=' || COUNT(*) FROM users;
     SELECT 'user_accounts=' || COUNT(*) FROM user_accounts;
     SELECT 'space_memberships=' || COUNT(*) FROM space_memberships;
     SELECT 'member_profiles=' || COUNT(*) FROM member_profiles;

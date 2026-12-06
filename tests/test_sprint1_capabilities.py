@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from flask.testing import FlaskClient
 
-from app.models import Space, Role, User, Container, Item, Event, VALID_ITEM_STATUSES
+from app.models import Space, Role, Container, Item, Event, VALID_ITEM_STATUSES
 
 
 def test_batch_create_items_atomic_and_emits_events(

@@ -19,8 +19,9 @@ from app.models import (
     Space,
     TaskDefinition,
     TaskInstance,
-    User,
+    SpaceMembership,
 )
+from tests.helpers import create_test_member
 
 
 def test_alembic_007_food_inventory_lifecycle_upgrade_downgrade(tmp_path, monkeypatch):
@@ -374,7 +375,7 @@ def test_proactive_lifecycle_alerts_idempotent_task_and_generic_task_fefo(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     utility = Container(id=uuid.uuid4(), space_id=sample_space.id, name="Vaskerom", container_type="LOCATION")
@@ -508,8 +509,8 @@ def test_food_and_lifecycle_space_isolation_and_viewer_rbac(
     db_session.add_all([other_space, viewer_role, fridge])
     db_session.flush()
 
-    viewer = User(
-        id=uuid.uuid4(),
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-epic4-viewer",
@@ -526,7 +527,7 @@ def test_food_and_lifecycle_space_isolation_and_viewer_rbac(
         status="AVAILABLE",
         item_metadata={"next_service_date": date.today().isoformat()},
     )
-    db_session.add_all([viewer, milk])
+    db_session.add(milk)
     db_session.commit()
 
     viewer_headers = {
@@ -578,14 +579,13 @@ def test_food_and_lifecycle_space_isolation_and_viewer_rbac(
     owner_other_role = Role(id=uuid.uuid4(), space_id=other_space.id, name="OWNER")
     db_session.add(owner_other_role)
     db_session.flush()
-    other_owner = User(
-        id=uuid.uuid4(),
+    other_owner = create_test_member(
+        db_session,
         space_id=other_space.id,
         role_id=owner_other_role.id,
         subject_id="sub-epic4-other-owner",
         email="other-owner@example.com",
     )
-    db_session.add(other_owner)
     db_session.commit()
 
     other_headers = {

@@ -25,7 +25,6 @@ from app.models import (
     SpaceMembership,
     TaskDefinition,
     TaskInstance,
-    User,
     UserAccount,
 )
 from app.schemas.events import (
@@ -42,7 +41,8 @@ from app.schemas.events import (
 )
 from app.services.identity_service import (
     audit_legacy_identities,
-    ensure_identity_records_for_user,
+    create_membership_with_identity,
+    get_linked_profile_id_for_membership,
     set_user_account_status,
 )
 
@@ -255,12 +255,14 @@ def test_member_profile_composite_fk_passive_match_simple_and_erased_check(
 
 
 def test_reward_ledger_reason_code_check_constraint(
-    db_session: Session, sample_space: Space, sample_user: User
+    db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
+    prof_id = get_linked_profile_id_for_membership(db_session, sample_space.id, sample_user.id)
+    assert prof_id is not None
     bad_ledger = RewardLedger(
         id=uuid.uuid4(),
         space_id=sample_space.id,
-        member_id=sample_user.id,
+        member_profile_id=prof_id,
         points_delta=10,
         reason_code="INVALID_CODE",
         reason="Test",
@@ -410,21 +412,30 @@ def test_alembic_011_and_012_backfill_row_by_row_and_downgrade(tmp_path: Path):
 # ==============================================================================
 
 
-def test_preflight_identity_audit_detects_blocking_anomalies(db_session: Session, sample_space: Space, sample_user: User):
+def test_preflight_identity_audit_detects_blocking_anomalies(
+    db_session: Session, sample_space: Space, sample_user: SpaceMembership
+):
     clean = audit_legacy_identities(db_session)
     assert clean["has_blocking_anomalies"] is False
     assert clean["blocking_count"] == 0
 
-    # Add a legacy user with NULL subject_id
+    # Add an unlinked membership (no UserAccount) and a synthetic @prp.local UserAccount
     role = db_session.execute(select(Role).where(Role.space_id == sample_space.id)).scalars().first()
-    legacy_null = User(
+    unlinked_mem = SpaceMembership(
         id=uuid.uuid4(),
         space_id=sample_space.id,
+        user_account_id=None,
         role_id=role.id,
-        subject_id=None,
-        email="orphan@prp.local",
+        status="REVOKED",
     )
-    db_session.add(legacy_null)
+    synth_acct = UserAccount(
+        id=uuid.uuid4(),
+        identity_provider="proxy-default",
+        subject_id="sub-synth-audit",
+        email="orphan@prp.local",
+        status="ACTIVE",
+    )
+    db_session.add_all([unlinked_mem, synth_acct])
     db_session.commit()
 
     dirty = audit_legacy_identities(db_session)
@@ -439,10 +450,9 @@ def test_preflight_identity_audit_detects_blocking_anomalies(db_session: Session
 
 
 def test_suspended_account_rejected_and_reactivated(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    acct, _mem, _prof = ensure_identity_records_for_user(db_session, sample_user)
-    db_session.commit()
+    acct = sample_user.user_account
     assert acct is not None
 
     # Active -> 200
@@ -464,13 +474,12 @@ def test_suspended_account_rejected_and_reactivated(
 
 
 def test_revoked_membership_returns_404_and_hidden_from_spaces_list(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    _acct, mem, _prof = ensure_identity_records_for_user(db_session, sample_user)
-    mem.status = "REVOKED"
+    sample_user.status = "REVOKED"
     db_session.commit()
 
-    # Cannot access Space (404, no leak, never falls back to legacy User!)
+    # Cannot access Space (404, no leak!)
     res_space = client.get(f"/api/spaces/{sample_space.id}/people", headers=_proxy_headers(sample_user.subject_id))
     assert res_space.status_code == 404
 
@@ -499,11 +508,8 @@ def test_zero_membership_active_account_returns_empty_spaces_list(
 
 
 def test_create_space_and_bootstrap_auto_create_owner_profile_and_auth_me(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
-    ensure_identity_records_for_user(db_session, sample_user)
-    db_session.commit()
-
     # GET /api/auth/me exposes new Increment 1 fields cleanly
     me_res = client.get(
         f"/api/auth/me?space_id={sample_space.id}",
@@ -538,10 +544,18 @@ def test_create_space_and_bootstrap_auto_create_owner_profile_and_auth_me(
 
 
 def test_people_directory_works_when_tasks_disabled_and_never_leaks_email_or_subject(
-    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     assert "people" in CORE_PLATFORM_MODULES
-    _acct, mem, prof = ensure_identity_records_for_user(db_session, sample_user, display_name="Martin")
+    mem = sample_user
+    prof = db_session.execute(
+        select(MemberProfile).where(
+            MemberProfile.space_id == sample_space.id,
+            MemberProfile.membership_id == mem.id,
+        )
+    ).scalar_one()
+    prof.display_name = "Martin"
+    db_session.flush()
     # Add an ERASED profile linked to a revoked membership to test "Former member" null mapping
     viewer_role = Role(id=uuid.uuid4(), space_id=sample_space.id, name="VIEWER")
     db_session.add(viewer_role)

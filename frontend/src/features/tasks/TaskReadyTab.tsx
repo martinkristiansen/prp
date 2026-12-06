@@ -72,7 +72,7 @@ export const TaskReadyTab: React.FC<TaskReadyTabProps> = ({
   return (
     <>
       {instances.map((inst) => {
-        const isBounty = !inst.assigned_to;
+        const isBounty = !inst.assigned_profile_id && !inst.assigned_to;
         const dueText = formatDueText(inst.due_at);
         const stepCount = inst.knowledge_content?.steps?.length || 0;
         const pitfallCount = inst.knowledge_content?.pitfalls?.length || 0;

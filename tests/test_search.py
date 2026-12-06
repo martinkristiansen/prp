@@ -115,17 +115,19 @@ def test_search_items_space_isolation(client: FlaskClient, db_session: Session, 
     db_session.commit()
 
     # Create user in other space
-    from app.models import Role, User
+    from app.models import Role
+    from tests.helpers import create_test_member
     import os
     role_other = Role(id=uuid.uuid4(), space_id=space_other.id, name="OWNER")
-    user_other = User(
-        id=uuid.uuid4(),
+    db_session.add(role_other)
+    db_session.flush()
+    user_other = create_test_member(
+        db_session,
         space_id=space_other.id,
         role_id=role_other.id,
         subject_id="sub-other-search",
         email="other_search@example.com",
     )
-    db_session.add_all([role_other, user_other])
     db_session.commit()
 
     headers_other = {

@@ -8,7 +8,7 @@ from dateutil.rrule import rrulestr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.identity import MemberProfile, Role, User
+from app.models.identity import MemberProfile, SpaceMembership
 from app.models.inventory import Container, Item, ItemTemplate
 from app.models.tasks import TaskDefinition
 
@@ -82,10 +82,13 @@ def _validate_space_foreign_keys(
 
     if assignee_id is not None:
         member = session.execute(
-            select(User.id).where(User.id == assignee_id, User.space_id == space_id)
+            select(SpaceMembership.id).where(
+                SpaceMembership.id == assignee_id,
+                SpaceMembership.space_id == space_id,
+            )
         ).scalar_one_or_none()
         if not member:
-            raise TaskValidationError(f"User '{assignee_id}' not found in space '{space_id}'")
+            raise TaskValidationError(f"SpaceMembership '{assignee_id}' not found in space '{space_id}'")
 
     if resource_ids:
         existing_ids = set(
@@ -176,14 +179,6 @@ def resolve_assignee_profile_for_definition(
             if prof is not None and effective_profile_status(prof) == "ACTIVE":
                 return prof.membership_id, prof.id
             return None, None
-        if task_def.default_assignee_id is not None:
-            linked_pid = session.execute(
-                select(MemberProfile.id).where(
-                    MemberProfile.space_id == space_id,
-                    MemberProfile.membership_id == task_def.default_assignee_id,
-                )
-            ).scalar_one_or_none()
-            return task_def.default_assignee_id, linked_pid
         return None, None
 
     if mode == "ROUND_ROBIN":
@@ -197,47 +192,20 @@ def resolve_assignee_profile_for_definition(
                 .order_by(MemberProfile.id)
             ).scalars().all()
         )
-        if profiles:
-            eligible = [
-                p for p in profiles if p.eligible_for_rotation and effective_profile_status(p) == "ACTIVE"
-            ]
-            if not eligible:
-                return None, None
-            eligible_ids = [p.id for p in eligible]
-            last_pid = task_def.last_assigned_profile_id
-            if last_pid in eligible_ids:
-                next_idx = (eligible_ids.index(last_pid) + 1) % len(eligible_ids)
-            else:
-                next_idx = 0
-            chosen_prof = eligible[next_idx]
-            task_def.last_assigned_profile_id = chosen_prof.id
-            task_def.last_assigned_member_id = chosen_prof.membership_id
-            return chosen_prof.membership_id, chosen_prof.id
-
-        # Legacy fallback for unit tests that inserted User rows without MemberProfile
-        member_ids = list(
-            session.execute(
-                select(User.id)
-                .join(Role, (Role.id == User.role_id) & (Role.space_id == space_id))
-                .where(
-                    User.space_id == space_id,
-                    Role.name.in_(("OWNER", "MEMBER")),
-                )
-                .order_by(User.id)
-            ).scalars().all()
-        )
-        if not member_ids:
+        eligible = [
+            p for p in profiles if p.eligible_for_rotation and effective_profile_status(p) == "ACTIVE"
+        ]
+        if not eligible:
             return None, None
-
-        last_id = task_def.last_assigned_member_id
-        if last_id in member_ids:
-            next_idx = (member_ids.index(last_id) + 1) % len(member_ids)
+        eligible_ids = [p.id for p in eligible]
+        last_pid = task_def.last_assigned_profile_id
+        if last_pid in eligible_ids:
+            next_idx = (eligible_ids.index(last_pid) + 1) % len(eligible_ids)
         else:
             next_idx = 0
-
-        chosen = member_ids[next_idx]
-        task_def.last_assigned_member_id = chosen
-        return chosen, None
+        chosen_prof = eligible[next_idx]
+        task_def.last_assigned_profile_id = chosen_prof.id
+        return chosen_prof.membership_id, chosen_prof.id
 
     return None, None
 

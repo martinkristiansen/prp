@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.lifecycle_hooks import dispatch_profile_deactivated
-from app.models.identity import MemberProfile, Role, Space, SpaceMembership, User, UserAccount
+from app.models.identity import MemberProfile, Role, Space, SpaceMembership, UserAccount
 from app.schemas.events import (
     MemberProfileCreatedPayload,
     MemberProfileLinkedPayload,
@@ -206,26 +206,6 @@ def grant_space_membership(
         session.add(membership)
         session.flush()
 
-    # Maintain 1:1 legacy `users` shadow row so append-only Event.actor_id FK remains valid
-    shadow_user = session.execute(
-        select(User).where(User.id == membership.id)
-    ).scalar_one_or_none()
-    if shadow_user is None:
-        shadow_user = User(
-            id=membership.id,
-            space_id=space_id,
-            role_id=role.id,
-            subject_id=account.subject_id,
-            email=account.email or f"{account.subject_id}@prp.local",
-        )
-        session.add(shadow_user)
-    else:
-        shadow_user.role_id = role.id
-        shadow_user.subject_id = account.subject_id
-        if account.email:
-            shadow_user.email = account.email
-    session.flush()
-
     # Link specified passive profile or ensure default MemberProfile (OD-11, OD-18)
     linked_profile: MemberProfile | None = None
     if payload.link_profile_id is not None:
@@ -385,12 +365,6 @@ def change_membership_role(
 
     membership.role_id = target_role.id
     membership.updated_at = datetime.now(timezone.utc)
-
-    shadow_user = session.execute(
-        select(User).where(User.id == membership.id)
-    ).scalar_one_or_none()
-    if shadow_user is not None:
-        shadow_user.role_id = target_role.id
     session.flush()
 
     emit_event(

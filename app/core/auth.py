@@ -7,7 +7,7 @@ from flask import abort, g, jsonify, make_response, request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.identity import Role, SpaceMembership, User, UserAccount
+from app.models.identity import Role, SpaceMembership, UserAccount
 from app.services.identity_service import get_configured_identity_provider
 
 
@@ -39,14 +39,13 @@ def _enforce_account_status(account: UserAccount) -> None:
         abort(make_response(jsonify({"error": "Unauthorized: Account is not active"}), 401))
 
 
-def _resolve_user_for_account(
+def _resolve_membership_for_account(
     session: Session,
     account: UserAccount,
     space_id: uuid.UUID | None = None,
-) -> User | None:
+) -> SpaceMembership | None:
     """
-    Resolves an ACTIVE `SpaceMembership` for `account` (preferring `space_id` if provided)
-    and returns the corresponding `User` row (sharing `id == membership.id` until 013/014).
+    Resolves an ACTIVE `SpaceMembership` for `account` (preferring `space_id` if provided).
     Returns None if the account has no ACTIVE memberships.
     """
     _enforce_account_status(account)
@@ -61,12 +60,9 @@ def _resolve_user_for_account(
     if membership is None:
         return None
 
-    user = session.execute(select(User).where(User.id == membership.id)).scalar_one_or_none()
-    if user is not None:
-        g.current_account = account
-        g.current_membership = membership
-        return user
-    return None
+    g.current_account = account
+    g.current_membership = membership
+    return membership
 
 
 def _resolve_by_subject(
@@ -74,11 +70,9 @@ def _resolve_by_subject(
     provider: str,
     subject_str: str,
     space_id: uuid.UUID | None = None,
-) -> tuple[UserAccount | None, User | None]:
+) -> tuple[UserAccount | None, SpaceMembership | None]:
     """
     Primary Identity Foundations lookup: `(identity_provider, subject_id)` on `user_accounts`.
-    Falls back to legacy `users.subject_id` ONLY when no `UserAccount` exists for that subject
-    (and never overrides a REVOKED `SpaceMembership`).
     """
     account = session.execute(
         select(UserAccount).where(
@@ -90,31 +84,8 @@ def _resolve_by_subject(
     if account is not None:
         _enforce_account_status(account)
         g.current_account = account
-        user = _resolve_user_for_account(session, account, space_id=space_id)
-        return account, user
-
-    # Transitional fallback for legacy test fixtures that only inserted `users` rows
-    stmt = select(User).where(User.subject_id == subject_str)
-    if space_id is not None:
-        stmt = stmt.order_by((User.space_id == space_id).desc())
-    user = session.execute(stmt).scalars().first()
-    if user is not None:
-        # Guard: if a SpaceMembership row exists for this user.id and is REVOKED, do not authenticate it
-        existing_mem = session.execute(
-            select(SpaceMembership).where(SpaceMembership.id == user.id)
-        ).scalar_one_or_none()
-        if existing_mem is not None:
-            if existing_mem.user_account_id is not None:
-                acct = session.execute(
-                    select(UserAccount).where(UserAccount.id == existing_mem.user_account_id)
-                ).scalar_one_or_none()
-                if acct is not None:
-                    _enforce_account_status(acct)
-                    g.current_account = acct
-            if existing_mem.status != "ACTIVE":
-                return getattr(g, "current_account", None), None
-            g.current_membership = existing_mem
-        return getattr(g, "current_account", None), user
+        membership = _resolve_membership_for_account(session, account, space_id=space_id)
+        return account, membership
 
     return None, None
 
@@ -123,60 +94,43 @@ def _resolve_by_uuid(
     session: Session,
     target_uuid: uuid.UUID,
     space_id: uuid.UUID | None = None,
-) -> tuple[UserAccount | None, User | None]:
+) -> tuple[UserAccount | None, SpaceMembership | None]:
     """
-    Resolves a UUID sent in Remote-User/Remote-Subject against `space_memberships.id` / `users.id`.
+    Resolves a UUID sent in Remote-User/Remote-Subject against `space_memberships.id`.
     """
     membership = session.execute(
         select(SpaceMembership).where(SpaceMembership.id == target_uuid)
     ).scalar_one_or_none()
 
-    if membership is not None:
-        account = None
-        if membership.user_account_id is not None:
-            account = session.execute(
-                select(UserAccount).where(UserAccount.id == membership.user_account_id)
-            ).scalar_one_or_none()
-            if account is not None:
-                _enforce_account_status(account)
-                g.current_account = account
+    if membership is None:
+        return None, None
 
-        # If caller asked for a different space, check if this account has an ACTIVE membership there
-        if space_id is not None and membership.space_id != space_id and account is not None:
-            target_mem = session.execute(
-                select(SpaceMembership).where(
-                    SpaceMembership.space_id == space_id,
-                    SpaceMembership.user_account_id == account.id,
-                    SpaceMembership.status == "ACTIVE",
-                )
-            ).scalar_one_or_none()
-            if target_mem is not None:
-                membership = target_mem
+    account = None
+    if membership.user_account_id is not None:
+        account = session.execute(
+            select(UserAccount).where(UserAccount.id == membership.user_account_id)
+        ).scalar_one_or_none()
+        if account is not None:
+            _enforce_account_status(account)
+            g.current_account = account
 
-        if membership.status != "ACTIVE":
-            return account, None
+    # If caller asked for a different space, check if this account has an ACTIVE membership there
+    if space_id is not None and membership.space_id != space_id and account is not None:
+        target_mem = session.execute(
+            select(SpaceMembership).where(
+                SpaceMembership.space_id == space_id,
+                SpaceMembership.user_account_id == account.id,
+                SpaceMembership.status == "ACTIVE",
+            )
+        ).scalar_one_or_none()
+        if target_mem is not None:
+            membership = target_mem
 
-        user = session.execute(select(User).where(User.id == membership.id)).scalar_one_or_none()
-        if user is not None:
-            g.current_membership = membership
-            return account, user
+    if membership.status != "ACTIVE":
         return account, None
 
-    # Transitional fallback for legacy test fixtures without SpaceMembership
-    stmt = select(User).where(User.id == target_uuid)
-    if space_id is not None:
-        stmt = stmt.order_by((User.space_id == space_id).desc())
-    user = session.execute(stmt).scalars().first()
-    if user is not None:
-        if space_id is not None and user.space_id != space_id and user.subject_id:
-            member_in_target = session.execute(
-                select(User).where(User.space_id == space_id, User.subject_id == user.subject_id)
-            ).scalar_one_or_none()
-            if member_in_target:
-                return None, member_in_target
-        return None, user
-
-    return None, None
+    g.current_membership = membership
+    return account, membership
 
 
 def get_current_account(session: Session) -> UserAccount | None:
@@ -230,11 +184,61 @@ def get_current_account(session: Session) -> UserAccount | None:
     return acct
 
 
-def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> User:
+def _find_dev_fallback_membership(
+    session: Session,
+    space_id: uuid.UUID | None = None,
+) -> SpaceMembership | None:
+    def _in_space(sid: uuid.UUID) -> SpaceMembership | None:
+        dev_mem = session.execute(
+            select(SpaceMembership)
+            .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+            .where(
+                SpaceMembership.space_id == sid,
+                SpaceMembership.status == "ACTIVE",
+                UserAccount.subject_id == "dev-owner",
+            )
+        ).scalars().first()
+        if dev_mem is not None:
+            return dev_mem
+        return session.execute(
+            select(SpaceMembership)
+            .join(Role, (Role.id == SpaceMembership.role_id) & (Role.space_id == SpaceMembership.space_id))
+            .where(
+                SpaceMembership.space_id == sid,
+                SpaceMembership.status == "ACTIVE",
+                Role.name == "OWNER",
+            )
+        ).scalars().first()
+
+    if space_id is not None:
+        return _in_space(space_id)
+
+    default_sid_str = os.getenv("DEFAULT_SPACE_ID", "11111111-1111-1111-1111-111111111111")
+    try:
+        default_sid = uuid.UUID(default_sid_str)
+    except ValueError:
+        default_sid = None
+
+    if default_sid is not None:
+        found = _in_space(default_sid)
+        if found is not None:
+            return found
+
+    return session.execute(
+        select(SpaceMembership)
+        .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+        .where(
+            SpaceMembership.status == "ACTIVE",
+            UserAccount.subject_id == "dev-owner",
+        )
+    ).scalars().first()
+
+
+def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> SpaceMembership:
     """
-    Resolves the authenticated actor across PRP using the Increment 1 trusted identity provider contract (`D1`, `OD-14`).
+    Resolves the authenticated `SpaceMembership` actor using the trusted identity provider contract (`D1`, `OD-14`).
     - Rejects SUSPENDED UserAccounts with 403 across all Spaces.
-    - Rejects REVOKED SpaceMemberships without falling back to legacy `users`.
+    - Rejects REVOKED SpaceMemberships without fallback.
     - Fails closed on missing, invalid, or forged identity claims.
     """
     auth_mode, is_production = _resolve_auth_mode()
@@ -250,70 +254,38 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
         remote_user = request.headers.get("Remote-User")
         if remote_user:
             remote_user_str = remote_user.strip()
-            # 1. Try UUID lookup (SpaceMembership / User)
+            # 1. Try UUID lookup (SpaceMembership.id)
             try:
                 target_uuid = uuid.UUID(remote_user_str)
-                _acct, user = _resolve_by_uuid(session, target_uuid, space_id=space_id)
-                if user is not None:
-                    return user
+                _acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id)
+                if mem is not None:
+                    return mem
             except ValueError:
                 pass
 
             # 2. Try (identity_provider, subject_id) lookup
-            _acct, user = _resolve_by_subject(session, provider, remote_user_str, space_id=space_id)
-            if user is not None:
-                return user
+            _acct, mem = _resolve_by_subject(session, provider, remote_user_str, space_id=space_id)
+            if mem is not None:
+                return mem
 
             # 3. Try email lookup (dev mode only)
-            stmt = select(User).where(User.email == remote_user_str)
-            if space_id is not None:
-                stmt = stmt.order_by((User.space_id == space_id).desc())
-            user = session.execute(stmt).scalars().first()
-            if user:
-                return user
+            acct_by_email = session.execute(
+                select(UserAccount).where(UserAccount.email == remote_user_str)
+            ).scalars().first()
+            if acct_by_email is not None:
+                mem = _resolve_membership_for_account(session, acct_by_email, space_id=space_id)
+                if mem is not None:
+                    return mem
 
             abort(make_response(jsonify({"error": f"Unauthorized: User '{remote_user_str}' not found"}), 401))
 
         # Default fallback in dev mode when browser client sends no identity header
-        if space_id is not None:
-            dev_user = session.execute(
-                select(User).where(User.space_id == space_id, User.subject_id == "dev-owner")
-            ).scalar_one_or_none()
-            if not dev_user:
-                dev_user = session.execute(
-                    select(User).where(User.space_id == space_id, User.email == "dev@prp.local")
-                ).scalar_one_or_none()
-            if not dev_user:
-                dev_user = session.execute(
-                    select(User).join(Role).where(User.space_id == space_id, Role.name == "OWNER")
-                ).scalars().first()
-            if dev_user:
-                return dev_user
-        else:
-            default_sid_str = os.getenv("DEFAULT_SPACE_ID", "11111111-1111-1111-1111-111111111111")
-            try:
-                default_sid = uuid.UUID(default_sid_str)
-            except ValueError:
-                default_sid = None
-            dev_user = None
-            if default_sid is not None:
-                dev_user = (
-                    session.execute(
-                        select(User).where(User.space_id == default_sid, User.subject_id == "dev-owner")
-                    ).scalar_one_or_none()
-                    or session.execute(
-                        select(User).where(User.space_id == default_sid, User.email == "dev@prp.local")
-                    ).scalar_one_or_none()
-                    or session.execute(
-                        select(User).join(Role).where(User.space_id == default_sid, Role.name == "OWNER")
-                    ).scalars().first()
-                )
-            if not dev_user:
-                dev_user = session.execute(
-                    select(User).where(User.subject_id == "dev-owner")
-                ).scalars().first()
-            if dev_user:
-                return dev_user
+        dev_mem = _find_dev_fallback_membership(session, space_id=space_id)
+        if dev_mem is not None:
+            if dev_mem.user_account is not None:
+                g.current_account = dev_mem.user_account
+            g.current_membership = dev_mem
+            return dev_mem
 
         abort(make_response(jsonify({"error": "Unauthorized: No development user found for space"}), 401))
 
@@ -336,49 +308,50 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
     # Case A: An explicit stable subject was provided via Remote-Subject
     if remote_subject:
         subj_str = remote_subject.strip()
-        acct, user = _resolve_by_subject(session, provider, subj_str, space_id=space_id)
+        acct, mem = _resolve_by_subject(session, provider, subj_str, space_id=space_id)
 
-        if user is None and acct is None:
+        if mem is None and acct is None:
             try:
                 target_uuid = uuid.UUID(subj_str)
-                acct, user = _resolve_by_uuid(session, target_uuid, space_id=space_id)
+                acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id)
             except ValueError:
                 pass
 
-        if user is None:
+        if mem is None:
             if acct is not None and space_id is not None:
-                # Valid ACTIVE account, but no ACTIVE membership in this (or any) Space -> 404 (no Space leak)
                 abort(make_response(jsonify({"error": "Space not found"}), 404))
             abort(make_response(jsonify({
                 "error": "Unauthorized: User not recognized (Subject identifier not recognized). "
                          "Silent fallback to email is strictly forbidden."
             }), 401))
 
-        return user
+        return mem
 
     # Case B: Remote-User is provided (without explicit Remote-Subject)
     if remote_user:
         remote_user_str = remote_user.strip()
 
-        acct, user = _resolve_by_subject(session, provider, remote_user_str, space_id=space_id)
+        acct, mem = _resolve_by_subject(session, provider, remote_user_str, space_id=space_id)
 
-        if user is None and acct is None:
+        if mem is None and acct is None:
             try:
                 target_uuid = uuid.UUID(remote_user_str)
-                acct, user = _resolve_by_uuid(session, target_uuid, space_id=space_id)
+                acct, mem = _resolve_by_uuid(session, target_uuid, space_id=space_id)
             except ValueError:
                 pass
 
         # Backward-compatible email lookup (strictly non-production only)
-        if user is None and acct is None and "@" in remote_user_str:
+        if mem is None and acct is None and "@" in remote_user_str:
             allow_legacy_email = (not is_production) and os.getenv("PRP_ALLOW_LEGACY_EMAIL_AUTH", "1").lower() in ("1", "true", "yes")
             if allow_legacy_email:
-                stmt = select(User).where(User.email == remote_user_str)
-                if space_id is not None:
-                    stmt = stmt.order_by((User.space_id == space_id).desc())
-                user = session.execute(stmt).scalars().first()
+                acct_by_email = session.execute(
+                    select(UserAccount).where(UserAccount.email == remote_user_str)
+                ).scalars().first()
+                if acct_by_email is not None:
+                    acct = acct_by_email
+                    mem = _resolve_membership_for_account(session, acct_by_email, space_id=space_id)
 
-        if user is None:
+        if mem is None:
             if acct is not None and space_id is not None:
                 abort(make_response(jsonify({"error": "Space not found"}), 404))
             abort(make_response(jsonify({
@@ -386,15 +359,14 @@ def get_current_actor(session: Session, space_id: uuid.UUID | None = None) -> Us
                          "Silent fallback to email is strictly forbidden."
             }), 401))
 
-        return user
+        return mem
 
     abort(make_response(jsonify({"error": "Unauthorized: Missing identity claim from proxy"}), 401))
 
 
 def get_actor_id(session: Session | None = None, space_id: uuid.UUID | None = None) -> uuid.UUID:
     """
-    Retrieves the verified actor ID for the current request context.
-    Guaranteed to correspond to a valid authenticated User / SpaceMembership row in the database.
+    Retrieves the verified actor `SpaceMembership.id` for the current request context.
     """
     if hasattr(g, "current_user") and g.current_user is not None:
         return g.current_user.id
@@ -403,5 +375,5 @@ def get_actor_id(session: Session | None = None, space_id: uuid.UUID | None = No
         from app.database import get_db_session
         session = get_db_session()
 
-    user = get_current_actor(session, space_id)
-    return user.id
+    membership = get_current_actor(session, space_id)
+    return membership.id

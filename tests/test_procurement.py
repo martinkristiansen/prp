@@ -19,8 +19,9 @@ from app.models import (
     TaskDefinition,
     TaskInstance,
     TaskResourceRequirement,
-    User,
+    SpaceMembership,
 )
+from tests.helpers import create_test_member
 from app.schemas import ItemCreate, ItemUpdate
 from app.services.inventory_service import (
     create_item as svc_create_item,
@@ -59,7 +60,7 @@ def test_unit_service_conversions_and_incompatible_fallbacks():
 def test_inventory_service_decimal_precision_and_unit_receive(
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
 ):
     fridge = Container(
         id=uuid.uuid4(),
@@ -144,7 +145,7 @@ def test_procurement_crud_space_isolation_and_rbac(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     # Create a second space & a VIEWER in sample_space
@@ -153,14 +154,13 @@ def test_procurement_crud_space_isolation_and_rbac(
     db_session.add_all([other_space, viewer_role])
     db_session.flush()
 
-    viewer = User(
-        id=uuid.uuid4(),
+    viewer = create_test_member(
+        db_session,
         space_id=sample_space.id,
         role_id=viewer_role.id,
         subject_id="sub-viewer",
         email="viewer@example.com",
     )
-    db_session.add(viewer)
     db_session.commit()
 
     # 1. Quick Capture (1-field POST)
@@ -217,7 +217,7 @@ def test_task_completion_and_low_stock_restock_suggestions_deduped(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     laundry = Container(
@@ -321,7 +321,7 @@ def test_complete_shopping_trip_atomic_receive_and_pending_receive(
     client: FlaskClient,
     db_session: Session,
     sample_space: Space,
-    sample_user: User,
+    sample_user: SpaceMembership,
     auth_headers: dict[str, str],
 ):
     kitchen = Container(

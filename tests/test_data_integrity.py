@@ -8,7 +8,7 @@ from sqlalchemy import select, update, delete, text
 from sqlalchemy.orm import Session
 from flask.testing import FlaskClient
 
-from app.models import Space, Role, User, Container, Item, Event, VALID_ITEM_STATUSES
+from app.models import Space, Role, SpaceMembership, Container, Item, Event, VALID_ITEM_STATUSES
 from app.services.event_service import emit_event, sanitize_payload
 
 
@@ -17,7 +17,7 @@ from app.services.event_service import emit_event, sanitize_payload
 # ===========================================================================
 
 def test_invariant_1_container_mutations_emit_events_atomically(
-    client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: SpaceMembership
 ):
     """Every successful container mutation produces an event in the same transaction."""
     # 1. Create container -> CONTAINER_CREATED
@@ -58,7 +58,7 @@ def test_invariant_1_container_mutations_emit_events_atomically(
 
 
 def test_invariant_1_item_mutations_emit_events_atomically(
-    client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: SpaceMembership
 ):
     """Every successful item mutation produces an event in the same transaction."""
     # Setup container
@@ -173,7 +173,7 @@ def test_invariant_2_constraint_violation_rolls_back_cleanly(
 # ===========================================================================
 
 def test_invariant_3_events_are_append_only_sql_and_orm(
-    db_session: Session, sample_space: Space, sample_user: User
+    db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     """Direct UPDATE and DELETE on events table are strictly blocked at database and ORM level."""
     event = Event(
@@ -288,7 +288,7 @@ def test_invariant_4_cross_space_item_move_rejected(
 
 
 def test_invariant_4_event_actor_must_belong_to_event_space(
-    db_session: Session, sample_space: Space, sample_user: User
+    db_session: Session, sample_space: Space, sample_user: SpaceMembership
 ):
     """emit_event rejects any actor that does not belong to the target space."""
     other_space = Space(id=uuid.uuid4(), name="Foreign Space 2")
@@ -442,7 +442,7 @@ def test_invariant_6_identifier_and_metadata_sanitization(
 # ===========================================================================
 
 def test_invariant_7_concurrent_container_code_creation_conflict(
-    sample_space: Space, sample_user: User
+    sample_space: Space, sample_user: SpaceMembership
 ):
     """
     Concurrent requests creating a container with the same code in the same space
@@ -511,7 +511,7 @@ def test_invariant_7_role_name_unique_per_space(db_session: Session, sample_spac
 # ===========================================================================
 
 def test_event_history_api_authenticated_and_paginated(
-    client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: User
+    client: FlaskClient, db_session: Session, sample_space: Space, auth_headers: dict, sample_user: SpaceMembership
 ):
     """Activity view: GET /api/spaces/<space_id>/events is paginated, filtered, and read-only."""
     # 1. Seed 12 events

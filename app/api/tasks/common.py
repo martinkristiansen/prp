@@ -10,7 +10,7 @@ from flask import Blueprint, request
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models.identity import MemberProfile, User
+from app.models.identity import MemberProfile
 from app.models.inventory import Container, Item, ItemTemplate
 from app.models.tasks import (
     TaskDefinition,
@@ -265,7 +265,7 @@ def _load_space_lookup_maps(
     dict[uuid.UUID, TaskDefinition],
     dict[uuid.UUID, Item],
     dict[uuid.UUID, Container],
-    dict[uuid.UUID, User],
+    dict[uuid.UUID, MemberProfile],
 ]:
     all_defs = (
         session.execute(
@@ -289,15 +289,17 @@ def _load_space_lookup_maps(
         c.id: c
         for c in session.execute(select(Container).where(Container.space_id == space_id)).scalars().all()
     }
-    users_by_id = (
+    profiles_by_id = (
         {
-            u.id: u
-            for u in session.execute(select(User).where(User.space_id == space_id)).scalars().all()
+            p.id: p
+            for p in session.execute(
+                select(MemberProfile).where(MemberProfile.space_id == space_id)
+            ).scalars().all()
         }
         if include_users
         else {}
     )
-    return defs_by_id, items_by_id, containers_by_id, users_by_id
+    return defs_by_id, items_by_id, containers_by_id, profiles_by_id
 
 
 def _serialize_definition(
@@ -331,6 +333,24 @@ def _serialize_definition(
     low_stock_count = sum(1 for r in reqs_out if r["is_low_stock"])
 
     base_out = TaskDefinitionOut.model_validate(task_def).model_dump(mode="json")
+    if task_def.default_assignee_profile_id is not None:
+        prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.id == task_def.default_assignee_profile_id,
+                MemberProfile.space_id == space_id,
+            )
+        ).scalar_one_or_none()
+        base_out["default_assignee_id"] = str(prof.membership_id) if (prof and prof.membership_id) else None
+    if task_def.last_assigned_profile_id is not None:
+        last_prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.id == task_def.last_assigned_profile_id,
+                MemberProfile.space_id == space_id,
+            )
+        ).scalar_one_or_none()
+        base_out["last_assigned_member_id"] = (
+            str(last_prof.membership_id) if (last_prof and last_prof.membership_id) else None
+        )
     base_out["asset_name"] = asset.name if asset else None
     base_out["asset_container_id"] = str(asset_container_id) if asset_container_id else None
     base_out["container_name"] = container.name if container else None
@@ -352,22 +372,29 @@ def _serialize_instance(
     defs_by_id: dict[uuid.UUID, TaskDefinition] | None = None,
     items_by_id: dict[uuid.UUID, Item] | None = None,
     containers_by_id: dict[uuid.UUID, Container] | None = None,
-    users_by_id: dict[uuid.UUID, User] | None = None,
+    users_by_id: dict[uuid.UUID, MemberProfile] | None = None,
     parent_titles_by_id: dict[uuid.UUID, str] | None = None,
 ) -> dict[str, Any]:
     if defs_by_id is None or items_by_id is None or containers_by_id is None or users_by_id is None:
-        loaded_defs, loaded_items, loaded_containers, loaded_users = _load_space_lookup_maps(
+        loaded_defs, loaded_items, loaded_containers, loaded_profiles = _load_space_lookup_maps(
             session, space_id, include_users=(users_by_id is None)
         )
         defs_by_id = defs_by_id if defs_by_id is not None else loaded_defs
         items_by_id = items_by_id if items_by_id is not None else loaded_items
         containers_by_id = containers_by_id if containers_by_id is not None else loaded_containers
-        users_by_id = users_by_id if users_by_id is not None else loaded_users
+        users_by_id = users_by_id if users_by_id is not None else loaded_profiles
 
     task_def = defs_by_id.get(inst.task_def_id) or inst.task_definition
     asset = items_by_id.get(task_def.asset_id) if task_def and task_def.asset_id else None
     container = containers_by_id.get(task_def.container_id) if task_def and task_def.container_id else None
-    assignee = users_by_id.get(inst.assigned_to) if inst.assigned_to else None
+    prof = users_by_id.get(inst.assigned_profile_id) if inst.assigned_profile_id else None
+    if prof is None and inst.assigned_profile_id is not None:
+        prof = session.execute(
+            select(MemberProfile).where(
+                MemberProfile.id == inst.assigned_profile_id,
+                MemberProfile.space_id == space_id,
+            )
+        ).scalar_one_or_none()
 
     parent_title: str | None = None
     if inst.parent_instance_id:
@@ -393,27 +420,11 @@ def _serialize_instance(
     )
 
     out = TaskInstanceOut.model_validate(inst).model_dump(mode="json")
-    out["assigned_to_email"] = assignee.email if assignee else None
-    assigned_display_name: str | None = None
-    if inst.assigned_profile_id is not None:
-        prof = session.execute(
-            select(MemberProfile).where(
-                MemberProfile.id == inst.assigned_profile_id,
-                MemberProfile.space_id == space_id,
-            )
-        ).scalar_one_or_none()
-        if prof is not None and prof.status != "ERASED":
-            assigned_display_name = prof.display_name
-    elif inst.assigned_to is not None:
-        prof = session.execute(
-            select(MemberProfile).where(
-                MemberProfile.membership_id == inst.assigned_to,
-                MemberProfile.space_id == space_id,
-            )
-        ).scalar_one_or_none()
-        if prof is not None and prof.status != "ERASED":
-            assigned_display_name = prof.display_name
-    out["assigned_display_name"] = assigned_display_name
+    out["assigned_to"] = str(prof.membership_id) if (prof and prof.membership_id) else None
+    out["assigned_to_email"] = None
+    out["assigned_display_name"] = (
+        prof.display_name if (prof is not None and prof.status != "ERASED") else None
+    )
     out["parent_task_title"] = parent_title
     out["is_chained_deadline_bonus_eligible"] = bonus_eligible
 

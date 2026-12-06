@@ -129,7 +129,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
       setCustomPoints(definition.base_points !== formulaPts ? String(definition.base_points) : '');
       setKnowledgeStatus(definition.knowledge_status || 'DRAFT');
       setAssignmentMode(definition.default_assignment_mode || 'BOUNTY_POOL');
-      setDefaultAssigneeId(definition.default_assignee_id || '');
+      setDefaultAssigneeId(definition.default_assignee_profile_id || definition.default_assignee_id || '');
       setSteps([...(definition.knowledge_content?.steps || [])]);
       setPitfalls([...(definition.knowledge_content?.pitfalls || [])]);
       setEquipmentNotes([...(definition.knowledge_content?.equipment_notes || [])]);
@@ -373,7 +373,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
         equipment_notes: finalEquipment,
       },
       default_assignment_mode: assignmentMode,
-      default_assignee_id: assignmentMode === 'DIRECT' && defaultAssigneeId ? defaultAssigneeId : null,
+      default_assignee_profile_id: assignmentMode === 'DIRECT' && defaultAssigneeId ? defaultAssigneeId : null,
       container_id: containerId || null,
       asset_id: assetId || null,
       recurrence_rule: recurrencePayload,
@@ -626,7 +626,7 @@ export const TaskDefinitionModal: React.FC<TaskDefinitionModalProps> = ({
                   >
                     <option value="">Velg medlem...</option>
                     {members.map((m) => {
-                      const val = m.member_id || m.profile_id || '';
+                      const val = m.profile_id || m.member_id || '';
                       return (
                         <option key={val || m.display_name} value={val}>
                           {(m.member_id && actorDisplayNames?.[m.member_id]) || m.display_name}

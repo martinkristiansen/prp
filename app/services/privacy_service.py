@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.lifecycle_hooks import dispatch_profile_deactivated, dispatch_profile_erased
-from app.models.identity import MemberProfile, Role, Space, SpaceMembership, User, UserAccount
+from app.models.identity import MemberProfile, Role, Space, SpaceMembership, UserAccount
 from app.models.tasks import RewardLedger, TaskInstance
 from app.schemas.events import (
     MemberProfileErasedPayload,
@@ -112,21 +112,21 @@ def export_member_profile_data(
                 "revoked_at": mem.revoked_at.isoformat() if mem.revoked_at else None,
             }
 
-    task_conds = [TaskInstance.assigned_profile_id == profile.id]
-    if profile.membership_id is not None:
-        task_conds.append(TaskInstance.assigned_to == profile.membership_id)
     tasks = session.execute(
         select(TaskInstance)
-        .where(TaskInstance.space_id == space_id, or_(*task_conds))
+        .where(
+            TaskInstance.space_id == space_id,
+            TaskInstance.assigned_profile_id == profile.id,
+        )
         .order_by(TaskInstance.created_at.desc())
     ).scalars().all()
 
-    ledger_conds = [RewardLedger.member_profile_id == profile.id]
-    if profile.membership_id is not None:
-        ledger_conds.append(RewardLedger.member_id == profile.membership_id)
     ledger_rows = session.execute(
         select(RewardLedger)
-        .where(RewardLedger.space_id == space_id, or_(*ledger_conds))
+        .where(
+            RewardLedger.space_id == space_id,
+            RewardLedger.member_profile_id == profile.id,
+        )
         .order_by(RewardLedger.created_at.desc())
     ).scalars().all()
 
@@ -291,13 +291,6 @@ def delete_user_account(
 
         mem.user_account_id = None
         mem.updated_at = now_utc
-
-        shadow_user = session.execute(
-            select(User).where(User.id == mem.id)
-        ).scalar_one_or_none()
-        if shadow_user is not None:
-            shadow_user.subject_id = None
-            shadow_user.email = f"erased-{mem.id}@erased.invalid"
 
     account.status = "ERASED"
     account.subject_id = None

@@ -45,7 +45,10 @@ class Recipe(SpaceScopedMixin, TimestampMixin, Base):
     times_cooked: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_cooked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("space_memberships.id", name="fk_recipes_created_by_membership", ondelete="RESTRICT"),
+        nullable=True,
+    )
 
     ingredients: Mapped[list["RecipeIngredient"]] = relationship(
         "RecipeIngredient",
@@ -171,7 +174,10 @@ class MealPlanEntry(SpaceScopedMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PLANNED")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     cooked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("space_memberships.id", name="fk_meal_plan_created_by_membership", ondelete="RESTRICT"),
+        nullable=True,
+    )
 
     recipe: Mapped["Recipe | None"] = relationship("Recipe", foreign_keys=[recipe_id])
 

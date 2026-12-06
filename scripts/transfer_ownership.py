@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.models import Space, Role, User
+from app.models import Space, Role, SpaceMembership, UserAccount
 from app.database import transfer_space_ownership
 
 
@@ -115,12 +115,25 @@ def main():
                 sys.exit(1)
 
             current_owner = session.execute(
-                select(User).where(User.space_id == space.id, User.role_id == owner_role.id, User.subject_id == curr_sub)
+                select(SpaceMembership)
+                .join(UserAccount, SpaceMembership.user_account_id == UserAccount.id)
+                .where(
+                    SpaceMembership.space_id == space.id,
+                    SpaceMembership.role_id == owner_role.id,
+                    SpaceMembership.status == "ACTIVE",
+                    UserAccount.subject_id == curr_sub,
+                )
             ).scalar_one_or_none()
 
             if not current_owner:
-                existing_owners = session.execute(select(User).where(User.space_id == space.id, User.role_id == owner_role.id)).scalars().all()
-                owner_subs = [u.subject_id for u in existing_owners]
+                existing_owners = session.execute(
+                    select(SpaceMembership).where(
+                        SpaceMembership.space_id == space.id,
+                        SpaceMembership.role_id == owner_role.id,
+                        SpaceMembership.status == "ACTIVE",
+                    )
+                ).scalars().all()
+                owner_subs = [m.subject_id for m in existing_owners]
                 print(
                     f"[PRP Ownership Security Error] Current owner verification failed. "
                     f"Active owner(s): {owner_subs}, provided: '{curr_sub}'",
