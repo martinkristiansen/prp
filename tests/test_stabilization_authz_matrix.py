@@ -319,6 +319,7 @@ def test_bug006_and_disc001_last_owner_ignores_suspended_and_blocks_invalid_prom
     # enforce_last_owner=True blocks suspending sole effective owner
     with pytest.raises(RuntimeError, match="sole active OWNER"):
         set_user_account_status(db_session, sample_user.user_account_id, "SUSPENDED", enforce_last_owner=True)
+    db_session.rollback()
 
     # DISC-001: Cannot grant membership to SUSPENDED account or promote GUEST to OWNER
     grant_susp = client.post(

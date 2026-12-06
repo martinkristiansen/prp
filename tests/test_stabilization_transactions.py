@@ -227,6 +227,7 @@ def test_disc005_incompatible_units_rejected_and_small_conversion_no_falsy_fallb
             added_quantity=Decimal("500.00"),
             added_unit="ml",
         )
+    db_session.rollback()
 
     # shop_missing converting 4 g against existing kg procurement item -> 0.01 kg (NOT 4.00 kg!)
     existing_proc = ProcurementItem(
