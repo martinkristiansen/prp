@@ -9,16 +9,20 @@ from sqlalchemy import select
 from app.core.authorization import authorize_space_access
 from app.database import get_db_session
 from app.models.identity import MemberProfile
+from app.schemas.memberships import MemberProfileLinkInput
 from app.schemas.people import MemberProfileCreateInput, MemberProfileUpdateInput
 from app.services.people_service import (
+    PeopleConflictError,
     PeopleNotFoundError,
     PeoplePermissionError,
     PeopleValidationError,
     archive_member_profile,
     create_member_profile,
+    link_member_profile,
     list_space_people,
     restore_member_profile,
     serialize_member_profile,
+    unlink_member_profile,
     update_member_profile,
 )
 from app.services.privacy_service import erase_member_profile, export_member_profile_data
@@ -200,3 +204,58 @@ def export_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
 
     data = export_member_profile_data(session, space_id, profile_id)
     return jsonify(data), 200
+
+
+@people_bp.route("/api/spaces/<uuid:space_id>/people/<uuid:profile_id>/link", methods=["POST"])
+def link_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
+    """OWNER-only verified linking of a passive MemberProfile to an active SpaceMembership (`PPL-040`, `OD-18`)."""
+    session = get_db_session()
+    user, _ = authorize_space_access(session, space_id, required_capability="space:admin")
+
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({"error": "Invalid or missing JSON payload"}), 400
+    try:
+        payload = MemberProfileLinkInput.model_validate(data)
+    except ValidationError as exc:
+        return jsonify({"error": "Validation failed", "details": json.loads(exc.json())}), 422
+
+    try:
+        profile = link_member_profile(session, space_id, user.id, profile_id, payload.membership_id)
+        out = serialize_member_profile(session, profile)
+        session.commit()
+        return jsonify(out.model_dump(mode="json")), 200
+    except PeopleNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except PeopleConflictError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 409
+    except PeopleValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise
+
+
+@people_bp.route("/api/spaces/<uuid:space_id>/people/<uuid:profile_id>/unlink", methods=["POST"])
+def unlink_space_person(space_id: uuid.UUID, profile_id: uuid.UUID):
+    """OWNER-only unlinking of a MemberProfile from its SpaceMembership (`PPL-045`, `OD-18`)."""
+    session = get_db_session()
+    user, _ = authorize_space_access(session, space_id, required_capability="space:admin")
+
+    try:
+        profile = unlink_member_profile(session, space_id, user.id, profile_id)
+        out = serialize_member_profile(session, profile)
+        session.commit()
+        return jsonify(out.model_dump(mode="json")), 200
+    except PeopleNotFoundError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 404
+    except PeopleValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        session.rollback()
+        raise

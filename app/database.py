@@ -73,6 +73,26 @@ def bootstrap_production_database(
                 BEFORE TRUNCATE ON events
                 FOR EACH STATEMENT EXECUTE FUNCTION prevent_event_modification();
             """))
+            conn.execute(text("""
+                CREATE OR REPLACE FUNCTION prevent_reward_ledger_modification()
+                RETURNS TRIGGER AS $$
+                BEGIN
+                    RAISE EXCEPTION 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.';
+                END;
+                $$ LANGUAGE plpgsql;
+            """))
+            conn.execute(text("""
+                DROP TRIGGER IF EXISTS prevent_reward_ledger_update_delete ON reward_ledger;
+                CREATE TRIGGER prevent_reward_ledger_update_delete
+                BEFORE UPDATE OR DELETE ON reward_ledger
+                FOR EACH ROW EXECUTE FUNCTION prevent_reward_ledger_modification();
+            """))
+            conn.execute(text("""
+                DROP TRIGGER IF EXISTS prevent_reward_ledger_truncate ON reward_ledger;
+                CREATE TRIGGER prevent_reward_ledger_truncate
+                BEFORE TRUNCATE ON reward_ledger
+                FOR EACH STATEMENT EXECUTE FUNCTION prevent_reward_ledger_modification();
+            """))
             conn.commit()
 
     with Session(engine) as session:
@@ -367,6 +387,13 @@ def _ensure_dev_sqlite_columns(engine) -> None:
                 "ALTER TABLE reward_ledger ADD COLUMN reason_code VARCHAR(40) NULL"
             )
 
+    if "space_memberships" in existing_tables:
+        sm_cols = {c["name"] for c in insp.get_columns("space_memberships")}
+        if "original_profile_id" not in sm_cols:
+            alter_statements.append(
+                "ALTER TABLE space_memberships ADD COLUMN original_profile_id TEXT NULL"
+            )
+
     if alter_statements:
         with engine.connect() as conn:
             for stmt in alter_statements:
@@ -464,6 +491,26 @@ def bootstrap_database(
                 BEFORE TRUNCATE ON events
                 FOR EACH STATEMENT EXECUTE FUNCTION prevent_event_modification();
             """))
+            conn.execute(text("""
+                CREATE OR REPLACE FUNCTION prevent_reward_ledger_modification()
+                RETURNS TRIGGER AS $$
+                BEGIN
+                    RAISE EXCEPTION 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.';
+                END;
+                $$ LANGUAGE plpgsql;
+            """))
+            conn.execute(text("""
+                DROP TRIGGER IF EXISTS prevent_reward_ledger_update_delete ON reward_ledger;
+                CREATE TRIGGER prevent_reward_ledger_update_delete
+                BEFORE UPDATE OR DELETE ON reward_ledger
+                FOR EACH ROW EXECUTE FUNCTION prevent_reward_ledger_modification();
+            """))
+            conn.execute(text("""
+                DROP TRIGGER IF EXISTS prevent_reward_ledger_truncate ON reward_ledger;
+                CREATE TRIGGER prevent_reward_ledger_truncate
+                BEFORE TRUNCATE ON reward_ledger
+                FOR EACH STATEMENT EXECUTE FUNCTION prevent_reward_ledger_modification();
+            """))
             conn.commit()
     elif engine.dialect.name == "sqlite":
         with engine.connect() as conn:
@@ -479,6 +526,20 @@ def bootstrap_database(
                 BEFORE DELETE ON events
                 BEGIN
                     SELECT RAISE(ABORT, 'PRP Invariant Violation: Events are append-only. UPDATE and DELETE are strictly forbidden.');
+                END;
+            """))
+            conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS prevent_reward_ledger_update
+                BEFORE UPDATE ON reward_ledger
+                BEGIN
+                    SELECT RAISE(ABORT, 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.');
+                END;
+            """))
+            conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS prevent_reward_ledger_delete
+                BEFORE DELETE ON reward_ledger
+                BEGIN
+                    SELECT RAISE(ABORT, 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.');
                 END;
             """))
             conn.commit()

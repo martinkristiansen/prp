@@ -46,7 +46,7 @@ flowchart TD
 
 ---
 
-## 3. Increment 1 — Identity Foundations (Implemented Locally — PG 16 CI Verification Pending Push)
+## 3. Increment 1 — Identity Foundations (Verified on PG 16 CI — Commits `aab6a2d`, `424b283`)
 
 | ID | Task | Objective & Scope | Dependencies | Target Code Areas | Acceptance Criteria & Verification | ADR / Decision | Priority | Current Status |
 |---|---|---|---|---|---|---|---|---|
@@ -64,7 +64,7 @@ flowchart TD
 
 ---
 
-## 4. Increment 2 — Household Participation (Implemented Locally — PG 16 CI Verification Pending Push)
+## 4. Increment 2 — Household Participation (Verified on PG 16 CI — Commit `3bb83ef`)
 
 | ID | Task | Objective & Scope | Dependencies | Target Code Areas | Acceptance Criteria & Verification | ADR / Decision | Priority | Current Status |
 |---|---|---|---|---|---|---|---|---|
@@ -80,17 +80,17 @@ flowchart TD
 
 ---
 
-## 5. Increment 3 — Membership & Guest Lifecycle (Proposed — Pending PO Sign-Off)
+## 5. Increment 3 — Membership & Guest Lifecycle (Implemented Locally — PG 16 CI Verification Pending Push)
 
 | ID | Task | Objective & Scope | Dependencies | Target Code Areas | Acceptance Criteria & Verification | ADR / Decision | Priority | Current Status |
 |---|---|---|---|---|---|---|---|---|
-| `PPL-022` | `SpaceMembership` management API | `OWNER`-only endpoints to list memberships, grant membership to verified `(identity_provider, subject_id)`, change role, and revoke membership. | `PPL-020`, `PO: OD-04` | `app/api/memberships.py`, `app/services/membership_service.py` | Revoked membership returns `404` immediately; explicit revocation profile outcome (`OD-04`). | `D2`, `OD-04` | P0 | Proposed |
-| `PPL-040` | Verified account linking, unlinking & temporary guests | Admin-link passive profile to active `SpaceMembership` (zero silent email match), unlink, and create/renew `GUEST` profiles with lazy validation-time expiration (`OD-21`). | `PPL-022`, `PO: OD-01, OD-03, OD-21` | `app/services/people_service.py`, `app/api/people.py`, `app/core/authorization.py` | Linked user inherits passive history; expired `GUEST` blocked from pickers & temporary access cleanly. | `D2`, `OD-03`, `OD-21` | P0 | Proposed |
-| `PPL-043` | System-generated Event attribution contract | If background mutations are introduced (e.g., scheduled promotion/expiry), implement truthful `actor_type ('USER'/'SYSTEM')` without synthetic human users (`OD-15`). | `PO: OD-15` | `app/models/events.py`, `app/services/event_service.py` | Zero synthetic user rows; `CHECK` constraint enforces `USER` has `actor_id` and `SYSTEM` has `NULL`. | `D4`, `OD-15` | P2 | Proposed |
-| `PPL-044` | Membership concurrency & last-`OWNER` protection | Serialize concurrent role demotion, membership revocation, and account deletion on `Space` row lock (`with_for_update()`) so last `OWNER` can never be removed. | `PPL-022`, `PPL-033` | `app/services/membership_service.py`, `app/services/privacy_service.py` | Multi-connection PG 16 test proves concurrent revoke/delete cannot leave a Space with 0 `OWNER`s. | `D2`, `OD-19` | P0 | **Bootstrap/Transfer Lock Done in Track A; Membership Lock Proposed** |
-| `PPL-045` | Historical actor resolution & relinking guard | Enforce one-human-per-membership invariant so unlinked `SpaceMembership` can never be relinked to a different `MemberProfile` (`OD-18`). | `PPL-040`, `PO: OD-18` | `app/services/people_service.py`, `tests/test_people_privacy.py` | Attempt to relink `M1` to `P2` rejected (`409`); historical `Event.actor_id` never shifts to another person's name. | `D5`, `OD-18` | P0 | Proposed |
-| `PPL-060` | FK cutover & `reward_ledger` DB triggers (`013`) | Repoint all 7 actor/creator FKs to `space_memberships.id`; install PG & SQLite append-only DB triggers on `reward_ledger`; enforce PG composite FKs. | `PPL-002`, `PPL-003`, `PPL-032`, `PPL-044`, `PPL-045` | `migrations/versions/013_*.py`, `app/models/` | Disposable PG dump upgrade + trigger tests + `alembic check` zero drift pass. | `D2`, `D5`, `D6` | P0 | Proposed |
-| `PPL-061` | Contract migration (`014`) & script cleanup | Drop deprecated legacy task/reward columns and legacy `users` table after soak period; update `scripts/bootstrap_prod.py`, `transfer_ownership.py`, `seed_tasks.py`, `e2e_browser_test.py`. | `PPL-060` + soak | `migrations/versions/014_*.py`, `scripts/` | Full PG 16 + SQLite + Playwright regression suite green. | `D6` | P1 | Proposed |
+| `PPL-022` | `SpaceMembership` management API | `OWNER`-only endpoints to list memberships, grant membership to verified `(identity_provider, subject_id)`, change role, and revoke membership (`ARCHIVED` vs `KEEP_PASSIVE`). | `PPL-020`, `PO: OD-04` | `app/api/memberships.py`, `app/services/membership_service.py`, `frontend/src/features/people/PeopleManagementModal.tsx` | Revoked membership returns `404` immediately; explicit revocation profile outcome (`OD-04`); `OD-08` `OWNER`-only visibility. | `D2`, `OD-04` | P0 | **Implemented & Verified (Local; PG 16 CI Pending Push)** |
+| `PPL-040` | Verified account linking, unlinking & temporary guests | Admin-link passive profile to active `SpaceMembership` (zero silent email match), unlink, and create/renew `GUEST` profiles with lazy validation-time expiration (`OD-21`). | `PPL-022`, `PO: OD-01, OD-03, OD-21` | `app/services/people_service.py`, `app/api/people.py`, `app/core/authorization.py` | Linked user inherits passive history; expired `GUEST` blocked (`403`) until `expires_at` renewed by `OWNER`. | `D2`, `OD-03`, `OD-21` | P0 | **Implemented & Verified (Local; PG 16 CI Pending Push)** |
+| `PPL-043` | System-generated Event attribution contract | If background mutations are introduced (e.g., scheduled promotion/expiry), implement truthful `actor_type ('USER'/'SYSTEM')` without synthetic human users (`OD-15`). | `PO: OD-15` | `app/models/events.py`, `app/services/event_service.py` | Deferred until background job writers exist (lazy `OD-21` expiry requires no background writes). | `D4`, `OD-15` | P2 | **Deferred (No Background Writers)** |
+| `PPL-044` | Membership concurrency, last-`OWNER` protection & account deletion (`OD-05`) | Serialize concurrent role demotion, membership revocation, and self-requested `DELETE /api/auth/account` on `Space` row lock (`with_for_update()`) so last `OWNER` can never be removed. | `PPL-022`, `PPL-033` | `app/services/membership_service.py`, `app/services/privacy_service.py`, `app/api/auth.py`, `tests/test_concurrency_pg.py` | Multi-connection PG 16 test proves concurrent revoke cannot leave a Space with 0 `OWNER`s; sole-`OWNER` account deletion blocked (`409`). | `D2`, `OD-05`, `OD-19` | P0 | **Implemented & Verified (Local; PG 16 Concurrency CI Pending Push)** |
+| `PPL-045` | Historical actor resolution & relinking guard | Enforce one-human-per-membership invariant (`space_memberships.original_profile_id`) so unlinked `SpaceMembership` can never be relinked to a different `MemberProfile` (`OD-18`). | `PPL-040`, `PO: OD-18` | `app/models/identity.py`, `migrations/versions/014_ledger_triggers_relink.py`, `app/services/people_service.py` | Attempt to relink `M1` to `P2` rejected (`409`); re-linking to `original_profile_id` succeeds (`200`). | `D5`, `OD-18` | P0 | **Implemented & Verified (Local; PG 16 CI Pending Push)** |
+| `PPL-060` | `reward_ledger` DB append-only triggers & restore check (`014`) | Install PostgreSQL & SQLite DB-level `BEFORE UPDATE/DELETE` (and PG `TRUNCATE`) append-only triggers on `reward_ledger` and verify trigger presence in `scripts/verify_restore.sh`. | `PPL-002`, `PPL-003`, `PPL-032`, `PPL-044`, `PPL-045` | `migrations/versions/014_ledger_triggers_relink.py`, `app/database.py`, `tests/conftest.py`, `scripts/verify_restore.sh` | Direct SQL `UPDATE`/`DELETE` on `reward_ledger` rejected; `alembic check` zero drift; PG 16 restore trigger verification wired in CI. | `D2`, `D5`, `D6` | P0 | **Implemented & Verified (Local; PG 16 CI & Restore Pending Push)** |
+| `PPL-061` | Contract migration (`015+`) & legacy `users` cleanup | After soak period, repoint legacy `users.id` actor FKs to `space_memberships.id` and drop deprecated legacy columns/`users` table. | `PPL-060` + soak | `migrations/versions/`, `scripts/` | Post-soak contract cleanup after Increment 3 production soak. | `D6` | P1 | **Planned (Post-Soak)** |
 
 ---
 

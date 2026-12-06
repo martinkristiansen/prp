@@ -98,6 +98,13 @@ def authorize_space_access(
             )
         ).scalar_one_or_none()
 
+    # Enforce lazy validation-time guest expiration (OD-21)
+    if profile is not None:
+        from app.services.people_service import effective_profile_status
+
+        if effective_profile_status(profile) == "EXPIRED":
+            abort(make_response(jsonify({"error": "Forbidden: Temporary guest access has expired"}), 403))
+
     g.current_user = user
     g.current_role = role
     g.current_membership = membership

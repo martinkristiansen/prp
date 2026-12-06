@@ -151,6 +151,10 @@ def ensure_identity_records_for_user(
         session.add(profile)
         session.flush()
 
+    if membership.original_profile_id is None:
+        membership.original_profile_id = profile.id
+        session.flush()
+
     return account, membership, profile
 
 

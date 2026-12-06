@@ -136,6 +136,26 @@ def setup_database():
                 BEFORE TRUNCATE ON events
                 FOR EACH STATEMENT EXECUTE FUNCTION prevent_event_modification();
             """))
+            conn.execute(text("""
+                CREATE OR REPLACE FUNCTION prevent_reward_ledger_modification()
+                RETURNS TRIGGER AS $$
+                BEGIN
+                    RAISE EXCEPTION 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.';
+                END;
+                $$ LANGUAGE plpgsql;
+            """))
+            conn.execute(text("""
+                DROP TRIGGER IF EXISTS prevent_reward_ledger_update_delete ON reward_ledger;
+                CREATE TRIGGER prevent_reward_ledger_update_delete
+                BEFORE UPDATE OR DELETE ON reward_ledger
+                FOR EACH ROW EXECUTE FUNCTION prevent_reward_ledger_modification();
+            """))
+            conn.execute(text("""
+                DROP TRIGGER IF EXISTS prevent_reward_ledger_truncate ON reward_ledger;
+                CREATE TRIGGER prevent_reward_ledger_truncate
+                BEFORE TRUNCATE ON reward_ledger
+                FOR EACH STATEMENT EXECUTE FUNCTION prevent_reward_ledger_modification();
+            """))
             conn.commit()
     elif test_engine.dialect.name == "sqlite":
         with test_engine.connect() as conn:
@@ -151,6 +171,20 @@ def setup_database():
                 BEFORE DELETE ON events
                 BEGIN
                     SELECT RAISE(ABORT, 'PRP Invariant Violation: Events are append-only. UPDATE and DELETE are strictly forbidden.');
+                END;
+            """))
+            conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS prevent_reward_ledger_update
+                BEFORE UPDATE ON reward_ledger
+                BEGIN
+                    SELECT RAISE(ABORT, 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.');
+                END;
+            """))
+            conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS prevent_reward_ledger_delete
+                BEFORE DELETE ON reward_ledger
+                BEGIN
+                    SELECT RAISE(ABORT, 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.');
                 END;
             """))
             conn.commit()
@@ -205,6 +239,28 @@ def db_session() -> Generator[Session, None, None]:
                         session.execute(text("ALTER TABLE events DISABLE TRIGGER prevent_event_update_delete"))
                         session.execute(table.delete())
                         session.execute(text("ALTER TABLE events ENABLE TRIGGER prevent_event_update_delete"))
+                elif table.name == "reward_ledger":
+                    # RewardLedger is append-only via DB triggers; temporarily bypass only during test cleanup
+                    if test_engine.dialect.name == "sqlite":
+                        with test_engine.connect() as conn:
+                            conn.execute(text("DROP TRIGGER IF EXISTS prevent_reward_ledger_delete"))
+                            conn.execute(table.delete())
+                            conn.execute(text("""
+                                CREATE TRIGGER IF NOT EXISTS prevent_reward_ledger_delete
+                                BEFORE DELETE ON reward_ledger
+                                BEGIN
+                                    SELECT RAISE(ABORT, 'PRP Invariant Violation: RewardLedger is append-only. UPDATE and DELETE are strictly forbidden.');
+                                END;
+                            """))
+                            conn.commit()
+                    else:
+                        session.execute(
+                            text("ALTER TABLE reward_ledger DISABLE TRIGGER prevent_reward_ledger_update_delete")
+                        )
+                        session.execute(table.delete())
+                        session.execute(
+                            text("ALTER TABLE reward_ledger ENABLE TRIGGER prevent_reward_ledger_update_delete")
+                        )
                 else:
                     session.execute(table.delete())
             session.commit()

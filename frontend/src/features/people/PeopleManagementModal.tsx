@@ -2,13 +2,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Archive,
   Download,
+  KeyRound,
   RotateCcw,
   ShieldAlert,
   Trash2,
+  UserMinus,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import {
+  fetchSpaceMemberships,
+  grantSpaceMembership,
+  revokeSpaceMembership,
+  updateSpaceMembershipRole,
+} from '../../api/memberships';
 import {
   archiveSpacePerson,
   createSpacePerson,
@@ -19,7 +27,13 @@ import {
   updateSpacePerson,
 } from '../../api/people';
 import { useI18n } from '../../i18n/I18nContext';
-import type { CurrentUser, MemberProfileSummary } from '../../types/domain';
+import type {
+  CurrentUser,
+  MemberProfileSummary,
+  RevokeProfileOutcome,
+  SpaceMembershipSummary,
+  SpaceRoleName,
+} from '../../types/domain';
 
 interface PeopleManagementModalProps {
   isOpen: boolean;
@@ -44,14 +58,26 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
 }) => {
   const { locale } = useI18n();
   const isNo = locale === 'no';
+  const [activeTab, setActiveTab] = useState<'profiles' | 'memberships'>('profiles');
   const [people, setPeople] = useState<MemberProfileSummary[]>([]);
+  const [memberships, setMemberships] = useState<SpaceMembershipSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMemberships, setIsLoadingMemberships] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [profileKind, setProfileKind] = useState<'RESIDENT' | 'GUEST'>('RESIDENT');
   const [householdRole, setHouseholdRole] = useState('');
   const [guestDays, setGuestDays] = useState('7');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmEraseId, setConfirmEraseId] = useState<string | null>(null);
+
+  // OWNER-only Membership grant & revoke state
+  const [grantSubjectId, setGrantSubjectId] = useState('');
+  const [grantEmail, setGrantEmail] = useState('');
+  const [grantRole, setGrantRole] = useState<SpaceRoleName>('MEMBER');
+  const [grantLinkProfileId, setGrantLinkProfileId] = useState('');
+  const [grantDisplayName, setGrantDisplayName] = useState('');
+  const [isGranting, setIsGranting] = useState(false);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
   const loadPeople = useCallback(async () => {
     if (!spaceId.trim()) return;
@@ -66,12 +92,30 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
     }
   }, [spaceId, onShowToast]);
 
+  const loadMemberships = useCallback(async () => {
+    if (!spaceId.trim() || !canAdmin) return;
+    setIsLoadingMemberships(true);
+    try {
+      const res = await fetchSpaceMemberships(spaceId, { includeRevoked: true });
+      setMemberships(res.memberships || []);
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to load memberships', 'error');
+    } finally {
+      setIsLoadingMemberships(false);
+    }
+  }, [spaceId, canAdmin, onShowToast]);
+
   useEffect(() => {
     if (!isOpen) return;
+    setActiveTab('profiles');
     setProfileKind(canAdmin ? 'RESIDENT' : 'GUEST');
     setConfirmEraseId(null);
+    setConfirmRevokeId(null);
     void loadPeople();
-  }, [isOpen, canAdmin, loadPeople]);
+    if (canAdmin) {
+      void loadMemberships();
+    }
+  }, [isOpen, canAdmin, loadPeople, loadMemberships]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -178,6 +222,65 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
     }
   };
 
+  const handleGrantMembership = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedSubject = grantSubjectId.trim();
+    if (!cleanedSubject || isGranting) return;
+    setIsGranting(true);
+    try {
+      await grantSpaceMembership(spaceId, {
+        subject_id: cleanedSubject,
+        email: grantEmail.trim() || null,
+        role_name: grantRole,
+        link_profile_id: grantLinkProfileId || null,
+        display_name: grantDisplayName.trim() || null,
+      });
+      setGrantSubjectId('');
+      setGrantEmail('');
+      setGrantRole('MEMBER');
+      setGrantLinkProfileId('');
+      setGrantDisplayName('');
+      await Promise.all([loadMemberships(), loadPeople()]);
+      onPeopleChanged();
+      onShowToast(isNo ? 'Tilgang gitt' : 'Space access granted', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to grant access', 'error');
+    } finally {
+      setIsGranting(false);
+    }
+  };
+
+  const handleChangeRole = async (m: SpaceMembershipSummary, nextRole: SpaceRoleName) => {
+    if (nextRole === m.role_name) return;
+    try {
+      await updateSpaceMembershipRole(spaceId, m.id, nextRole);
+      await Promise.all([loadMemberships(), loadPeople()]);
+      onPeopleChanged();
+      onShowToast(isNo ? 'Rolle oppdatert' : 'Role updated', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update role', 'error');
+    }
+  };
+
+  const handleRevoke = async (m: SpaceMembershipSummary, outcome: RevokeProfileOutcome) => {
+    try {
+      await revokeSpaceMembership(spaceId, m.id, outcome);
+      setConfirmRevokeId(null);
+      await Promise.all([loadMemberships(), loadPeople()]);
+      onPeopleChanged();
+      onShowToast(
+        isNo ? 'Tilgang trukket tilbake' : 'Access revoked',
+        'success'
+      );
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to revoke access', 'error');
+    }
+  };
+
+  const unlinkedActiveProfiles = people.filter(
+    (p) => !p.is_linked && p.status === 'ACTIVE' && !p.membership_id
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
@@ -217,7 +320,214 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
           </button>
         </div>
 
+        {canAdmin && (
+          <div className="px-5 pt-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="people-tab-profiles"
+              onClick={() => setActiveTab('profiles')}
+              className={`px-3 py-1.5 text-xs font-semibold border-b-2 transition-colors ${
+                activeTab === 'profiles'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              {isNo ? 'Husstandsprofiler' : 'Household Profiles'}
+            </button>
+            <button
+              type="button"
+              data-testid="people-tab-memberships"
+              onClick={() => setActiveTab('memberships')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border-b-2 transition-colors ${
+                activeTab === 'memberships'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              {isNo ? 'Tilgang & medlemskap' : 'Access & Memberships'}
+            </button>
+          </div>
+        )}
+
         <div className="p-5 overflow-y-auto space-y-5">
+          {activeTab === 'memberships' && canAdmin ? (
+            <>
+              <form
+                onSubmit={(e) => void handleGrantMembership(e)}
+                data-testid="membership-grant-form"
+                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+              >
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-indigo-500" />
+                  {isNo ? 'Gi innloggingstilgang (verifisert subjekt-ID)' : 'Grant login access (verified subject ID)'}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    data-testid="membership-subject-input"
+                    value={grantSubjectId}
+                    onChange={(e) => setGrantSubjectId(e.target.value)}
+                    placeholder={isNo ? 'Verifisert subjekt-ID (påkrevd)' : 'Verified subject ID (required)'}
+                    maxLength={255}
+                    required
+                    className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                  <input
+                    type="email"
+                    value={grantEmail}
+                    onChange={(e) => setGrantEmail(e.target.value)}
+                    placeholder={isNo ? 'Valgfri e-post' : 'Optional email'}
+                    maxLength={255}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    data-testid="membership-role-select"
+                    value={grantRole}
+                    onChange={(e) => setGrantRole(e.target.value as SpaceRoleName)}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="MEMBER">MEMBER</option>
+                    <option value="VIEWER">VIEWER</option>
+                    <option value="OWNER">OWNER</option>
+                  </select>
+                  <select
+                    data-testid="membership-link-profile-select"
+                    value={grantLinkProfileId}
+                    onChange={(e) => setGrantLinkProfileId(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="">
+                      {isNo ? 'Opprett ny profil automatisk' : 'Create new profile automatically'}
+                    </option>
+                    {unlinkedActiveProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {isNo ? `Koble til ${p.display_name}` : `Link to ${p.display_name}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  {!grantLinkProfileId && (
+                    <input
+                      type="text"
+                      value={grantDisplayName}
+                      onChange={(e) => setGrantDisplayName(e.target.value)}
+                      placeholder={isNo ? 'Valgfritt visningsnavn' : 'Optional display name'}
+                      maxLength={100}
+                      className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    />
+                  )}
+                  <button
+                    type="submit"
+                    data-testid="membership-grant-submit"
+                    disabled={isGranting || !grantSubjectId.trim()}
+                    className="ml-auto px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50"
+                  >
+                    {isNo ? 'Gi tilgang' : 'Grant access'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2">
+                {isLoadingMemberships && memberships.length === 0 ? (
+                  <div className="text-xs text-slate-400 py-4 text-center">
+                    {isNo ? 'Laster...' : 'Loading...'}
+                  </div>
+                ) : (
+                  memberships.map((m) => (
+                    <div
+                      key={m.id}
+                      data-testid={`membership-row-${m.id}`}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {m.linked_profile_display_name || (isNo ? 'Uten koblet profil' : 'Unlinked membership')}
+                            </span>
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              {m.role_name}
+                            </span>
+                            {m.status !== 'ACTIVE' && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">
+                                {m.status}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {m.subject_id || (isNo ? 'Slettet konto' : 'Erased account')}
+                            {m.email ? ` · ${m.email}` : ''}
+                          </div>
+                        </div>
+
+                        {m.status === 'ACTIVE' && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <select
+                              aria-label={isNo ? 'Endre rolle' : 'Change role'}
+                              value={m.role_name}
+                              onChange={(e) => void handleChangeRole(m, e.target.value as SpaceRoleName)}
+                              className="px-2 py-1 text-[11px] rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                            >
+                              <option value="OWNER">OWNER</option>
+                              <option value="MEMBER">MEMBER</option>
+                              <option value="VIEWER">VIEWER</option>
+                            </select>
+                            <button
+                              type="button"
+                              data-testid={`membership-revoke-${m.id}`}
+                              onClick={() => setConfirmRevokeId(confirmRevokeId === m.id ? null : m.id)}
+                              title={isNo ? 'Trekk tilbake tilgang' : 'Revoke access'}
+                              className="p-1.5 rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {confirmRevokeId === m.id && (
+                        <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                          <p>
+                            {isNo
+                              ? 'Velg hva som skal skje med husstandsprofilen når tilgangen trekkes tilbake:'
+                              : 'Choose what happens to the household profile when access is revoked:'}
+                          </p>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRevokeId(null)}
+                              className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                            >
+                              {isNo ? 'Avbryt' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRevoke(m, 'KEEP_PASSIVE')}
+                              className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+                            >
+                              {isNo ? 'Behold som passiv profil' : 'Keep as passive profile'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRevoke(m, 'ARCHIVED')}
+                              className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                            >
+                              {isNo ? 'Arkiver profil' : 'Archive profile'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          ) : (
+            <>
           {canWrite && (
             <form
               onSubmit={(e) => void handleCreate(e)}
@@ -424,6 +734,8 @@ export const PeopleManagementModal: React.FC<PeopleManagementModalProps> = ({
               })
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

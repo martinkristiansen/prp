@@ -84,4 +84,13 @@ if [ "${TRIGGER_COUNT}" -lt 1 ]; then
     exit 1
 fi
 
-echo "[PRP Restore Verify] PASS: Restore integrity, core tables, and Event immutability trigger verified."
+echo "[PRP Restore Verify] Verifying append-only RewardLedger immutability trigger on restored database..."
+LEDGER_TRIGGER_COUNT="$(psql -h "${VERIFY_PG_HOST}" -p "${VERIFY_PG_PORT}" -U "${VERIFY_PG_USER}" -d "${VERIFY_PG_DB}" \
+    -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM pg_trigger WHERE tgname = 'prevent_reward_ledger_update_delete' AND NOT tgisinternal;")"
+
+if [ "${LEDGER_TRIGGER_COUNT}" -lt 1 ]; then
+    echo "[PRP Restore Verify] FAIL: prevent_reward_ledger_update_delete trigger missing after restore!" >&2
+    exit 1
+fi
+
+echo "[PRP Restore Verify] PASS: Restore integrity, core tables, and Event + RewardLedger immutability triggers verified."
