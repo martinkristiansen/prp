@@ -186,6 +186,7 @@ def complete_instance_endpoint(instance_id: uuid.UUID, space_id: uuid.UUID | Non
             space_id=target_space_id,
             instance_id=instance_id,
             member_id=payload.member_id or user.id,
+            actor_id=user.id,
             actual_minutes=payload.actual_minutes,
             kcs_updates=merged_kcs,
             triggered_optional_rules=payload.triggered_optional_rules,

@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.identity import User
 from app.models.inventory import Item
 from app.models.tasks import RewardLedger, TaskDefinition, TaskInstance
 from app.schemas.food import FoodConsumeRequest
@@ -41,6 +42,8 @@ def create_task_instance(
 ) -> TaskInstance:
     now_utc = datetime.now(timezone.utc)
     avail = ensure_utc(available_at) or now_utc
+    if assigned_to is not None:
+        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=assigned_to)
     resolved_assignee = (
         assigned_to
         if (assigned_to is not None or not use_default_assignment)
@@ -213,6 +216,7 @@ def complete_task_instance(
     triggered_optional_rules: list[uuid.UUID] | None = None,
     completion_notes: str | None = None,
     now: datetime | None = None,
+    actor_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """
     Atomically completes a TaskInstance:
@@ -239,23 +243,44 @@ def complete_task_instance(
     if instance.status in ("DONE", "SKIPPED"):
         raise TaskValidationError(f"TaskInstance '{instance_id}' is already closed with status '{instance.status}'")
 
+    effective_actor_id = actor_id or member_id
     _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
+    if effective_actor_id != member_id:
+        _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=effective_actor_id)
 
     completed_at = ensure_utc(now) or datetime.now(timezone.utc)
     if actual_minutes is not None and actual_minutes < 1:
         raise TaskValidationError("actual_minutes must be >= 1")
 
-    instance.status = "DONE"
-    instance.completed_at = completed_at
-    instance.assigned_to = member_id
+    # Atomic conditional state transition prevents duplicate completion / double reward issuance under concurrency
+    claim_values: dict[str, Any] = {
+        "status": "DONE",
+        "completed_at": completed_at,
+        "assigned_to": member_id,
+    }
     if actual_minutes is not None:
-        instance.actual_minutes = actual_minutes
+        claim_values["actual_minutes"] = actual_minutes
     if completion_notes is not None:
-        instance.completion_notes = completion_notes
+        claim_values["completion_notes"] = completion_notes
+
+    claim_res = session.execute(
+        update(TaskInstance)
+        .where(
+            TaskInstance.id == instance_id,
+            TaskInstance.space_id == space_id,
+            TaskInstance.status.notin_(("DONE", "SKIPPED")),
+        )
+        .values(**claim_values)
+    )
+    if claim_res.rowcount != 1:
+        raise TaskValidationError(
+            f"TaskInstance '{instance_id}' is already closed or was completed concurrently"
+        )
+    session.refresh(instance)
 
     task_def = instance.task_definition
     kcs_applied = _apply_kcs_updates(task_def, actual_minutes, kcs_updates)
-    deducted_resources = _deduct_consumable_resources(session, space_id, member_id, instance, task_def)
+    deducted_resources = _deduct_consumable_resources(session, space_id, effective_actor_id, instance, task_def)
 
     # Calculate points (+20% chain deadline bonus when parent_instance_id set and completed <= due_at)
     points_earned = int(task_def.base_points)
@@ -280,7 +305,7 @@ def complete_task_instance(
     next_recurrence = _spawn_next_recurrence_if_needed(
         session=session,
         space_id=space_id,
-        actor_id=member_id,
+        actor_id=effective_actor_id,
         task_def=task_def,
         completed_at=completed_at,
         previous_due_at=instance.due_at,
@@ -326,7 +351,7 @@ def complete_task_instance(
         child_inst = create_task_instance(
             session=session,
             space_id=space_id,
-            actor_id=member_id,
+            actor_id=effective_actor_id,
             task_def=target_def,
             assigned_to=child_assignee,
             use_default_assignment=use_target_default,
@@ -341,11 +366,12 @@ def complete_task_instance(
     emit_event(
         session=session,
         space_id=space_id,
-        actor_id=member_id,
+        actor_id=effective_actor_id,
         event_type="TASK_INSTANCE_COMPLETED",
         payload={
             "instance_id": str(instance.id),
             "task_def_id": str(task_def.id),
+            "beneficiary_member_id": str(member_id),
             **_task_def_event_context(task_def),
             "actual_minutes": actual_minutes,
             "points_earned": points_earned,
@@ -443,11 +469,27 @@ def skip_task_instance(
         raise TaskValidationError(f"TaskInstance '{instance_id}' is already closed with status '{instance.status}'")
 
     now_utc = ensure_utc(now) or datetime.now(timezone.utc)
-    instance.status = "SKIPPED"
-    instance.completed_at = now_utc
+    skip_values: dict[str, Any] = {
+        "status": "SKIPPED",
+        "completed_at": now_utc,
+    }
     if reason is not None:
-        instance.completion_notes = reason
-    session.flush()
+        skip_values["completion_notes"] = reason
+
+    skip_res = session.execute(
+        update(TaskInstance)
+        .where(
+            TaskInstance.id == instance_id,
+            TaskInstance.space_id == space_id,
+            TaskInstance.status.notin_(("DONE", "SKIPPED")),
+        )
+        .values(**skip_values)
+    )
+    if skip_res.rowcount != 1:
+        raise TaskValidationError(
+            f"TaskInstance '{instance_id}' is already closed or was skipped concurrently"
+        )
+    session.refresh(instance)
 
     next_recurrence = _spawn_next_recurrence_if_needed(
         session=session,
@@ -541,6 +583,14 @@ def redeem_rewards(
     if points < 1:
         raise TaskValidationError("Redeem points must be >= 1")
     _validate_space_foreign_keys(session=session, space_id=space_id, assignee_id=member_id)
+
+    # Serialize concurrent redemptions for the same member on PostgreSQL via row lock
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        session.execute(
+            select(User.id)
+            .where(User.id == member_id, User.space_id == space_id)
+            .with_for_update()
+        ).scalar_one_or_none()
 
     balance = get_member_reward_balance(session, space_id, member_id)
     if balance < points:

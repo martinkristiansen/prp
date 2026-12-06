@@ -195,7 +195,9 @@ def test_space_isolation_containers(client: FlaskClient, db_session: Session, sa
         subject_id="sub-user-b",
         email="user_b@example.com"
     )
-    db_session.add_all([space_b, role_b, user_b])
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add_all([role_b, user_b])
     db_session.commit()
 
     headers_b = {
@@ -269,7 +271,9 @@ def test_space_isolation_items(client: FlaskClient, db_session: Session, sample_
         subject_id="sub-user-b2",
         email="user_b2@example.com"
     )
-    db_session.add_all([space_b, role_b, user_b])
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add_all([role_b, user_b])
     db_session.commit()
 
     headers_b = {

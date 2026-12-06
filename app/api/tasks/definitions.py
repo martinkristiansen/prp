@@ -339,6 +339,9 @@ def trigger_task_instance_endpoint(task_def_id: uuid.UUID, space_id: uuid.UUID |
         )
         session.commit()
         return jsonify(_serialize_instance(session, target_space_id, inst)), 201
+    except TaskValidationError as exc:
+        session.rollback()
+        return jsonify({"error": str(exc)}), 400
     except Exception:
         session.rollback()
         raise

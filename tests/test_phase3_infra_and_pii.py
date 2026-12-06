@@ -200,7 +200,7 @@ def test_event_payload_sanitization_redacts_pii_and_preserves_domain_fields(
     cleaned = sanitize_payload(raw_payload)
     assert cleaned["name"] == "Helmelk"
     assert cleaned["space_name"] == "Hjemme"
-    assert cleaned["owner_subject_id"] == "sub-opaque-123"
+    assert cleaned["owner_subject_id"] == "[REDACTED]"
     assert cleaned["nested"]["store_name"] == "Rema 1000"
     assert cleaned["items"][0]["title"] == "Egg"
 
@@ -231,23 +231,85 @@ def test_event_payload_sanitization_redacts_pii_and_preserves_domain_fields(
     assert ev.payload["name"] == "Helmelk"
 
 
+def _collect_dict_keys_recursive(node: ast.AST) -> list[tuple[int, str]]:
+    """Recursively extracts literal string keys from nested ast.Dict / ast.List / ast.Tuple nodes."""
+    found: list[tuple[int, str]] = []
+    if isinstance(node, ast.Dict):
+        for k, v in zip(node.keys, node.values):
+            if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                found.append((getattr(k, "lineno", 0), k.value))
+            if v is not None:
+                found.extend(_collect_dict_keys_recursive(v))
+    elif isinstance(node, (ast.List, ast.Tuple)):
+        for elt in node.elts:
+            found.extend(_collect_dict_keys_recursive(elt))
+    return found
+
+
 def test_all_emit_event_calls_in_app_exclude_person_pii_keys():
-    """Static AST audit: no emit_event() call in app/ may pass cleartext person-PII payload keys."""
-    app_root = Path(__file__).resolve().parents[1] / "app"
+    """
+    Hardened static AST audit across app/ and scripts/:
+    1. Forbids direct Event(...) ORM instantiation outside app/services/event_service.py.
+    2. Inspects emit_event(...) calls (direct, aliased, and attribute calls) recursively
+       for forbidden credential/PII keys in inline/nested payload dicts (keyword or 5th positional arg).
+
+    Note: Static AST inspection and key-based sanitization are defense-in-depth guardrails,
+    NOT comprehensive privacy protection (dynamic dicts and free-text values still require
+    explicit allowlisted payload schemas).
+    """
+    repo_root = Path(__file__).resolve().parents[1]
+    allowed_event_ctor = (repo_root / "app" / "services" / "event_service.py").resolve()
     violations: list[str] = []
 
-    for py_file in sorted(app_root.rglob("*.py")):
-        tree = ast.parse(py_file.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "emit_event":
-                for kw in node.keywords:
-                    if kw.arg == "payload" and isinstance(kw.value, ast.Dict):
-                        for key_node in kw.value.keys:
-                            if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
-                                if is_redacted_payload_key(key_node.value):
-                                    violations.append(f"{py_file.name}:{node.lineno} key='{key_node.value}'")
+    for scan_dir in (repo_root / "app", repo_root / "scripts"):
+        if not scan_dir.exists():
+            continue
+        for py_file in sorted(scan_dir.rglob("*.py")):
+            rel = py_file.relative_to(repo_root).as_posix()
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
 
-    assert violations == [], f"Forbidden credential/PII keys found in emit_event payloads: {violations}"
+            # Track local aliases for emit_event and Event
+            emit_aliases = {"emit_event"}
+            event_aliases = {"Event"}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if alias.name == "emit_event":
+                            emit_aliases.add(alias.asname or alias.name)
+                        if alias.name == "Event":
+                            event_aliases.add(alias.asname or alias.name)
+
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+
+                # Rule 1: Forbid direct Event(...) construction outside event_service.py
+                is_event_ctor = (
+                    (isinstance(node.func, ast.Name) and node.func.id in event_aliases)
+                    or (isinstance(node.func, ast.Attribute) and node.func.attr == "Event")
+                )
+                if is_event_ctor and py_file.resolve() != allowed_event_ctor:
+                    violations.append(f"{rel}:{node.lineno} direct Event(...) construction bypasses emit_event()")
+
+                # Rule 2: Inspect emit_event(...) payload dicts (direct, aliased, or attribute call)
+                is_emit_call = (
+                    (isinstance(node.func, ast.Name) and node.func.id in emit_aliases)
+                    or (isinstance(node.func, ast.Attribute) and node.func.attr == "emit_event")
+                )
+                if is_emit_call:
+                    payload_node = None
+                    for kw in node.keywords:
+                        if kw.arg == "payload":
+                            payload_node = kw.value
+                            break
+                    if payload_node is None and len(node.args) >= 5:
+                        payload_node = node.args[4]
+                    if payload_node is not None:
+                        for lineno, key_str in _collect_dict_keys_recursive(payload_node):
+                            if is_redacted_payload_key(key_str):
+                                violations.append(f"{rel}:{lineno or node.lineno} key='{key_str}'")
+
+    assert violations == [], f"Privacy/audit AST violations found: {violations}"
 
 
 # ==============================================================================

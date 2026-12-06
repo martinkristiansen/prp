@@ -76,10 +76,11 @@ def bootstrap_production_database(
             conn.commit()
 
     with Session(engine) as session:
-        # 1. Idempotently ensure Space exists
-        space = session.execute(
-            select(Space).where(Space.id == default_space_id)
-        ).scalar_one_or_none()
+        # 1. Idempotently ensure Space exists (row-locked on PostgreSQL to serialize concurrent bootstrap)
+        space_stmt = select(Space).where(Space.id == default_space_id)
+        if engine.dialect.name == "postgresql":
+            space_stmt = space_stmt.with_for_update()
+        space = session.execute(space_stmt).scalar_one_or_none()
 
         if not space:
             space = Space(id=default_space_id, name=space_name)
@@ -140,23 +141,23 @@ def bootstrap_production_database(
                 session.flush()
                 created_user = True
 
-            # Emit immutable audit event for initial ownership assignment
-            from app.models import Event
-            init_event = Event(
-                id=uuid.uuid4(),
+            # Emit immutable audit event via approved emit_event() with strict allowlist payload
+            from app.schemas.events import SpaceOwnershipInitializedPayload
+            from app.services.event_service import emit_event
+
+            init_payload = SpaceOwnershipInitializedPayload(
+                space_id=str(space.id),
+                space_name=space.name,
+                owner_user_id=str(owner_user.id),
+                initial_bootstrap=True,
+            ).model_dump(exclude_none=True)
+            emit_event(
+                session=session,
                 space_id=space.id,
                 actor_id=owner_user.id,
                 event_type="SPACE_OWNERSHIP_INITIALIZED",
-                payload={
-                    "space_id": str(space.id),
-                    "space_name": space.name,
-                    "owner_user_id": str(owner_user.id),
-                    "owner_subject_id": owner_user.subject_id,
-                    "owner_email": owner_user.email,
-                    "initial_bootstrap": True,
-                },
+                payload=init_payload,
             )
-            session.add(init_event)
 
         from app.core.module_registry import seed_default_space_modules
         seed_default_space_modules(session, space.id)
@@ -192,7 +193,9 @@ def transfer_space_ownership(
     - Atomically demotes the current owner to MEMBER and promotes/creates the new OWNER.
     - Emits an immutable audit event 'SPACE_OWNERSHIP_TRANSFERRED' into the events log.
     """
-    from app.models import Space, Role, User, Event
+    from app.models import Space, Role, User
+    from app.schemas.events import SpaceOwnershipTransferredPayload
+    from app.services.event_service import emit_event
 
     curr_sub = (current_owner_subject or "").strip()
     new_sub = (new_owner_subject or "").strip()
@@ -204,9 +207,10 @@ def transfer_space_ownership(
         raise RuntimeError("FATAL REFUSAL: New owner subject must be different from current owner subject.")
 
     with Session(engine) as session:
-        space = session.execute(
-            select(Space).where(Space.id == space_id)
-        ).scalar_one_or_none()
+        space_stmt = select(Space).where(Space.id == space_id)
+        if engine.dialect.name == "postgresql":
+            space_stmt = space_stmt.with_for_update()
+        space = session.execute(space_stmt).scalar_one_or_none()
         if not space:
             raise RuntimeError(f"Space '{space_id}' not found.")
 
@@ -254,23 +258,20 @@ def transfer_space_ownership(
         # Demote current owner to MEMBER
         current_owner.role_id = member_role.id
 
-        # Emit immutable audit event
-        audit_event = Event(
-            id=uuid.uuid4(),
+        # Emit immutable audit event via approved emit_event() with strict allowlist payload
+        transfer_payload = SpaceOwnershipTransferredPayload(
+            space_id=str(space.id),
+            previous_owner_id=str(current_owner.id),
+            new_owner_id=str(new_owner.id),
+            has_reason=bool(reason and reason.strip()),
+        ).model_dump()
+        audit_event = emit_event(
+            session=session,
             space_id=space.id,
             actor_id=new_owner.id,
             event_type="SPACE_OWNERSHIP_TRANSFERRED",
-            payload={
-                "space_id": str(space.id),
-                "previous_owner_id": str(current_owner.id),
-                "previous_owner_subject": current_owner.subject_id,
-                "new_owner_id": str(new_owner.id),
-                "new_owner_subject": new_owner.subject_id,
-                "admin_actor_subject": admin_actor_subject or curr_sub,
-                "reason": reason,
-            },
+            payload=transfer_payload,
         )
-        session.add(audit_event)
         session.commit()
 
         return {

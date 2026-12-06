@@ -20,9 +20,9 @@ SENSITIVE_KEY_PATTERNS = {
     "refresh_token",
 }
 
-# Person-PII keys that must never be persisted in cleartext inside append-only Event payloads.
+# Person-PII and external identity keys that must never be persisted in cleartext inside append-only Event payloads.
 # Matched by exact key or `_<pattern>` suffix so domain fields (e.g. `name`, `space_name`,
-# `store_name`, `owner_subject_id`, food lot `allergens`) remain intact.
+# `store_name`, food lot `allergens`) remain intact while emails, names, and external subject IDs are redacted.
 PII_KEY_PATTERNS = {
     "email",
     "user_email",
@@ -46,6 +46,10 @@ PII_KEY_PATTERNS = {
     "personal_allergies",
     "dietary_restrictions",
     "medical_notes",
+    "subject_id",
+    "owner_subject",
+    "actor_subject",
+    "user_subject",
 }
 
 

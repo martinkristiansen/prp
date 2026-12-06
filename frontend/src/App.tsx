@@ -661,9 +661,9 @@ export const App: React.FC = () => {
     return rewardSummary.members.length === 1 ? rewardSummary.members[0].balance : 0;
   }, [rewardSummary, currentUser]);
 
-  const canWrite = currentUser ? currentUser.capabilities.includes('space:write') : true;
-  const canImportHA = currentUser ? currentUser.capabilities.includes('space:import') : true;
-  const canAdmin = currentUser ? currentUser.capabilities.includes('space:admin') : false;
+  const canWrite = Boolean(currentUser?.capabilities.includes('space:write'));
+  const canImportHA = Boolean(currentUser?.capabilities.includes('space:import'));
+  const canAdmin = Boolean(currentUser?.capabilities.includes('space:admin'));
 
   const activeProcurementCount = useMemo(
     () =>

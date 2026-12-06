@@ -38,7 +38,9 @@ def test_list_spaces_enforces_strict_membership_isolation(
         subject_id="sub-neighbor",
         email="neighbor@example.com",
     )
-    db_session.add_all([other_space, other_role, other_user])
+    db_session.add(other_space)
+    db_session.flush()
+    db_session.add_all([other_role, other_user])
     db_session.commit()
 
     res = client.get(f"/api/spaces?space_id={sample_space.id}", headers=auth_headers)
@@ -128,7 +130,9 @@ def test_create_empty_space_and_start_from_scratch_flow(
         subject_id="sub-outsider",
         email="outsider@example.com",
     )
-    db_session.add_all([outsider_space, outsider_role, outsider])
+    db_session.add(outsider_space)
+    db_session.flush()
+    db_session.add_all([outsider_role, outsider])
     db_session.commit()
 
     outsider_headers = {
@@ -206,7 +210,9 @@ def test_development_mode_spaces_fallback(
         subject_id="dev-owner",
         email="dev@prp.local",
     )
-    db_session.add_all([sp, owner_role, dev_user])
+    db_session.add(sp)
+    db_session.flush()
+    db_session.add_all([owner_role, dev_user])
     db_session.commit()
 
     res_list = client.get("/api/spaces")

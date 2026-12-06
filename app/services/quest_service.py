@@ -14,6 +14,7 @@ from app.core.module_registry import (
 )
 from app.models.events import Event
 from app.models.food import Recipe
+from app.models.identity import Space
 from app.models.inventory import Item
 from app.models.media import MediaAttachment
 from app.models.tasks import RewardLedger, TaskDefinition
@@ -213,6 +214,12 @@ def claim_quest(
 
     if not is_module_enabled(session, space_id, q_def.target_module):
         raise ModuleDisabledError(space_id, q_def.target_module)
+
+    # Serialize concurrent quest claims per Space on PostgreSQL via row lock
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        session.execute(
+            select(Space.id).where(Space.id == space_id).with_for_update()
+        ).scalar_one_or_none()
 
     claimed_keys = _get_claimed_keys(session, space_id)
     if q_def.quest_key in claimed_keys:

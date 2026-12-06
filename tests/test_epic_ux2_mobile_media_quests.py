@@ -223,7 +223,9 @@ def test_media_primary_promotion_delete_isolation_and_rbac(
         subject_id="sub-b",
         email="b@example.com",
     )
-    db_session.add_all([viewer_role, viewer_user, space_b, role_b, user_b])
+    db_session.add(space_b)
+    db_session.flush()
+    db_session.add_all([viewer_role, viewer_user, role_b, user_b])
     db_session.commit()
 
     viewer_headers = {

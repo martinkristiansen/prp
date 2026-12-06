@@ -18,7 +18,11 @@ from app.schemas.inventory import (
 from app.services.event_service import emit_event
 from app.services.media_service import build_primary_media_maps
 from app.core.authorization import authorize_space_access
-from app.core.module_registry import require_any_module_enabled, require_module_enabled
+from app.core.module_registry import (
+    get_enabled_item_domains,
+    require_any_module_enabled,
+    require_module_enabled,
+)
 
 containers_bp = Blueprint("containers", __name__)
 
@@ -277,13 +281,19 @@ def get_container(space_id: uuid.UUID, container_id: uuid.UUID):
         ).order_by(Container.name)
     ).scalars().all()
 
-    # Fetch items stored in this container
-    items = session.execute(
-        select(Item).where(
-            Item.container_id == container_id,
-            Item.space_id == space_id
-        ).order_by(Item.name)
-    ).scalars().all()
+    # Fetch items stored in this container, respecting enabled item domains (e.g. hide FOOD when food disabled)
+    enabled_domains = get_enabled_item_domains(session, space_id)
+    items = (
+        session.execute(
+            select(Item).where(
+                Item.container_id == container_id,
+                Item.space_id == space_id,
+                Item.domain.in_(enabled_domains),
+            ).order_by(Item.name)
+        ).scalars().all()
+        if enabled_domains
+        else []
+    )
 
     media_maps = build_primary_media_maps(
         session,

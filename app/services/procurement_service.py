@@ -166,6 +166,12 @@ def maybe_create_restock_suggestion(
     sibling lots before triggering a suggestion.
     Avoids duplicates if an active line (SUGGESTED, PLANNED, IN_CART) already exists for item.id or template_id.
     """
+    # Automated cross-module side-effect: do not create procurement rows when procurement module is disabled
+    from app.core.module_registry import is_module_enabled
+
+    if not is_module_enabled(session, space_id, "procurement"):
+        return None
+
     qty = Decimal(str(item.quantity if item.quantity is not None else 0)).quantize(Decimal("0.01"))
     threshold = _parse_restock_threshold(item)
 

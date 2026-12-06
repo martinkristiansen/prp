@@ -33,27 +33,24 @@ def authorize_space_access(
       (strictly prevents leaking Space existence to unauthorized actors).
     - Returns 403 Forbidden if user lacks required capability or if `required_module` is disabled.
     """
-    # 1. Validate Space existence
+    # 1. Authenticate actor FIRST so unauthenticated requests cannot enumerate Space UUIDs (401)
+    user = get_current_actor(session, space_id)
+
+    # 2. Validate Space existence and active Space membership without leaking other spaces (404)
     space = session.execute(
         select(Space).where(Space.id == space_id)
     ).scalar_one_or_none()
-    if not space:
+    if not space or user.space_id != space_id:
         abort(make_response(jsonify({"error": "Space not found"}), 404))
 
-    # 2. Authenticate actor
-    user = get_current_actor(session, space_id)
-
-    # 3. Enforce strict Space membership without leaking other spaces
-    if user.space_id != space_id:
-        abort(make_response(jsonify({"error": "Space not found"}), 404))
-
-    # 4. Enforce role capability permissions (strictly scoped to space_id)
-    role = user.role or session.execute(
+    # 3. Enforce role capability permissions strictly scoped to space_id
+    #    (never trust eager user.role without verifying role.space_id == space_id)
+    role = session.execute(
         select(Role).where(Role.id == user.role_id, Role.space_id == space_id)
     ).scalar_one_or_none()
 
     if not role:
-        abort(make_response(jsonify({"error": "Forbidden: User has no assigned role"}), 403))
+        abort(make_response(jsonify({"error": "Forbidden: User has no assigned role in this space"}), 403))
 
     capabilities = ROLE_CAPABILITIES.get(role.name, set())
     if required_capability not in capabilities:
@@ -74,6 +71,7 @@ def authorize_space_access(
     g.current_user = user
     g.current_role = role
 
+    # 4. Enforce module availability after authentication, membership, and capability checks
     if required_module is not None:
         from app.core.module_registry import require_module_enabled
 

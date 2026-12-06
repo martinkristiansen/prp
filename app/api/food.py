@@ -6,7 +6,6 @@ from flask import Blueprint, jsonify, request
 from pydantic import ValidationError
 
 from app.core.authorization import authorize_space_access
-from app.core.module_registry import register_blueprint_module_guard
 from app.database import get_db_session
 from app.schemas.food import (
     FoodConsumeRequest,
@@ -26,13 +25,12 @@ from app.services.food_service import (
 )
 
 food_bp = Blueprint("food", __name__)
-register_blueprint_module_guard(food_bp, "food")
 
 
 @food_bp.route("/api/spaces/<uuid:space_id>/food/overview", methods=["GET"])
 def food_overview(space_id: uuid.UUID):
     session = get_db_session()
-    authorize_space_access(session, space_id, required_capability="space:read")
+    authorize_space_access(session, space_id, required_capability="space:read", required_module="food")
 
     q = request.args.get("q")
     category = request.args.get("category")
@@ -59,7 +57,7 @@ def food_overview(space_id: uuid.UUID):
 @food_bp.route("/api/spaces/<uuid:space_id>/food/consume", methods=["POST"])
 def food_consume(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -93,7 +91,7 @@ def food_consume(space_id: uuid.UUID):
 @food_bp.route("/api/spaces/<uuid:space_id>/food/items/<uuid:item_id>/waste", methods=["POST"])
 def food_waste(space_id: uuid.UUID, item_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True) or {}
     try:
@@ -125,7 +123,7 @@ def food_waste(space_id: uuid.UUID, item_id: uuid.UUID):
 @food_bp.route("/api/spaces/<uuid:space_id>/food/items/<uuid:item_id>/open", methods=["POST"])
 def food_open(space_id: uuid.UUID, item_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True) or {}
     try:
@@ -157,7 +155,7 @@ def food_open(space_id: uuid.UUID, item_id: uuid.UUID):
 @food_bp.route("/api/spaces/<uuid:space_id>/food/items/<uuid:item_id>/precision", methods=["POST"])
 def food_precision(space_id: uuid.UUID, item_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True)
     if data is None:
@@ -192,7 +190,7 @@ def food_precision(space_id: uuid.UUID, item_id: uuid.UUID):
 @food_bp.route("/api/spaces/<uuid:space_id>/food/bootstrap-locations", methods=["POST"])
 def food_bootstrap_locations(space_id: uuid.UUID):
     session = get_db_session()
-    user, _ = authorize_space_access(session, space_id, required_capability="space:write")
+    user, _ = authorize_space_access(session, space_id, required_capability="space:write", required_module="food")
 
     data = request.get_json(silent=True) or {}
     seed_tpls = bool(data.get("seed_food_templates", True))
